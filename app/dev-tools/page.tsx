@@ -57,6 +57,8 @@ export default function DevToolsPage() {
   >(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [resetTargetId, setResetTargetId] = useState("");
+  const [deleteOffboardingRows, setDeleteOffboardingRows] = useState(false);
 
   const loadUserApplications = useCallback(async (targetEmail?: string) => {
     setLoadingApps(true);
@@ -613,6 +615,112 @@ export default function DevToolsPage() {
           >
             {isPending ? "Resetting..." : "Reset Test Data"}
           </button>
+        </section>
+
+        <section className="mt-6 rounded-2xl border border-indigo-800/60 bg-slate-900 p-6 shadow-xl">
+          <h2 className="text-xl font-semibold text-indigo-200">
+            4. Reset Employee Status to Active
+          </h2>
+
+          <p className="mt-1 text-sm text-slate-400">
+            Resets an <code className="text-indigo-300">onboarding</code> or{" "}
+            <code className="text-indigo-300">separated</code> employee back to{" "}
+            <code className="text-indigo-300">active</code> and cancels (or deletes) their
+            offboarding cases for clean re-testing. Leave Employee/User ID blank to target
+            the Account Email above or current user.
+          </p>
+
+          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                Employee ID or User ID (optional)
+              </label>
+              <input
+                type="text"
+                value={resetTargetId}
+                onChange={(e) => setResetTargetId(e.target.value)}
+                placeholder="UUID (employee_id or user_id)"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm outline-none focus:border-indigo-500"
+              />
+            </div>
+
+            <label className="flex items-center gap-2.5 pt-5 text-xs text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={deleteOffboardingRows}
+                onChange={(e) => setDeleteOffboardingRows(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-600 bg-slate-950 text-indigo-500"
+              />
+              Delete test offboarding_cases rows (instead of marking cancelled)
+            </label>
+          </div>
+
+          <div className="mt-4 flex flex-wrap gap-3">
+            <button
+              type="button"
+              disabled={isPending}
+              onClick={() => {
+                clearMessages();
+                startTransition(async () => {
+                  const trimmed = resetTargetId.trim();
+                  const res = await fetch("/dev/control", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      action: "reset_employee_active",
+                      employee_id: trimmed || undefined,
+                      email: email.trim() || undefined,
+                      delete_offboarding_cases: deleteOffboardingRows,
+                    }),
+                  });
+                  const json = await res.json();
+                  if (!res.ok || !json.success) {
+                    const msg = json.error ?? "Failed to reset employee status.";
+                    setErrorMsg(msg);
+                    toast.error(msg);
+                    return;
+                  }
+                  setSuccessMsg(json.message);
+                  toast.success(json.message);
+                });
+              }}
+              className="rounded-lg bg-[#1C1A4E] border border-indigo-400/40 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-900 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {isPending ? "Resetting..." : "Reset Employee Status to Active"}
+            </button>
+
+            <button
+              type="button"
+              disabled={isPending}
+              onClick={() => {
+                clearMessages();
+                startTransition(async () => {
+                  const trimmed = resetTargetId.trim();
+                  const res = await fetch("/dev/control", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      action: "simulate_offboarding_lwd",
+                      employee_id: trimmed || undefined,
+                      email: email.trim() || undefined,
+                    }),
+                  });
+                  const json = await res.json();
+                  if (!res.ok || !json.success) {
+                    const msg = json.error ?? "Failed to simulate Last Working Day.";
+                    setErrorMsg(msg);
+                    toast.error(msg);
+                    return;
+                  }
+                  setSuccessMsg(json.message);
+                  toast.success(json.message);
+                });
+              }}
+              className="rounded-lg border border-amber-500/50 bg-amber-950/50 px-5 py-2.5 text-sm font-semibold text-amber-200 transition hover:bg-amber-900/60 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Simulate Last Working Day Reached
+            </button>
+          </div>
         </section>
       </div>
     </main>

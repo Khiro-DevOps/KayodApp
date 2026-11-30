@@ -178,6 +178,12 @@ export async function submitUndertimeRequestAction(
   if (!employee) {
     return { success: false, error: "Employee profile not found." };
   }
+  if (employee.employment_status === "separated") {
+    return {
+      success: false,
+      error: "Undertime filing is disabled in post-employment read-only mode.",
+    };
+  }
   if (!employee.tenant_id) {
     return { success: false, error: "Tenant ID is missing on your employee profile." };
   }
@@ -383,6 +389,12 @@ export async function cancelUndertimeRequestAction(
   const employee = await resolveCurrentEmployee(user.id);
   if (!employee) {
     return { success: false, error: "Employee profile not found." };
+  }
+  if (employee.employment_status === "separated") {
+    return {
+      success: false,
+      error: "Undertime filing is disabled in post-employment read-only mode.",
+    };
   }
 
   const admin = getAdminClient();

@@ -103,10 +103,10 @@ const navGroups: NavGroup[] = [
         requiredPermission: "ir:manage",
       },
       {
-        label: "Office Branches",
-        href: "/hr/settings/branches",
-        icon: "storefront",
-        requiredPermission: "settings:view",
+        label: "Offboarding",
+        href: "/hr/offboarding",
+        icon: "exit_to_app",
+        requiredPermission: "workforce:view",
       },
       {
         label: "Payslips",
@@ -491,20 +491,34 @@ export default function HrDashboardShell({
               ))}
           </nav>
 
-          {/* Pinned Bottom Items: Support & Settings */}
+          {/* Pinned Bottom Group: Workspace Settings (Office Branches + Settings) */}
           <div className="pt-2 border-t border-indigo-100/80 space-y-0.5 shrink-0 z-10">
-            <Link
-              href="/support"
-              onClick={() => setIsMobileDrawerOpen(false)}
-              className="text-text-muted hover:bg-white/80 hover:text-[#1E1B4B] font-medium rounded-xl flex items-center gap-3 px-3.5 py-2.5 text-sm transition-colors"
-            >
-              <span className="material-symbols-outlined text-[20px]">contact_support</span>
-              <span>Support</span>
-            </Link>
+            <p className="px-3.5 pb-1 text-[11px] font-bold tracking-wider text-slate-400 uppercase">
+              Settings
+            </p>
+            {canHr(effectiveHrRole, "settings:view", isTenantOwner) && (
+              <Link
+                href="/hr/settings/branches"
+                onClick={() => setIsMobileDrawerOpen(false)}
+                className={`${
+                  pathname === "/hr/settings/branches" ||
+                  pathname.startsWith("/hr/settings/branches/")
+                    ? "bg-[#EDE9F9] text-[#1E1B4B] font-semibold"
+                    : "text-text-muted hover:bg-white/80 hover:text-[#1E1B4B] font-medium"
+                } rounded-xl flex items-center gap-3 px-3.5 py-2.5 text-sm transition-colors`}
+              >
+                <span className="material-symbols-outlined text-[20px]">storefront</span>
+                <span>Office Branches</span>
+              </Link>
+            )}
             <Link
               href="/hr/profile"
               onClick={() => setIsMobileDrawerOpen(false)}
-              className="text-text-muted hover:bg-white/80 hover:text-[#1E1B4B] font-medium rounded-xl flex items-center gap-3 px-3.5 py-2.5 text-sm transition-colors"
+              className={`${
+                pathname === "/hr/profile" || pathname.startsWith("/hr/profile/")
+                  ? "bg-[#EDE9F9] text-[#1E1B4B] font-semibold"
+                  : "text-text-muted hover:bg-white/80 hover:text-[#1E1B4B] font-medium"
+              } rounded-xl flex items-center gap-3 px-3.5 py-2.5 text-sm transition-colors`}
             >
               <span className="material-symbols-outlined text-[20px]">settings</span>
               <span>Settings</span>

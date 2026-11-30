@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { effectiveRole } from "@/lib/roles";
 import { normalizeJobLevel } from "@/lib/workforce-hierarchy";
+import { enforceEffectiveSeparationIfDue } from "@/lib/offboarding-server";
 import type { Profile } from "@/lib/types";
 
 import PwaShell from "@/components/layout/pwa-shell";
@@ -21,6 +22,9 @@ export default async function EmployeeLayout({
   if (!user) {
     return <>{children}</>;
   }
+
+  // Automatic Cutoff on/after last_working_day
+  await enforceEffectiveSeparationIfDue(user.id);
 
   const rawMetadata = ((user as { raw_user_meta_data?: Record<string, unknown> }).raw_user_meta_data ?? {}) as Record<string, unknown>;
   const authRole = (user.user_metadata?.role ?? rawMetadata.role) as string | undefined;
@@ -59,8 +63,22 @@ export default async function EmployeeLayout({
     }
   }
 
+  let allowSeparatedReadOnly = false;
   if (role !== "employee") {
-    redirect("/applicant/dashboard");
+    if (String(role) === "applicant" || role === "candidate") {
+      const admin = getAdminClient();
+      const { data: separatedEmp } = await admin
+        .from("employees")
+        .select("id")
+        .eq("profile_id", user.id)
+        .eq("employment_status", "separated")
+        .limit(1)
+        .maybeSingle();
+      allowSeparatedReadOnly = Boolean(separatedEmp);
+    }
+    if (!allowSeparatedReadOnly) {
+      redirect("/applicant/dashboard");
+    }
   }
 
   const first = (profile?.first_name || (typeof user.user_metadata?.first_name === "string" ? user.user_metadata.first_name : "")).trim();
@@ -73,30 +91,38 @@ export default async function EmployeeLayout({
 
   let companyName: string | null = null;
   let showMyTeamNav = false;
+  let isSeparated = false;
   try {
     const admin = getAdminClient();
     let tenantId = profile?.tenant_id?.trim() || "";
 
     const { data: myEmployee } = await admin
       .from("employees")
-      .select("id, tenant_id, job_level")
+      .select("id, tenant_id, job_level, employment_status")
       .eq("profile_id", user.id)
-      .eq("employment_status", "active")
       .order("created_at", { ascending: false })
       .limit(1)
-      .maybeSingle<{ id: string; tenant_id?: string | null; job_level?: string | null }>();
+      .maybeSingle<{
+        id: string;
+        tenant_id?: string | null;
+        job_level?: string | null;
+        employment_status?: string | null;
+      }>();
+
+    isSeparated = myEmployee?.employment_status === "separated";
 
     if (!tenantId) {
       tenantId = myEmployee?.tenant_id?.trim() || "";
     }
 
-    const isLeadOrAbove = myEmployee?.job_level
-      ? normalizeJobLevel(myEmployee.job_level) !== "staff"
-      : false;
+    const isLeadOrAbove =
+      !isSeparated && myEmployee?.job_level
+        ? normalizeJobLevel(myEmployee.job_level) !== "staff"
+        : false;
 
     if (isLeadOrAbove) {
       showMyTeamNav = true;
-    } else if (myEmployee?.id) {
+    } else if (!isSeparated && myEmployee?.id) {
       const [{ count: reportsCount }, { count: interviewsCount }] = await Promise.all([
         admin
           .from("employees")
@@ -124,16 +150,22 @@ export default async function EmployeeLayout({
     showMyTeamNav = false;
   }
 
-  const navItems = [
-    { label: "Home", href: "/employee/dashboard", icon: "home" },
-    { label: "Schedule", href: "/employee/schedule", icon: "calendar_today" },
-    { label: "Leaves", href: "/employee/leaves", icon: "event_note" },
-    ...(showMyTeamNav
-      ? [{ label: "My Team", href: "/employee/team", icon: "groups" }]
-      : []),
-    { label: "Payslips", href: "/employee/payslips", icon: "payments" },
-    { label: "Profile", href: "/employee/profile", icon: "person" },
-  ];
+  const navItems = isSeparated || allowSeparatedReadOnly
+    ? [
+        { label: "Offboarding", href: "/employee/offboarding", icon: "exit_to_app" },
+        { label: "Payslips", href: "/employee/payslips", icon: "payments" },
+        { label: "Applicant Home", href: "/applicant/dashboard", icon: "home" },
+      ]
+    : [
+        { label: "Home", href: "/employee/dashboard", icon: "home" },
+        { label: "Schedule", href: "/employee/schedule", icon: "calendar_today" },
+        { label: "Leaves", href: "/employee/leaves", icon: "event_note" },
+        ...(showMyTeamNav
+          ? [{ label: "My Team", href: "/employee/team", icon: "groups" }]
+          : []),
+        { label: "Payslips", href: "/employee/payslips", icon: "payments" },
+        { label: "Profile", href: "/employee/profile", icon: "person" },
+      ];
 
   return (
     <PwaShell

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import type { Profile, Employee, OfficeBranch, EmployeeRemoteResidence, Department } from "@/lib/types";
 import { SolidSurfaceCard } from "@/components/ui/option-b-surfaces";
@@ -289,8 +290,29 @@ export default function EmployeeProfileView({
         </SolidSurfaceCard>
       </div>
 
-      <div className="mx-auto w-full max-w-[1440px] px-4 pb-2 sm:px-6 lg:px-10">
+      <div className="mx-auto w-full max-w-[1440px] px-4 pb-2 sm:px-6 lg:px-10 space-y-4">
         <WfhResidenceCard remoteResidence={remoteResidence} workSetup={workMode} />
+
+        <div className="rounded-3xl border border-indigo-100 bg-white p-5 shadow-xs flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-sm font-bold text-[#1C1A4E]">
+              {employee?.employment_status === "separated"
+                ? "Post-Employment Offboarding & Documents"
+                : "Resignation & Offboarding Portal"}
+            </p>
+            <p className="text-xs text-slate-600 mt-0.5">
+              {employee?.employment_status === "separated"
+                ? "Download your Certificate of Employment (COE), Final Pay Summary, and clearance status."
+                : "Submit a voluntary resignation notice, track exit clearance, and download COE/Final Pay."}
+            </p>
+          </div>
+          <Link
+            href="/employee/offboarding"
+            className="inline-flex items-center justify-center rounded-xl bg-[#1C1A4E] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#2a276d] transition-colors shrink-0"
+          >
+            Open Offboarding Portal
+          </Link>
+        </div>
       </div>
     </div>
   );

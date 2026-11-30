@@ -86,6 +86,47 @@ export default async function EmployeeDashboardPage({
     .maybeSingle();
 
   if (!employee) {
+    const { data: separatedEmp } = await admin
+      .from("employees")
+      .select("id, end_date")
+      .eq("profile_id", user.id)
+      .eq("employment_status", "separated")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle<{ id: string; end_date: string | null }>();
+
+    if (separatedEmp) {
+      return (
+        <PageContainer>
+          <div className="mx-auto max-w-2xl px-4 py-8 space-y-4">
+            <div className="rounded-3xl bg-[#1C1A4E] p-6 text-white shadow-lg">
+              <h1 className="text-xl font-extrabold">Post-Employment Read-Only Portal</h1>
+              <p className="mt-1.5 text-sm text-indigo-100">
+                Your employment has concluded
+                {separatedEmp.end_date ? ` (Effective ${separatedEmp.end_date})` : ""}. Active
+                timekeeping and leave filing are disabled, while your Final Pay, Certificate of
+                Employment, and historical payslips remain accessible.
+              </p>
+              <div className="mt-5 flex flex-wrap gap-2.5">
+                <Link
+                  href="/employee/offboarding"
+                  className="rounded-xl bg-white px-4 py-2 text-xs font-bold text-[#1C1A4E]"
+                >
+                  COE & Final Pay Portal
+                </Link>
+                <Link
+                  href="/employee/payslips"
+                  className="rounded-xl border border-white/30 px-4 py-2 text-xs font-bold text-white"
+                >
+                  Historical Payslips
+                </Link>
+              </div>
+            </div>
+          </div>
+        </PageContainer>
+      );
+    }
+
     return (
       <PageContainer>
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-900">

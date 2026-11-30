@@ -161,6 +161,9 @@ export async function PUT(request: Request) {
   }
 
   const body = (await request.json()) as {
+    first_name?: string | null;
+    last_name?: string | null;
+    phone?: string | null;
     date_of_birth?: string | null;
     address?: string | null;
     city?: string | null;
@@ -174,12 +177,21 @@ export async function PUT(request: Request) {
     }
   }
 
-  const payload = {
+  const payload: Record<string, string | null> = {
     date_of_birth: body.date_of_birth ?? null,
     address: body.address?.trim() || null,
     city: body.city?.trim() || null,
     country: body.country?.trim() || "Philippines",
   };
+  if (typeof body.first_name === "string" && body.first_name.trim()) {
+    payload.first_name = body.first_name.trim();
+  }
+  if (typeof body.last_name === "string" && body.last_name.trim()) {
+    payload.last_name = body.last_name.trim();
+  }
+  if (typeof body.phone === "string") {
+    payload.phone = body.phone.trim() || null;
+  }
 
   const adminClient = getAdminClient();
 

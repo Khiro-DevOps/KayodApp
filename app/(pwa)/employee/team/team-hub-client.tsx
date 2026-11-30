@@ -42,6 +42,9 @@ import { createIncidentReportAction } from "@/app/actions/incident-reports";
 import SupervisorTechnicalInterviewsCard, {
   type SupervisorTechnicalInterviewItem,
 } from "@/components/interviews/SupervisorTechnicalInterviewsCard";
+import TeamOffboardingPanel, {
+  type TeamOffboardingCaseItem,
+} from "@/components/offboarding/TeamOffboardingPanel";
 
 export interface SupervisorFiledIncident {
   id: string;
@@ -126,7 +129,7 @@ export interface TeamDirectReport {
   departmentName: string | null;
 }
 
-type TeamSubTab = "roster" | "approvals" | "interviews";
+type TeamSubTab = "roster" | "approvals" | "interviews" | "offboarding";
 type WorkModeFilter = "All" | "Onsite" | "Hybrid" | "WFH";
 
 const FILTER_OPTIONS: WorkModeFilter[] = ["All", "Onsite", "Hybrid", "WFH"];
@@ -238,6 +241,7 @@ export default function TeamHubClient({
   pendingUndertimes = [],
   filedIncidents = [],
   technicalInterviews = [],
+  teamOffboardingCases = [],
   initialTab = "roster",
   queryError = null,
   todayDateLabel = "",
@@ -247,6 +251,7 @@ export default function TeamHubClient({
   pendingUndertimes?: SupervisorUndertimeItem[];
   filedIncidents?: SupervisorFiledIncident[];
   technicalInterviews?: SupervisorTechnicalInterviewItem[];
+  teamOffboardingCases?: TeamOffboardingCaseItem[];
   initialTab?: TeamSubTab;
   queryError?: string | null;
   todayDateLabel?: string;
@@ -644,7 +649,7 @@ export default function TeamHubClient({
       ) : null}
 
       {/* Segmented Tab Bar (Mobile-Safe, Single Row) */}
-      <div className="grid grid-cols-3 gap-1 rounded-2xl border border-slate-200/80 bg-white/80 p-1 shadow-[0_6px_24px_rgb(30,27,75,0.04)] backdrop-blur-md sm:inline-grid sm:w-auto sm:grid-cols-none sm:grid-flow-col">
+      <div className="grid grid-cols-4 gap-1 rounded-2xl border border-slate-200/80 bg-white/80 p-1 shadow-[0_6px_24px_rgb(30,27,75,0.04)] backdrop-blur-md sm:inline-grid sm:w-auto sm:grid-cols-none sm:grid-flow-col">
         <button
           type="button"
           onClick={() => setActiveTab("roster")}
@@ -708,6 +713,29 @@ export default function TeamHubClient({
               }`}
             >
               {technicalInterviews.length}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("offboarding")}
+          className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold transition-all sm:px-4 ${
+            activeTab === "offboarding"
+              ? "bg-[#1E1B4B] text-white shadow-xs"
+              : "text-[#5d5a75] hover:bg-indigo-50/60 hover:text-[#1E1B4B]"
+          }`}
+        >
+          <span>Offboarding</span>
+          {teamOffboardingCases.length > 0 && (
+            <span
+              className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                activeTab === "offboarding"
+                  ? "bg-white/20 text-white"
+                  : "bg-amber-100 text-amber-800"
+              }`}
+            >
+              {teamOffboardingCases.length}
             </span>
           )}
         </button>
@@ -1083,8 +1111,10 @@ export default function TeamHubClient({
           </div>
         ) : null}
         </div>
-      ) : (
+      ) : activeTab === "interviews" ? (
         <SupervisorTechnicalInterviewsCard items={technicalInterviews} />
+      ) : (
+        <TeamOffboardingPanel cases={teamOffboardingCases} />
       )}
 
       {/* Centered Mobile-Safe Detail & Override Modal */}

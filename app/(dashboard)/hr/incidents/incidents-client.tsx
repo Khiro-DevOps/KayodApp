@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -37,6 +38,7 @@ import {
   issueNoticeToExplainAction,
   resolveIncidentReportAction,
 } from "@/app/actions/incident-reports";
+import { initiateTerminationOffboardingAction } from "@/app/actions/offboarding";
 import DisciplinaryPdfViewer from "@/components/disciplinary/DisciplinaryPdfViewer";
 import SignaturePad from "@/components/disciplinary/SignaturePad";
 
@@ -77,6 +79,7 @@ export interface IncidentCaseRow {
   decisionDocumentSha256: string | null;
   resolvedAt: string | null;
   createdAt: string;
+  offboardingCaseId?: string | null;
 }
 
 export interface HrEmployeeOption {
@@ -1240,6 +1243,48 @@ export default function IncidentsClient({
                             variant="emerald"
                           />
                         )}
+
+                        {selectedCase.status === "resolved" &&
+                          selectedCase.sanctionType === "termination" && (
+                            <div className="pt-2 border-t border-emerald-200/80 flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-xs font-semibold text-rose-800">
+                                Termination Offboarding & Final Pay (DOLE 30-Day Rule)
+                              </span>
+                              {selectedCase.offboardingCaseId ? (
+                                <Link
+                                  href={`/hr/offboarding?case=${selectedCase.offboardingCaseId}`}
+                                  className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-3.5 py-2 text-xs font-bold text-[#1C1A4E] hover:bg-indigo-50"
+                                >
+                                  View Offboarding Case
+                                </Link>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={isPending}
+                                  onClick={() => {
+                                    startTransition(async () => {
+                                      const res = await initiateTerminationOffboardingAction({
+                                        incidentReportId: selectedCase.id,
+                                      });
+                                      if (!res.success || !res.data?.caseId) {
+                                        toast.error(
+                                          res.error ?? "Failed to initiate offboarding."
+                                        );
+                                        return;
+                                      }
+                                      toast.success(
+                                        res.message ?? "Offboarding case initiated."
+                                      );
+                                      router.push(`/hr/offboarding?case=${res.data.caseId}`);
+                                    });
+                                  }}
+                                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#1C1A4E] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#2a276d] disabled:opacity-50"
+                                >
+                                  Initiate Offboarding & Final Pay
+                                </button>
+                              )}
+                            </div>
+                          )}
                       </div>
                     )}
                   </section>
