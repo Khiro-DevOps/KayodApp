@@ -383,3 +383,91 @@ export async function toggleDevUserRole(
     };
   }
 }
+
+export interface DevApplicationSummary {
+  id: string;
+  status: string;
+  jobTitle: string;
+  jobPublished: boolean;
+  createdAt: string;
+}
+
+/**
+ * Fetches all job_applications for the target account (or current user) using the admin client
+ * so dev-tools can inspect and override 'hired', 'withdrawn', or closed-job applications.
+ */
+export async function getDevUserApplicationsAction(email?: string): Promise<{
+  success: boolean;
+  applications?: DevApplicationSummary[];
+  error?: string;
+}> {
+  if (process.env.NODE_ENV !== "development") {
+    return {
+      success: false,
+      error: "Developer controls are only available in development.",
+    };
+  }
+
+  try {
+    const admin = getAdminClient();
+    let userId: string | null = null;
+    const trimmedEmail = email?.trim();
+
+    if (trimmedEmail) {
+      const { data: profile, error: profErr } = await admin
+        .from("profiles")
+        .select("id")
+        .eq("email", trimmedEmail)
+        .maybeSingle<{ id: string }>();
+
+      if (profErr || !profile) {
+        return {
+          success: false,
+          error: profErr?.message ?? `No profile found for ${trimmedEmail}.`,
+        };
+      }
+      userId = profile.id;
+    } else {
+      const supabase = await createClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) {
+        return { success: false, error: "No authenticated user was found." };
+      }
+      userId = user.id;
+    }
+
+    const { data: rows, error } = await admin
+      .from("job_applications")
+      .select("id, status, created_at, job:job_postings!job_applications_job_id_fkey(title, is_published)")
+      .eq("applicant_id", userId)
+      .order("created_at", { ascending: false });
+
+    if (error) {
+      return { success: false, error: error.message };
+    }
+
+    const applications: DevApplicationSummary[] = (rows ?? []).map((row) => {
+      const r = row as Record<string, unknown>;
+      const jobObj = (Array.isArray(r.job) ? r.job[0] : r.job) as {
+        title?: string | null;
+        is_published?: boolean | null;
+      } | null;
+      return {
+        id: String(r.id),
+        status: String(r.status ?? "new_screening"),
+        jobTitle: jobObj?.title?.trim() || "Untitled Role",
+        jobPublished: Boolean(jobObj?.is_published ?? true),
+        createdAt: String(r.created_at ?? ""),
+      };
+    });
+
+    return { success: true, applications };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to load applications.",
+    };
+  }
+}

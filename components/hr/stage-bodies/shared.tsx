@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ApplicationHubCard } from "@/app/(dashboard)/hr/applicants/applications-kanban-board";
 import type { InterviewScheduleItem } from "@/components/hr/HRInterviewCardSection";
+import { parseAiInterviewMinutes } from "@/lib/interview-minutes";
+import { resolveHrRatingBadge } from "@/components/hr/AiMinutesCard";
 import { UI_STAGES, type UiStageKey } from "@/lib/application-stages";
 import { formatPhtDate, formatPhtTime } from "@/lib/interview-date";
 import { getDisplayMatchScore } from "@/lib/match-scoring";
@@ -123,7 +125,13 @@ export function getScoreClasses(score: string | null): string {
 }
 
 export function getStageProgress(stageKey: UiStageKey): number {
-  const order: UiStageKey[] = ["new", "screening", "interview", "offer", "hired"];
+  const order: UiStageKey[] = [
+    "new_screening",
+    "hr_interview",
+    "technical_interview",
+    "offer",
+    "hired",
+  ];
   const idx = order.indexOf(stageKey);
   if (idx < 0) return 100;
   return Math.round(((idx + 1) / order.length) * 100);
@@ -286,8 +294,12 @@ export function InterviewNotesScorecardSection({
   interview?: InterviewScheduleItem | null;
 }) {
   if (!interview) return null;
+  if (parseAiInterviewMinutes(interview.ai_minutes)) {
+    return null;
+  }
 
   const rating = typeof interview.scorecard?.rating === "number" ? interview.scorecard.rating : null;
+  const ratingBadge = resolveHrRatingBadge(interview.scorecard?.rating);
   const savedNotes =
     interview.interview_notes?.trim() ||
     interview.scorecard?.private_notes?.trim() ||
@@ -304,7 +316,13 @@ export function InterviewNotesScorecardSection({
         <h3 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
           Interview Notes &amp; Scorecard
         </h3>
-        {rating !== null ? (
+        {ratingBadge ? (
+          <span
+            className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-bold ${ratingBadge.className}`}
+          >
+            HR Score: {ratingBadge.label}
+          </span>
+        ) : rating !== null ? (
           <span
             className="inline-flex items-center gap-1 rounded-full border border-purple-200 bg-purple-50 px-2.5 py-0.5 text-xs font-semibold text-purple-700"
             aria-label={`Rating ${rating} out of 5`}

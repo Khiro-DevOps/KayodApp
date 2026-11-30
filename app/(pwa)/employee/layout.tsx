@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { effectiveRole } from "@/lib/roles";
+import { normalizeJobLevel } from "@/lib/workforce-hierarchy";
 import type { Profile } from "@/lib/types";
 
 import PwaShell from "@/components/layout/pwa-shell";
@@ -71,33 +72,43 @@ export default async function EmployeeLayout({
       : (user.email ?? "U").slice(0, 2).toUpperCase();
 
   let companyName: string | null = null;
-  let hasDirectReports = false;
+  let showMyTeamNav = false;
   try {
     const admin = getAdminClient();
     let tenantId = profile?.tenant_id?.trim() || "";
 
     const { data: myEmployee } = await admin
       .from("employees")
-      .select("id, tenant_id")
+      .select("id, tenant_id, job_level")
       .eq("profile_id", user.id)
       .eq("employment_status", "active")
       .order("created_at", { ascending: false })
       .limit(1)
-      .maybeSingle<{ id: string; tenant_id?: string | null }>();
+      .maybeSingle<{ id: string; tenant_id?: string | null; job_level?: string | null }>();
 
     if (!tenantId) {
       tenantId = myEmployee?.tenant_id?.trim() || "";
     }
 
-    if (myEmployee?.id) {
-      const { data: directReports } = await admin
-        .from("employees")
-        .select(
-          "id, job_title, job_level, work_mode, department_id, profile:profiles!profile_id(first_name, last_name, email)",
-        )
-        .eq("reports_to", myEmployee.id)
-        .eq("employment_status", "active");
-      hasDirectReports = (directReports ?? []).length > 0;
+    const isLeadOrAbove = myEmployee?.job_level
+      ? normalizeJobLevel(myEmployee.job_level) !== "staff"
+      : false;
+
+    if (isLeadOrAbove) {
+      showMyTeamNav = true;
+    } else if (myEmployee?.id) {
+      const [{ count: reportsCount }, { count: interviewsCount }] = await Promise.all([
+        admin
+          .from("employees")
+          .select("id", { count: "exact", head: true })
+          .eq("reports_to", myEmployee.id)
+          .eq("employment_status", "active"),
+        admin
+          .from("interview_schedules")
+          .select("id", { count: "exact", head: true })
+          .eq("panelist_user_id", user.id),
+      ]);
+      showMyTeamNav = (reportsCount ?? 0) > 0 || (interviewsCount ?? 0) > 0;
     }
 
     if (tenantId) {
@@ -110,14 +121,14 @@ export default async function EmployeeLayout({
     }
   } catch {
     companyName = null;
-    hasDirectReports = false;
+    showMyTeamNav = false;
   }
 
   const navItems = [
     { label: "Home", href: "/employee/dashboard", icon: "home" },
     { label: "Schedule", href: "/employee/schedule", icon: "calendar_today" },
     { label: "Leaves", href: "/employee/leaves", icon: "event_note" },
-    ...(hasDirectReports
+    ...(showMyTeamNav
       ? [{ label: "My Team", href: "/employee/team", icon: "groups" }]
       : []),
     { label: "Payslips", href: "/employee/payslips", icon: "payments" },

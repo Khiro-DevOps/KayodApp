@@ -39,6 +39,9 @@ import SupervisorUndertimeQueue, {
 import { getTodayPhtDayShort } from "@/lib/undertime";
 import { OFFENSE_CATEGORIES, formatManilaDate, type IncidentStatus } from "@/lib/incident-reports";
 import { createIncidentReportAction } from "@/app/actions/incident-reports";
+import SupervisorTechnicalInterviewsCard, {
+  type SupervisorTechnicalInterviewItem,
+} from "@/components/interviews/SupervisorTechnicalInterviewsCard";
 
 export interface SupervisorFiledIncident {
   id: string;
@@ -234,6 +237,8 @@ export default function TeamHubClient({
   pendingApprovals = [],
   pendingUndertimes = [],
   filedIncidents = [],
+  technicalInterviews = [],
+  initialTab = "roster",
   queryError = null,
   todayDateLabel = "",
 }: {
@@ -241,12 +246,14 @@ export default function TeamHubClient({
   pendingApprovals?: TeamApprovalItem[];
   pendingUndertimes?: SupervisorUndertimeItem[];
   filedIncidents?: SupervisorFiledIncident[];
+  technicalInterviews?: SupervisorTechnicalInterviewItem[];
+  initialTab?: TeamSubTab;
   queryError?: string | null;
   todayDateLabel?: string;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
-  const [activeTab, setActiveTab] = useState<TeamSubTab>("roster");
+  const [activeTab, setActiveTab] = useState<TeamSubTab>(initialTab);
   const [approvalRemarks, setApprovalRemarks] = useState<Record<string, string>>({});
   const [processingApprovalId, setProcessingApprovalId] = useState<string | null>(null);
 
@@ -692,8 +699,27 @@ export default function TeamHubClient({
           }`}
         >
           <span>Interviews</span>
+          {technicalInterviews.length > 0 && (
+            <span
+              className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                activeTab === "interviews"
+                  ? "bg-white/20 text-white"
+                  : "bg-indigo-100 text-[#1C1A4E]"
+              }`}
+            >
+              {technicalInterviews.length}
+            </span>
+          )}
         </button>
       </div>
+
+      {activeTab !== "interviews" && technicalInterviews.length > 0 ? (
+        <SupervisorTechnicalInterviewsCard
+          items={technicalInterviews}
+          compactSummary
+          onOpenInterviewsTab={() => setActiveTab("interviews")}
+        />
+      ) : null}
 
       {activeTab === "roster" ? (
         <div className="space-y-4">
@@ -1058,19 +1084,7 @@ export default function TeamHubClient({
         ) : null}
         </div>
       ) : (
-        <div className="rounded-3xl border border-indigo-100/80 bg-white/85 px-6 py-12 text-center shadow-[0_8px_30px_rgb(30,27,75,0.04)] backdrop-blur-md">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#EDE9F9] text-[#1E1B4B]">
-            <ClipboardCheck className="h-7 w-7" />
-          </div>
-          <h2 className="mt-4 text-lg font-bold text-[#171542]">
-            Technical Interview Schedule
-          </h2>
-          <p className="mx-auto mt-1.5 max-w-md text-sm text-[#5d5a75]">
-            Technical interviews where you are assigned as a panelist will
-            appear here with candidate details, interview times, and scorecard
-            submission.
-          </p>
-        </div>
+        <SupervisorTechnicalInterviewsCard items={technicalInterviews} />
       )}
 
       {/* Centered Mobile-Safe Detail & Override Modal */}

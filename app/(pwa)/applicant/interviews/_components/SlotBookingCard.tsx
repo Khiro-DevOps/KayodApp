@@ -7,6 +7,12 @@ import { CalendarExportButton } from "./CalendarExportButton";
 import { getRoomAccess } from "@/lib/interview-room-access";
 import JoinInterviewButton from "@/components/interviews/JoinInterviewButton";
 import { DEFAULT_DURATION_MINUTES } from "@/lib/interview-schedule-config";
+import {
+  formatInterviewStatus,
+  formatInterviewType,
+  formatModality,
+} from "@/lib/interview-labels";
+import { isProposalExpired, isSlotInFuture } from "@/lib/interview-guardrails";
 
 
 export interface InterviewScheduleItem {
@@ -14,11 +20,12 @@ export interface InterviewScheduleItem {
   application_id: string;
   interviewer_id?: string | null;
   applicant_id?: string | null;
+  interview_type?: string | null;
   proposed_slots: TimeSlot[];
   selected_slot?: TimeSlot | null;
   scheduled_at?: string | null;
   duration_minutes?: number | null;
-  status: "proposed" | "scheduled" | "rescheduled" | "pending_selection" | "confirmed" | "reschedule_requested" | "completed" | "cancelled";
+  status: "proposed" | "scheduled" | "rescheduled" | "pending_selection" | "confirmed" | "reschedule_requested" | "completed" | "cancelled" | "superseded";
   reschedule_reason?: string | null;
   meeting_link?: string | null;
   meeting_type?: "online" | "in_person" | "hybrid";
@@ -34,7 +41,9 @@ interface SlotBookingCardProps {
 
 export function SlotBookingCard({ interview }: SlotBookingCardProps) {
   const [selectedSlotId, setSelectedSlotId] = useState<string>(
-    interview.selected_slot?.slot_id || interview.proposed_slots[0]?.slot_id || ""
+    interview.selected_slot?.slot_id ||
+      interview.proposed_slots.find((s) => isSlotInFuture(s.start_time))?.slot_id ||
+      ""
   );
   const [chosenMode, setChosenMode] = useState<"online" | "in_person">("online");
   const [isRescheduleOpen, setIsRescheduleOpen] = useState(false);
@@ -42,6 +51,11 @@ export function SlotBookingCard({ interview }: SlotBookingCardProps) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
+  const expired = isProposalExpired({
+    status: interview.status,
+    proposed_slots: interview.proposed_slots,
+    scheduled_at: interview.scheduled_at,
+  });
   const isConfirmed = interview.status === "confirmed" || interview.status === "scheduled";
   const isRescheduleRequested = interview.status === "reschedule_requested" || interview.status === "rescheduled";
   const isCompleted = interview.status === "completed";
@@ -130,43 +144,56 @@ export function SlotBookingCard({ interview }: SlotBookingCardProps) {
     <div className="w-full min-w-0 rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm space-y-4">
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h3 className="text-lg font-bold text-slate-900">{interview.jobTitle}</h3>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2 mb-1">
+            <span className="inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#1C1A4E]">
+              {formatInterviewType(interview.interview_type)}
+            </span>
+          </div>
+          <h3 className="text-base sm:text-lg font-bold text-[#1C1A4E] truncate">{interview.jobTitle}</h3>
           {interview.interviewerName && (
             <p className="text-xs text-slate-600">Interviewer: {interview.interviewerName}</p>
           )}
-          <p className="mt-1 text-xs font-medium text-purple-600">
-            {interview.meeting_type === "hybrid"
-              ? `Both (applicant chooses)${interview.branchName ? ` · ${interview.branchName}` : ""}`
-              : interview.meeting_type === "in_person"
-              ? `In-Person · ${interview.branchName ?? "Office"}`
-              : "Online"}
+          <p className="mt-1 text-xs font-medium text-indigo-700">
+            {formatModality(interview.meeting_type)}
+            {interview.branchName ? ` · ${interview.branchName}` : ""}
           </p>
         </div>
         <div>
           {(interview.status === "pending_selection" || interview.status === "proposed") && (
-            <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-700">
-              Pending Selection
+            <span
+              className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+                expired
+                  ? "border-rose-200 bg-rose-50 text-rose-700"
+                  : "border-amber-200 bg-amber-50 text-amber-700"
+              }`}
+            >
+              {formatInterviewStatus(interview.status, expired)}
             </span>
           )}
-          {interview.status === "confirmed" && (
+          {(interview.status === "confirmed" || interview.status === "scheduled") && (
             <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
-              Confirmed
+              {formatInterviewStatus(interview.status)}
             </span>
           )}
           {interview.status === "reschedule_requested" && (
-            <span className="inline-flex items-center rounded-full border border-purple-200 bg-purple-50 px-2.5 py-0.5 text-xs font-semibold text-purple-700">
-              Reschedule Requested
+            <span className="inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-[#1C1A4E]">
+              {formatInterviewStatus(interview.status)}
             </span>
           )}
           {interview.status === "completed" && (
             <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
-              Completed
+              {formatInterviewStatus(interview.status)}
             </span>
           )}
           {interview.status === "cancelled" && (
             <span className="inline-flex items-center rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-700">
-              Cancelled
+              {formatInterviewStatus(interview.status)}
+            </span>
+          )}
+          {interview.status === "superseded" && (
+            <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+              {formatInterviewStatus(interview.status, expired)}
             </span>
           )}
         </div>
@@ -234,56 +261,82 @@ export function SlotBookingCard({ interview }: SlotBookingCardProps) {
             </div>
           )}
 
-          <div className="space-y-2">
-            <p className="text-xs font-semibold text-slate-700">
-              Please choose 1 preferred time slot:
-            </p>
+          <div className="space-y-2.5">
+            {expired ? (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900">
+                <p className="font-bold">Proposal Expired — Reschedule Needed</p>
+                <p className="mt-0.5 text-[11px] text-amber-800">
+                  This proposed schedule has already passed. Tap below to request a new time.
+                </p>
+              </div>
+            ) : (
+              <p className="text-xs font-semibold text-slate-700">
+                Step 1: Choose your preferred time slot (PHT), then tap <strong>Confirm &amp; Accept Schedule</strong>:
+              </p>
+            )}
             <div className="space-y-2">
               {interview.proposed_slots.map((slot) => {
-                const isSelected = selectedSlotId === slot.slot_id;
+                const slotFuture = isSlotInFuture(slot.start_time);
+                const isSelected = selectedSlotId === slot.slot_id && slotFuture;
                 return (
                   <label
                     key={slot.slot_id}
-                    onClick={() => setSelectedSlotId(slot.slot_id)}
-                    className={`flex cursor-pointer items-center justify-between rounded-xl border p-3 text-xs transition-all ${
-                      isSelected
-                        ? "border-purple-600 bg-purple-50/70 text-slate-900"
-                        : "border-slate-200 bg-white text-slate-800 hover:border-purple-300"
+                    onClick={() => {
+                      if (slotFuture) setSelectedSlotId(slot.slot_id);
+                    }}
+                    className={`flex items-center justify-between gap-3 rounded-xl border p-3.5 text-xs transition-all ${
+                      !slotFuture
+                        ? "cursor-not-allowed border-slate-200 bg-slate-50 text-slate-400 opacity-70"
+                        : isSelected
+                        ? "cursor-pointer border-[#1C1A4E] bg-indigo-50/80 text-slate-900 ring-2 ring-[#1C1A4E]/15"
+                        : "cursor-pointer border-slate-200 bg-white text-slate-800 hover:border-[#1C1A4E]/50"
                     }`}
                   >
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
                       <input
                         type="radio"
                         name={`slot_${interview.id}`}
                         checked={isSelected}
-                        onChange={() => setSelectedSlotId(slot.slot_id)}
-                        className="h-4 w-4 text-purple-600 focus:ring-purple-500"
+                        disabled={!slotFuture}
+                        onChange={() => {
+                          if (slotFuture) setSelectedSlotId(slot.slot_id);
+                        }}
+                        className="h-4 w-4 text-[#1C1A4E] focus:ring-[#1C1A4E]"
                       />
-                      <span className="font-medium text-slate-900">
-                        {formatSlotTime(slot.start_time)} – {formatSlotEndTime(slot.end_time)} ({getSlotDuration(slot.start_time, slot.end_time)} mins)
+                      <span className="font-semibold">
+                        {formatSlotTime(slot.start_time)} – {formatSlotEndTime(slot.end_time)} PHT ({getSlotDuration(slot.start_time, slot.end_time)} mins)
                       </span>
                     </div>
+                    {!slotFuture && (
+                      <span className="shrink-0 text-[11px] font-bold text-rose-600">Expired</span>
+                    )}
                   </label>
                 );
               })}
             </div>
           </div>
 
-          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3 pt-4 border-t border-slate-100">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 pt-4 border-t border-slate-100">
+            {!expired && (
+              <button
+                type="button"
+                onClick={handleConfirmSlot}
+                disabled={isPending || !selectedSlotId}
+                className="rounded-xl bg-[#1C1A4E] hover:bg-[#15133D] text-white px-5 py-3 text-sm font-semibold w-full sm:w-auto shadow-xs disabled:opacity-50 transition-colors"
+              >
+                {isPending ? "Confirming..." : "Confirm & Accept Schedule"}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setIsRescheduleOpen(true)}
-              className="text-xs font-semibold text-slate-600 hover:text-slate-900 transition-colors"
+              className={
+                expired
+                  ? "rounded-xl bg-[#1C1A4E] hover:bg-[#15133D] text-white px-5 py-3 text-sm font-semibold w-full sm:w-auto shadow-xs transition-colors"
+                  : "rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 px-5 py-3 text-sm font-semibold w-full sm:w-auto transition-colors"
+              }
             >
-              Request Different Time
-            </button>
-            <button
-              type="button"
-              onClick={handleConfirmSlot}
-              disabled={isPending || !selectedSlotId}
-              className="rounded-xl bg-purple-600 hover:bg-purple-700 text-white px-5 py-2.5 text-sm font-semibold w-full sm:w-auto shadow-xs disabled:opacity-50 transition-colors"
-            >
-              {isPending ? "Confirming..." : "Confirm Time Slot"}
+              {expired ? "Request New Schedule" : "Request Different Time"}
             </button>
           </div>
         </div>

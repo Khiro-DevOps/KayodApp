@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import type { ApplicationHubCard } from "@/app/(dashboard)/hr/applicants/applications-kanban-board";
 import HRInterviewCardSection, { type InterviewScheduleItem } from "@/components/hr/HRInterviewCardSection";
+import AiMinutesCard from "@/components/hr/AiMinutesCard";
 import { completeInterview } from "@/app/(dashboard)/hr/interviews/actions";
 import {
   CandidateHeaderSection,
@@ -22,6 +23,7 @@ export interface InterviewStageBodyProps {
   onAdvance: (applicationId: string) => void;
   onOpenFullApplication: (applicationId: string) => void;
   onSchedule: (application: ApplicationHubCard) => void;
+  onAssignTechnical?: (application: ApplicationHubCard) => void;
   onInterviewUpdated?: () => void;
 }
 
@@ -33,6 +35,7 @@ export default function InterviewStageBody({
   onAdvance,
   onOpenFullApplication,
   onSchedule,
+  onAssignTechnical,
   onInterviewUpdated,
 }: InterviewStageBodyProps) {
   const [isPending, startTransition] = useTransition();
@@ -60,7 +63,7 @@ export default function InterviewStageBody({
     });
   };
 
-  const handleMoveToOfferClick = () => {
+  const handleMoveToTechnicalClick = () => {
     if (!isCompleted && !confirmIncompleteMove) {
       setConfirmIncompleteMove(true);
       return;
@@ -72,12 +75,12 @@ export default function InterviewStageBody({
   return (
     <div className="flex flex-1 flex-col min-h-0">
       <div className="flex-1 overflow-y-auto p-6 modern-scrollbar space-y-8">
-        <CandidateHeaderSection application={application} stageKey="interview" scoreDisplay={scoreDisplay} />
+        <CandidateHeaderSection application={application} stageKey="hr_interview" scoreDisplay={scoreDisplay} />
 
         <section className="rounded-xl border border-card-border bg-surface p-4 space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-outline">
-              Interview Coordination
+              HR Interview Coordination
             </h3>
             {isScheduled && (
               <button
@@ -100,8 +103,13 @@ export default function InterviewStageBody({
           />
         </section>
 
-        <MatchBreakdownSection application={application} stageKey="interview" scoreDisplay={scoreDisplay} />
+        <MatchBreakdownSection application={application} stageKey="hr_interview" scoreDisplay={scoreDisplay} />
         <InterviewNotesScorecardSection interview={interview} />
+        <AiMinutesCard
+          minutes={interview?.ai_minutes}
+          title="HR Interview AI Minutes"
+          hrRating={interview?.scorecard?.rating}
+        />
         <MetadataGridSection application={application} />
         <ResumePreviewSection application={application} onOpenFullApplication={onOpenFullApplication} />
         <CoverLetterSection application={application} />
@@ -111,7 +119,7 @@ export default function InterviewStageBody({
         {confirmIncompleteMove && !isCompleted && (
           <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-2 text-xs text-amber-900">
             <p className="font-semibold">
-              Warning: This candidate&apos;s interview has not been marked completed yet. Advance to Offer &amp; Contract anyway?
+              Warning: This candidate&apos;s HR interview has not been marked completed yet. Advance anyway?
             </p>
             <div className="flex items-center justify-end gap-2">
               <button
@@ -146,10 +154,10 @@ export default function InterviewStageBody({
 
           <button
             type="button"
-            onClick={handleMoveToOfferClick}
-            className="rounded-lg bg-primary px-4 py-3 text-[13px] font-semibold text-white transition-colors hover:bg-primary-dark"
+            onClick={handleMoveToTechnicalClick}
+            className="rounded-lg bg-[#1C1A4E] px-4 py-3 text-[13px] font-semibold text-white transition-colors hover:bg-[#2a276e]"
           >
-            Move to Offer &amp; Contract
+            Move to Technical Interview
           </button>
         </div>
       </div>

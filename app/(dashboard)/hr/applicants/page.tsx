@@ -1,6 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
-import PageContainer from "@/components/ui/page-container";
 import { requireHrPermission } from "@/lib/rbac/server";
 import { ApplicationsHubClient } from "./applications-client";
 import type { ApplicationHubCard } from "./applications-kanban-board";
@@ -235,7 +234,7 @@ export default async function HRApplicantsHubPage({
   }
 
   return (
-    <PageContainer>
+    <div className="w-full px-4 sm:px-6 lg:px-8 py-6">
       <ApplicationsHubClient
         applications={applications}
         activeJobs={activeJobs}
@@ -244,6 +243,6 @@ export default async function HRApplicantsHubPage({
         initialScope={initialScope}
         initialJobId={initialJobParam}
       />
-    </PageContainer>
+    </div>
   );
 }

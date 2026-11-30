@@ -22,6 +22,12 @@ import {
 } from "lucide-react";
 import type { OfferNegotiationRow } from "@/app/actions/offer-negotiation";
 import type { Application } from "@/lib/types";
+import PwaHeroBanner from "@/components/pwa/PwaHeroBanner";
+import { formatInterviewStatus, formatInterviewType } from "@/lib/interview-labels";
+import { isPastConfirmedInterview } from "@/lib/interview-guardrails";
+import ApplicantNegotiationCard, {
+  type ApplicantNegotiationSchedule,
+} from "@/components/interviews/ApplicantNegotiationCard";
 
 interface InterviewProfile {
   first_name: string | null;
@@ -71,28 +77,29 @@ interface ApplicationDetailViewProps {
   offerId: string | null;
   offerRouteId: string | null;
   negotiations?: OfferNegotiationRow[];
+  interviewNegotiations?: ApplicantNegotiationSchedule[];
 }
 
 const APPLICANT_STAGES = [
   {
-    key: "new",
-    label: "Applied",
-    shortSubtext: "Profile received",
-    subtext: "We have safely received your application and profile data.",
+    key: "new_screening",
+    label: "New & Screening",
+    shortSubtext: "Application & review",
+    subtext: "We have received your application and our hiring team is reviewing your profile.",
     icon: FileText,
   },
   {
-    key: "screening",
-    label: "Screening",
-    shortSubtext: "Resume review",
-    subtext: "Our hiring team is evaluating your resume and qualifications.",
+    key: "hr_interview",
+    label: "HR Interview",
+    shortSubtext: "Initial HR call",
+    subtext: "Initial HR & culture alignment interview with our recruitment team.",
     icon: Search,
   },
   {
-    key: "interview",
-    label: "Interview",
-    shortSubtext: "Panel evaluation",
-    subtext: "Scheduling or conducting live panel evaluations.",
+    key: "technical_interview",
+    label: "Technical Interview",
+    shortSubtext: "Technical panel",
+    subtext: "Live technical evaluation with the hiring team / supervisor.",
     icon: Calendar,
   },
   {
@@ -119,25 +126,36 @@ const APPLICANT_STAGES = [
 ] as const;
 
 const getApplicantStageKey = (status: string | null | undefined): string => {
-  const cleanStatus = String(status ?? "new").toLowerCase().trim();
+  const cleanStatus = String(status ?? "new_screening").toLowerCase().trim();
 
   switch (cleanStatus) {
+    case "new_screening":
+    case "new":
     case "submitted":
     case "applied":
-      return "new";
-
+    case "draft":
+    case "screening":
     case "under_review":
     case "shortlisted":
-      return "screening";
+      return "new_screening";
 
+    case "hr_interview":
+    case "interview":
+    case "interviewing":
     case "interview_scheduled":
     case "interviewed":
     case "scheduled":
-      return "interview";
+      return "hr_interview";
+
+    case "technical_interview":
+      return "technical_interview";
 
     case "offer":
     case "offer_sent":
     case "negotiating":
+    case "offer_accepted":
+    case "offer_declined":
+    case "offer_expired":
     case "pre-employment":
     case "pre_employment":
     case "negotiation_pending":
@@ -148,6 +166,7 @@ const getApplicantStageKey = (status: string | null | undefined): string => {
       return "hired";
 
     case "rejected":
+    case "withdrawn":
       return "rejected";
 
     default:
@@ -171,6 +190,7 @@ export default function ApplicationDetailView({
   interviews,
   activeContractOffer,
   offerRouteId,
+  interviewNegotiations = [],
 }: ApplicationDetailViewProps) {
   const jobPosting = (
     application as unknown as {
@@ -229,11 +249,17 @@ export default function ApplicationDetailView({
       ? Math.min(100, Math.max(0, (activeIndex / (visibleStages.length - 1)) * 100))
       : 100;
 
+  const awaitingPanelistSchedule = interviews.find(
+    (i) => i.status?.toLowerCase() === "awaiting_panelist_schedule"
+  );
   const upcomingInterview = interviews.find(
-    (i) => i.status?.toLowerCase() === "scheduled"
+    (i) => ["scheduled", "confirmed", "rescheduled"].includes(i.status?.toLowerCase() ?? "")
   );
   const pastInterviews = interviews.filter(
-    (i) => i.status?.toLowerCase() !== "scheduled"
+    (i) =>
+      !["scheduled", "confirmed", "rescheduled", "awaiting_panelist_schedule"].includes(
+        i.status?.toLowerCase() ?? ""
+      )
   );
 
   const statusBadgeText = isRejected
@@ -268,53 +294,44 @@ export default function ApplicationDetailView({
   };
 
   return (
-    <div className="w-full">
-      {/* Flush-Top Solid #1E1B4B Royal Purple Header Banner matching /applicant/dashboard */}
-      <section className="w-full bg-[#1E1B4B] text-white shadow-[0_12px_32px_rgba(30,27,75,0.12)]">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-          <div className="mb-4">
+    <div className="w-full space-y-6">
+      <PwaHeroBanner
+        eyebrow="Application Status"
+        title={jobTitle}
+        className="min-h-0 py-6 sm:py-7"
+        subtitle={
+          <span className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs sm:text-sm text-white/80">
             <Link
               href="/applicant/applications"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-200 transition-colors hover:text-white"
+              className="inline-flex items-center gap-1.5 font-semibold text-indigo-200 transition-colors hover:text-white"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               <span>Back to Applications</span>
             </Link>
-          </div>
-
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <div className="space-y-2.5 min-w-0">
-              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-                {jobTitle}
-              </h1>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs sm:text-sm text-white/80">
-                <span className="inline-flex items-center gap-1.5">
-                  <MapPin className="h-3.5 w-3.5 text-indigo-200 shrink-0" />
-                  <span>{locationLabel}</span>
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <Briefcase className="h-3.5 w-3.5 text-indigo-200 shrink-0" />
-                  <span>{employmentTypeLabel}</span>
-                </span>
-              </div>
-            </div>
-
-            <div className="shrink-0">
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider ${statusBadgeClasses}`}
-              >
-                {isHired ? (
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" />
-                ) : null}
-                {statusBadgeText}
-              </span>
-            </div>
-          </div>
-        </div>
-      </section>
+            <span className="inline-flex items-center gap-1.5">
+              <MapPin className="h-3.5 w-3.5 text-indigo-200 shrink-0" />
+              <span>{locationLabel}</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Briefcase className="h-3.5 w-3.5 text-indigo-200 shrink-0" />
+              <span>{employmentTypeLabel}</span>
+            </span>
+          </span>
+        }
+        badge={
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider ${statusBadgeClasses}`}
+          >
+            {isHired ? (
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" />
+            ) : null}
+            {statusBadgeText}
+          </span>
+        }
+      />
 
       {/* Main Content Container */}
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 md:pb-10 space-y-6">
+      <div className="mx-auto w-full max-w-[1440px] space-y-6 px-4 pb-24 sm:px-6 md:pb-10 lg:px-10">
         {/* Application Track Pipeline Card */}
         <section className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-sm space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -518,17 +535,23 @@ export default function ApplicationDetailView({
         {/* Balanced 2-Column Lower Grid (Crisp Solid White Cards) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
           {/* Interview History (7 cols) */}
-          <section className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-sm flex flex-col">
+          <section id="interview-section" className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-sm flex flex-col scroll-mt-24">
             <h3 className="text-base sm:text-lg font-bold text-[#1E1B4B] mb-5">
               Interview History
             </h3>
+
+            {interviewNegotiations.length > 0 ? (
+              <div className="mb-4 [&>div]:mb-0">
+                <ApplicantNegotiationCard schedules={interviewNegotiations} />
+              </div>
+            ) : null}
 
             {upcomingInterview ? (
               <div className="border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
                 <div className="p-5 bg-slate-50/70 space-y-4">
                   <div className="flex justify-between items-start gap-3">
                     <h4 className="font-semibold text-[#1E1B4B] text-base">
-                      {upcomingInterview.interview_type ?? "Online Interview"}
+                      {formatInterviewType(upcomingInterview.interview_type)}
                     </h4>
                     <span className="shrink-0 bg-amber-100 text-amber-800 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider">
                       Scheduled
@@ -540,8 +563,9 @@ export default function ApplicationDetailView({
                     <span>
                       {formatDateTime(
                         upcomingInterview.scheduled_at,
-                        upcomingInterview.timezone
-                      )}
+                        upcomingInterview.timezone ?? "Asia/Manila"
+                      )}{" "}
+                      (PHT)
                     </span>
                   </div>
 
@@ -549,20 +573,22 @@ export default function ApplicationDetailView({
                     <Info className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
                     <p className="text-xs text-amber-900 leading-relaxed">
                       {upcomingInterview.location_notes ??
-                        "Room opens 15 minutes before the scheduled start time."}
+                        "Room opens 10 minutes before the scheduled start time."}
                     </p>
                   </div>
 
-                  {upcomingInterview.video_room_url ? (
-                    <a
+                  {upcomingInterview.video_room_url && !isPastConfirmedInterview(upcomingInterview) ? (
+                    <Link
                       href={upcomingInterview.video_room_url}
-                      target="_blank"
-                      rel="noreferrer"
                       className="w-full flex items-center justify-center gap-2 bg-[#1E1B4B] text-white py-2.5 rounded-xl font-semibold hover:bg-indigo-900 transition-colors shadow-xs text-sm"
                     >
                       <Video className="h-4 w-4" />
-                      <span>Join Video Call</span>
-                    </a>
+                      <span>Join Interview Room</span>
+                    </Link>
+                  ) : isPastConfirmedInterview(upcomingInterview) ? (
+                    <div className="w-full text-center text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 p-3 rounded-xl">
+                      This interview session has ended
+                    </div>
                   ) : (
                     <div className="w-full text-center text-xs text-slate-500 bg-white border border-slate-200 p-3 rounded-xl">
                       Meeting room access link pending generation
@@ -577,6 +603,18 @@ export default function ApplicationDetailView({
                   </div>
                   <span className="text-[#1E1B4B]">Confirmed Slot</span>
                 </div>
+              </div>
+            ) : interviewNegotiations.length > 0 ? null : awaitingPanelistSchedule || currentStageKey === "technical_interview" ? (
+              <div className="flex-1 flex flex-col items-center justify-center border border-dashed border-amber-300 bg-amber-50/50 p-8 text-center rounded-2xl">
+                <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-100 text-amber-800 mb-3">
+                  <Calendar className="h-5 w-5" />
+                </div>
+                <p className="text-sm font-bold text-[#1C1A4E]">
+                  Awaiting Technical Interview Schedule from Hiring Team
+                </p>
+                <p className="mt-1 text-xs text-slate-600 max-w-sm">
+                  Our technical panelist is confirming a conflict-free time slot. You&apos;ll receive a notification with your confirmed PHT schedule and interview room link.
+                </p>
               </div>
             ) : (
               <div className="flex-1 flex flex-col items-center justify-center border border-dashed border-slate-300 bg-slate-50/50 p-8 text-center rounded-2xl">
@@ -613,7 +651,7 @@ export default function ApplicationDetailView({
                         </div>
                         <div className="min-w-0">
                           <p className="font-semibold text-slate-900 text-sm truncate">
-                            {past.interview_type ?? "Screening"}
+                            {formatInterviewType(past.interview_type)}
                           </p>
                           <p className="text-[11px] text-slate-500 font-medium">
                             {past.scheduled_at
@@ -626,8 +664,19 @@ export default function ApplicationDetailView({
                           </p>
                         </div>
                       </div>
-                      <span className="shrink-0 text-xs font-semibold text-emerald-800 bg-emerald-100 px-2.5 py-0.5 rounded-full capitalize">
-                        {past.status ?? "Completed"}
+                      <span
+                        className={`shrink-0 text-xs font-semibold px-2.5 py-0.5 rounded-full ${
+                          String(past.status ?? "").includes("Superseded")
+                            ? "bg-amber-100 text-amber-800"
+                            : String(past.status ?? "").toLowerCase() === "cancelled"
+                            ? "bg-rose-100 text-rose-700"
+                            : "text-emerald-800 bg-emerald-100"
+                        }`}
+                      >
+                        {String(past.status ?? "").includes("Superseded") ||
+                        ["Completed", "Cancelled", "No Show"].includes(String(past.status ?? ""))
+                          ? past.status
+                          : formatInterviewStatus(past.status)}
                       </span>
                     </div>
                   ))}

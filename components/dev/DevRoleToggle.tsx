@@ -120,12 +120,9 @@ export default function DevRoleToggle({
 
       if (result.isCurrentUser) {
         setActiveRole(targetRole === "applicant" ? "candidate" : targetRole);
-        try {
-          localStorage.clear();
-          sessionStorage.clear();
-        } catch {
-          // Storage may be unavailable; navigation is still required.
-        }
+        const supabase = createClient();
+        await supabase.auth.refreshSession();
+        router.refresh();
 
         const destination =
           result.targetRoute ??
@@ -133,7 +130,7 @@ export default function DevRoleToggle({
             ? "/employee/dashboard"
             : targetRole === "hr_manager"
               ? "/hr"
-              : "/applicant/jobs");
+              : "/applicant/applications");
 
         window.location.href = destination;
       }
@@ -188,6 +185,7 @@ export default function DevRoleToggle({
 
       setActiveRole("hr_manager");
       setActiveHrRole(nextHrRole);
+      await supabase.auth.refreshSession();
       const label = HR_ROLE_LABELS[nextHrRole];
       const message = `HR sub-role switched to ${label}.`;
       onSuccess?.(message);

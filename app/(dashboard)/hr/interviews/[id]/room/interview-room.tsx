@@ -2,20 +2,44 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Mic, MicOff, MonitorOff, MonitorUp, PhoneOff, Video, VideoOff } from "lucide-react";
+import { Maximize2, Mic, MicOff, Minimize2, MonitorOff, MonitorUp, PhoneOff, Sparkles, Video, VideoOff, FileText, Loader2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { acquireMediaStream, parseMediaDeviceError } from "@/lib/media-devices";
 import { DEFAULT_STUN_URL } from "@/lib/webrtc-ice";
 import { endInterviewFromRoom } from "../../actions";
+import { submitTechnicalScorecardAction } from "@/app/actions/technical-interviews";
+import {
+  formatAiMinutesForNotes,
+  type AiInterviewMinutes,
+} from "@/lib/interview-minutes";
+import {
+  computeOverallScore,
+  isScorecardLocked,
+  SCORECARD_DIMENSIONS,
+  SCORECARD_RECOMMENDATIONS,
+  type TechnicalRecommendation,
+  type TechnicalScorecardRecord,
+} from "@/lib/technical-interviews";
+import { toast } from "sonner";
 
 interface InterviewRoomProps {
   roomId: string;
   interviewId: string;
+  interviewType?: "hr_interview" | "technical_interview";
   applicationId?: string;
   initialHrNotes: string | null;
   initialRating?: "poor" | "avg" | "excel" | null;
+  initialAiMinutes?: AiInterviewMinutes | null;
+  initialAiTranscript?: string | null;
   candidateName?: string | null;
+  jobTitle?: string | null;
+  remotePeerName?: string | null;
+  remotePeerPosition?: string | null;
   isHR: boolean;
+  isSupervisorTechnical?: boolean;
+  backUrl?: string;
+  initialScorecard?: TechnicalScorecardRecord | null;
+  applicationStatus?: string | null;
   closesAt?: string | null;
 }
 
@@ -28,24 +52,58 @@ const statusMap: Record<ConnectionState, { label: string; color: string }> = {
   failed: { label: "Poor connection", color: "bg-red-600" },
 };
 
-export default function InterviewRoom({ roomId, interviewId, applicationId, initialHrNotes, initialRating = null, candidateName, isHR, closesAt }: InterviewRoomProps) {
+export default function InterviewRoom({
+  roomId,
+  interviewId,
+  interviewType,
+  applicationId,
+  initialHrNotes,
+  initialRating = null,
+  initialAiMinutes = null,
+  initialAiTranscript = null,
+  candidateName,
+  jobTitle = null,
+  remotePeerName = null,
+  remotePeerPosition = null,
+  isHR,
+  isSupervisorTechnical = false,
+  backUrl,
+  initialScorecard = null,
+  applicationStatus = "technical_interview",
+  closesAt,
+}: InterviewRoomProps) {
+  const isHost = isHR || isSupervisorTechnical;
+  const resolvedInterviewType: "hr_interview" | "technical_interview" =
+    interviewType ?? (isSupervisorTechnical ? "technical_interview" : "hr_interview");
+  const remotePeerLabel = isHost
+    ? `${candidateName || "Candidate"} (Candidate)`
+    : remotePeerName && remotePeerPosition
+      ? `${remotePeerName} • ${remotePeerPosition}`
+      : remotePeerName || remotePeerPosition || "Interviewer";
+  const resolvedBackUrl =
+    backUrl ?? (isSupervisorTechnical ? "/employee/team?tab=interviews" : isHR ? "/hr/interviews" : "/applicant/interviews");
   const router = useRouter();
   const supabaseRef = useRef<ReturnType<typeof createClient> | null>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const channelRef = useRef<ReturnType<ReturnType<typeof createClient>["channel"]> | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const screenShareStreamRef = useRef<MediaStream | null>(null);
+  const screenSenderRef = useRef<RTCRtpSender | null>(null);
+  const remoteCameraStreamRef = useRef<MediaStream | null>(null);
+  const remoteScreenStreamRef = useRef<MediaStream | null>(null);
   const notesRef = useRef(initialHrNotes ?? "");
   const joinPingRef = useRef<number | null>(null);
   const autosaveRef = useRef<number | null>(null);
   const offerSentRef = useRef(false);
   const iceConfigRef = useRef<RTCConfiguration>({ iceServers: [{ urls: DEFAULT_STUN_URL }] });
   const reconnectRef = useRef<(() => Promise<void>) | null>(null);
+  const renegotiateRef = useRef<(() => Promise<void>) | null>(null);
   const [connectionState, setConnectionState] = useState<ConnectionState>("connecting");
   const [isMuted, setIsMuted] = useState(false);
   const [isCameraOff, setIsCameraOff] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
   const [isRemoteSharing, setIsRemoteSharing] = useState(false);
+  const [hasRemoteScreenStream, setHasRemoteScreenStream] = useState(false);
   const [isEnding, setIsEnding] = useState(false);
   const [notes, setNotes] = useState(initialHrNotes ?? "");
   const [evaluation, setEvaluation] = useState<"poor" | "avg" | "excel" | null>(initialRating);
@@ -55,8 +113,209 @@ export default function InterviewRoom({ roomId, interviewId, applicationId, init
   const [deviceError, setDeviceError] = useState<string | null>(null);
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
+  const remoteScreenVideoRef = useRef<HTMLVideoElement>(null);
+  const remotePipVideoRef = useRef<HTMLVideoElement>(null);
+  const [isSidePanelCollapsed, setIsSidePanelCollapsed] = useState(false);
   const [timeEnded, setTimeEnded] = useState(false);
   const [showEndingWarning, setShowEndingWarning] = useState(false);
+  const [techScores, setTechScores] = useState({
+    technical_depth: initialScorecard?.technical_depth ?? 4,
+    problem_solving: initialScorecard?.problem_solving ?? 4,
+    communication: initialScorecard?.communication ?? 4,
+    role_fit: initialScorecard?.role_fit ?? 4,
+  });
+  const [techRecommendation, setTechRecommendation] = useState<TechnicalRecommendation>(
+    initialScorecard?.recommendation ?? "hire"
+  );
+  const [techNotes, setTechNotes] = useState<string>(initialScorecard?.evaluation_notes ?? "");
+  const [isSavingScorecard, setIsSavingScorecard] = useState(false);
+  const [scorecardSavedMsg, setScorecardSavedMsg] = useState<string | null>(null);
+  const scorecardLocked = isScorecardLocked(applicationStatus);
+
+  // AI Minute Maker state (host-only, hidden from applicant)
+  const [drawerTab, setDrawerTab] = useState<"primary" | "ai_minutes">("primary");
+  const [aiTranscript, setAiTranscript] = useState<string>(initialAiTranscript ?? "");
+  const [interimTranscript, setInterimTranscript] = useState<string>("");
+  const [aiMinutes, setAiMinutes] = useState<AiInterviewMinutes | null>(initialAiMinutes);
+  const [isListeningSpeech, setIsListeningSpeech] = useState(false);
+  const [speechSupported, setSpeechSupported] = useState(true);
+  const [isGeneratingMinutes, setIsGeneratingMinutes] = useState(false);
+  const speechRecognitionRef = useRef<{
+    continuous: boolean;
+    interimResults: boolean;
+    lang: string;
+    onresult: ((event: unknown) => void) | null;
+    onerror: ((event: unknown) => void) | null;
+    onend: (() => void) | null;
+    start: () => void;
+    stop: () => void;
+  } | null>(null);
+  const listeningDesiredRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const win = window as unknown as {
+      SpeechRecognition?: new () => typeof speechRecognitionRef.current;
+      webkitSpeechRecognition?: new () => typeof speechRecognitionRef.current;
+    };
+    if (!win.SpeechRecognition && !win.webkitSpeechRecognition) {
+      setSpeechSupported(false);
+    }
+    return () => {
+      listeningDesiredRef.current = false;
+      try {
+        speechRecognitionRef.current?.stop();
+      } catch {
+        // Ignore cleanup stop errors
+      }
+    };
+  }, []);
+
+  const toggleSpeechCapture = () => {
+    if (!isHost || typeof window === "undefined") return;
+    if (isListeningSpeech) {
+      listeningDesiredRef.current = false;
+      try {
+        speechRecognitionRef.current?.stop();
+      } catch {
+        // Ignore stop errors
+      }
+      setIsListeningSpeech(false);
+      setInterimTranscript("");
+      return;
+    }
+
+    const win = window as unknown as {
+      SpeechRecognition?: new () => NonNullable<typeof speechRecognitionRef.current>;
+      webkitSpeechRecognition?: new () => NonNullable<typeof speechRecognitionRef.current>;
+    };
+    const SpeechRecCtor = win.SpeechRecognition ?? win.webkitSpeechRecognition;
+    if (!SpeechRecCtor) {
+      setSpeechSupported(false);
+      toast.error("Live speech-to-text is not supported in this browser. You can type or paste notes below.");
+      return;
+    }
+
+    try {
+      const recognition = new SpeechRecCtor();
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.lang = "en-PH";
+
+      recognition.onresult = (event: unknown) => {
+        const resEvent = event as {
+          resultIndex: number;
+          results: ArrayLike<{
+            isFinal: boolean;
+            0: { transcript: string };
+          }>;
+        };
+        let finalChunk = "";
+        let interimChunk = "";
+        for (let i = resEvent.resultIndex; i < resEvent.results.length; i++) {
+          const item = resEvent.results[i];
+          const text = item?.[0]?.transcript ?? "";
+          if (item?.isFinal) {
+            finalChunk += text + " ";
+          } else {
+            interimChunk += text;
+          }
+        }
+        if (finalChunk.trim()) {
+          setAiTranscript((prev) => (prev ? `${prev.trimEnd()} ${finalChunk.trim()}` : finalChunk.trim()));
+        }
+        setInterimTranscript(interimChunk);
+      };
+
+      recognition.onerror = () => {
+        setInterimTranscript("");
+      };
+
+      recognition.onend = () => {
+        setInterimTranscript("");
+        if (listeningDesiredRef.current) {
+          try {
+            recognition.start();
+          } catch {
+            listeningDesiredRef.current = false;
+            setIsListeningSpeech(false);
+          }
+        } else {
+          setIsListeningSpeech(false);
+        }
+      };
+
+      speechRecognitionRef.current = recognition;
+      listeningDesiredRef.current = true;
+      recognition.start();
+      setIsListeningSpeech(true);
+    } catch {
+      listeningDesiredRef.current = false;
+      setIsListeningSpeech(false);
+      toast.error("Unable to start speech capture. Please type or paste transcript notes.");
+    }
+  };
+
+  const handleGenerateAiMinutes = async () => {
+    if (!isHost || isGeneratingMinutes) return;
+    const manualNotes = isSupervisorTechnical ? techNotes : notes;
+    if (!aiTranscript.trim() && !manualNotes.trim()) {
+      toast.error("Capture speech or add interview notes first before generating AI minutes.");
+      return;
+    }
+
+    setIsGeneratingMinutes(true);
+    try {
+      const response = await fetch(`/api/interviews/${encodeURIComponent(interviewId)}/generate-minutes`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          transcript: aiTranscript.trim(),
+          manualNotes: manualNotes.trim(),
+          interviewType: resolvedInterviewType,
+          candidateName: candidateName ?? "Candidate",
+          jobTitle: jobTitle ?? "Open Role",
+        }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as {
+        minutes?: AiInterviewMinutes;
+        error?: string;
+      };
+      if (!response.ok || !payload.minutes) {
+        toast.error(payload.error ?? "Failed to generate AI minutes.");
+        return;
+      }
+      setAiMinutes(payload.minutes);
+      toast.success("AI Interview Minutes generated & saved.");
+    } catch {
+      toast.error("Network error while generating AI minutes.");
+    } finally {
+      setIsGeneratingMinutes(false);
+    }
+  };
+
+  const handleInsertMinutesIntoNotes = () => {
+    if (!aiMinutes) return;
+    const formatted = formatAiMinutesForNotes(aiMinutes);
+    if (!formatted) return;
+
+    if (isSupervisorTechnical) {
+      setTechNotes((prev) => (prev.trim() ? `${prev.trimEnd()}\n\n${formatted}` : formatted));
+    } else if (isHR) {
+      const nextNotes = notesRef.current.trim()
+        ? `${notesRef.current.trimEnd()}\n\n${formatted}`
+        : formatted;
+      setNotes(nextNotes);
+      notesRef.current = nextNotes;
+      void persistHrNotes().catch(() => {});
+    }
+    setDrawerTab("primary");
+    toast.success(
+      isSupervisorTechnical
+        ? "Inserted AI minutes into Technical Scorecard notes."
+        : "Inserted AI minutes into HR Interview Notes."
+    );
+  };
 
   useEffect(() => {
     if (!closesAt) return;
@@ -141,30 +400,42 @@ export default function InterviewRoom({ roomId, interviewId, applicationId, init
   };
 
   const revertFromScreenShare = async () => {
-    const cameraStream = localStreamRef.current;
-    const sender = pcRef.current?.getSenders().find((trackSender) => trackSender.track?.kind === "video");
-    const cameraTrack = cameraStream?.getVideoTracks()[0] ?? null;
+    if (screenSenderRef.current && pcRef.current) {
+      try {
+        pcRef.current.removeTrack(screenSenderRef.current);
+      } catch {
+        // Ignore if sender already removed
+      }
+      screenSenderRef.current = null;
+    }
 
     if (screenShareStreamRef.current) {
       stopStream(screenShareStreamRef.current);
       screenShareStreamRef.current = null;
     }
 
-    if (sender) {
-      await sender.replaceTrack(cameraTrack);
-    }
-
-    if (cameraStream) {
-      setLocalPreview(cameraStream);
+    if (localStreamRef.current) {
+      setLocalPreview(localStreamRef.current);
     }
 
     setIsSharing(false);
+    const myRole = isHost ? "hr" : "applicant";
     void channelRef.current?.send({
       type: "broadcast",
       event: "screen-share",
-      payload: { sharing: false, role: isHR ? "hr" : "applicant" },
+      payload: { sharing: false, active: false, role: myRole, senderRole: myRole },
     });
+    await renegotiateRef.current?.().catch(() => { });
   };
+
+  useEffect(() => {
+    if (hasRemoteScreenStream && isRemoteSharing) {
+      void safePlayVideo(remoteScreenVideoRef.current, remoteScreenStreamRef.current);
+      void safePlayVideo(remotePipVideoRef.current, remoteCameraStreamRef.current);
+    } else if (remoteCameraStreamRef.current) {
+      void safePlayVideo(remoteVideoRef.current, remoteCameraStreamRef.current);
+    }
+  }, [hasRemoteScreenStream, isRemoteSharing]);
 
   useEffect(() => {
     const supabase = ensureSupabase();
@@ -176,12 +447,13 @@ export default function InterviewRoom({ roomId, interviewId, applicationId, init
       await channelRef.current?.send({
         type: "broadcast",
         event: "join",
-        payload: { role: isHR ? "hr" : "applicant" },
+        payload: { role: isHost ? "hr" : "applicant" },
       });
     };
 
-    const createAndSendOffer = async () => {
-      if (!active || !pcRef.current || !channelRef.current || offerSentRef.current) return;
+    const createAndSendOffer = async (forceRenegotiate = false) => {
+      if (!active || !pcRef.current || !channelRef.current) return;
+      if (!forceRenegotiate && offerSentRef.current) return;
 
       offerSentRef.current = true;
 
@@ -190,13 +462,15 @@ export default function InterviewRoom({ roomId, interviewId, applicationId, init
       await pcRef.current.setLocalDescription(offer);
       if (!active) return;
 
+      const myRole = isHost ? "hr" : "applicant";
       await channelRef.current.send({
         type: "broadcast",
         event: "offer",
-        payload: { sdp: offer },
+        payload: { sdp: offer, senderRole: myRole },
       });
-
     };
+
+    renegotiateRef.current = () => createAndSendOffer(true);
 
     const loadIceConfig = async (): Promise<RTCConfiguration> => {
       const fallback: RTCConfiguration = { iceServers: [{ urls: DEFAULT_STUN_URL }] };
@@ -229,7 +503,7 @@ export default function InterviewRoom({ roomId, interviewId, applicationId, init
         void channelRef.current.send({
           type: "broadcast",
           event: "ice-candidate",
-          payload: { candidate },
+          payload: { candidate, senderRole: isHost ? "hr" : "applicant" },
         });
       };
 
@@ -238,8 +512,31 @@ export default function InterviewRoom({ roomId, interviewId, applicationId, init
         const remoteStream = event.streams[0];
         if (!remoteStream) return;
 
-        void safePlayVideo(remoteVideoRef.current, remoteStream);
-        setHasRemoteStream(true);
+        if (
+          !remoteCameraStreamRef.current ||
+          remoteCameraStreamRef.current.id === remoteStream.id
+        ) {
+          remoteCameraStreamRef.current = remoteStream;
+          void safePlayVideo(remoteVideoRef.current, remoteStream);
+          void safePlayVideo(remotePipVideoRef.current, remoteStream);
+          setHasRemoteStream(true);
+        } else if (event.track.kind === "video") {
+          remoteScreenStreamRef.current = remoteStream;
+          setHasRemoteScreenStream(true);
+          void safePlayVideo(remoteScreenVideoRef.current, remoteStream);
+          event.track.onended = () => {
+            if (!active) return;
+            remoteScreenStreamRef.current = null;
+            setHasRemoteScreenStream(false);
+          };
+          remoteStream.onremovetrack = () => {
+            if (!active) return;
+            if (remoteStream.getVideoTracks().length === 0) {
+              remoteScreenStreamRef.current = null;
+              setHasRemoteScreenStream(false);
+            }
+          };
+        }
       };
 
       pc.onconnectionstatechange = () => {
@@ -266,7 +563,7 @@ export default function InterviewRoom({ roomId, interviewId, applicationId, init
     const startJoinSignaling = async () => {
       await sendJoinSignal();
 
-      if (!isHR) {
+      if (!isHost) {
         clearJoinPing();
         joinPingRef.current = window.setInterval(() => {
           if (!active || pcRef.current?.connectionState === "connected") {
@@ -350,16 +647,19 @@ export default function InterviewRoom({ roomId, interviewId, applicationId, init
         channel.on("broadcast", { event: "join" }, async (evt: { payload?: { role?: string } }) => {
           if (!active) return;
           const payload = evt?.payload;
-          if (!isHR || offerSentRef.current || payload?.role !== "applicant") return;
+          if (!isHost || offerSentRef.current || payload?.role !== "applicant") return;
           await createAndSendOffer().catch(() => {
             if (active) setConnectionState("failed");
           });
         });
 
-        channel.on("broadcast", { event: "offer" }, async (evt: { payload?: { sdp?: RTCSessionDescriptionInit } }) => {
+        channel.on("broadcast", { event: "offer" }, async (evt: { payload?: { sdp?: RTCSessionDescriptionInit; senderRole?: string } }) => {
           if (!active) return;
           const payload = evt?.payload;
-          if (isHR || !pcRef.current || !payload?.sdp) return;
+          const myRole = isHost ? "hr" : "applicant";
+          if (payload?.senderRole === myRole) return;
+          if (!payload?.senderRole && isHost) return;
+          if (!pcRef.current || !payload?.sdp) return;
 
           try {
             await applyRemoteDescription(payload.sdp);
@@ -371,17 +671,20 @@ export default function InterviewRoom({ roomId, interviewId, applicationId, init
             await channel.send({
               type: "broadcast",
               event: "answer",
-              payload: { sdp: answer },
+              payload: { sdp: answer, senderRole: myRole },
             });
           } catch {
             if (active) setConnectionState("failed");
           }
         });
 
-        channel.on("broadcast", { event: "answer" }, async (evt: { payload?: { sdp?: RTCSessionDescriptionInit } }) => {
+        channel.on("broadcast", { event: "answer" }, async (evt: { payload?: { sdp?: RTCSessionDescriptionInit; senderRole?: string } }) => {
           if (!active) return;
           const payload = evt?.payload;
-          if (!isHR || !pcRef.current || !payload?.sdp) return;
+          const myRole = isHost ? "hr" : "applicant";
+          if (payload?.senderRole === myRole) return;
+          if (!payload?.senderRole && !isHost) return;
+          if (!pcRef.current || !payload?.sdp) return;
 
           try {
             await applyRemoteDescription(payload.sdp);
@@ -390,9 +693,11 @@ export default function InterviewRoom({ roomId, interviewId, applicationId, init
           }
         });
 
-        channel.on("broadcast", { event: "ice-candidate" }, async (evt: { payload?: { candidate?: RTCIceCandidateInit } }) => {
+        channel.on("broadcast", { event: "ice-candidate" }, async (evt: { payload?: { candidate?: RTCIceCandidateInit; senderRole?: string } }) => {
           if (!active) return;
           const payload = evt?.payload;
+          const myRole = isHost ? "hr" : "applicant";
+          if (payload?.senderRole && payload.senderRole === myRole) return;
           try {
             if (!payload?.candidate || !pcRef.current) return;
             if (pcRef.current.remoteDescription) {
@@ -405,12 +710,17 @@ export default function InterviewRoom({ roomId, interviewId, applicationId, init
           }
         });
 
-        channel.on("broadcast", { event: "screen-share" }, (evt: { payload?: { sharing?: boolean; role?: string } }) => {
+        channel.on("broadcast", { event: "screen-share" }, (evt: { payload?: { sharing?: boolean; active?: boolean; role?: string; senderRole?: string } }) => {
           if (!active) return;
           const payload = evt?.payload;
-          const expectedRemoteRole = isHR ? "applicant" : "hr";
-          if (payload?.role === expectedRemoteRole) {
-            setIsRemoteSharing(Boolean(payload?.sharing));
+          const myRole = isHost ? "hr" : "applicant";
+          const sender = payload?.senderRole ?? payload?.role;
+          if (sender === myRole) return;
+          const activeFlag = Boolean(payload?.active ?? payload?.sharing);
+          setIsRemoteSharing(activeFlag);
+          if (!activeFlag) {
+            remoteScreenStreamRef.current = null;
+            setHasRemoteScreenStream(false);
           }
         });
 
@@ -537,33 +847,31 @@ export default function InterviewRoom({ roomId, interviewId, applicationId, init
         return;
       }
 
-      const screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+      const screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
       const screenTrack = screenStream.getVideoTracks()[0];
       if (!screenTrack) {
         stopStream(screenStream);
         return;
       }
 
-      const sender = pcRef.current?.getSenders().find((trackSender) => trackSender.track?.kind === "video");
-
       screenShareStreamRef.current = screenStream;
 
-      if (sender) {
-        await sender.replaceTrack(screenTrack);
+      if (pcRef.current) {
+        screenSenderRef.current = pcRef.current.addTrack(screenTrack, screenStream);
       }
-
-      setLocalPreview(screenStream);
 
       screenTrack.onended = () => {
         void revertFromScreenShare();
       };
 
       setIsSharing(true);
+      const myRole = isHost ? "hr" : "applicant";
       void channelRef.current?.send({
         type: "broadcast",
         event: "screen-share",
-        payload: { sharing: true, role: isHR ? "hr" : "applicant" },
+        payload: { sharing: true, active: true, role: myRole, senderRole: myRole },
       });
+      await renegotiateRef.current?.().catch(() => { });
     } catch (error) {
       if (error instanceof Error && error.name === "NotAllowedError") {
         console.warn("Screen share cancelled by user");
@@ -629,13 +937,40 @@ export default function InterviewRoom({ roomId, interviewId, applicationId, init
 
       await closeSessionResources();
 
-      router.replace(isHR ? "/hr/interviews" : "/applicant/interviews");
+      router.replace(resolvedBackUrl);
       router.refresh();
     } catch (error) {
       console.error("Failed to cleanly terminate session:", error);
-      router.replace(isHR ? "/hr/interviews" : "/applicant/interviews");
+      router.replace(resolvedBackUrl);
     } finally {
       setIsEnding(false);
+    }
+  };
+
+  const handleSaveTechnicalScorecard = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isSupervisorTechnical || scorecardLocked) return;
+    if (!techNotes.trim()) {
+      toast.error("Please add evaluation notes before submitting.");
+      return;
+    }
+    setIsSavingScorecard(true);
+    setScorecardSavedMsg(null);
+    try {
+      const res = await submitTechnicalScorecardAction({
+        interviewScheduleId: interviewId,
+        ...techScores,
+        recommendation: techRecommendation,
+        evaluation_notes: techNotes.trim(),
+      });
+      if (!res.success) {
+        toast.error(res.error ?? "Failed to submit scorecard.");
+        return;
+      }
+      setScorecardSavedMsg("Scorecard submitted to HR.");
+      toast.success("Technical Scorecard submitted to HR.");
+    } finally {
+      setIsSavingScorecard(false);
     }
   };
 
@@ -643,10 +978,23 @@ export default function InterviewRoom({ roomId, interviewId, applicationId, init
 
   if (timeEnded) {
     return (
-      <div className="flex h-screen items-center justify-center bg-slate-950 px-4 text-white">
-        <div className="space-y-4 text-center">
-          <h2 className="text-xl font-semibold">Interview time has ended</h2>
-          <button type="button" onClick={() => router.replace(isHR ? "/hr/interviews" : "/applicant/interviews")} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold">Back to interviews</button>
+      <div className="flex min-h-[calc(100vh-4rem)] items-center justify-center bg-[#F7F5F0] px-4 py-10">
+        <div className="mx-auto w-full max-w-md space-y-4 rounded-3xl border border-slate-200/80 bg-white p-8 text-center shadow-sm">
+          <h2 className="text-xl font-bold text-[#1C1A4E]">This interview session has ended</h2>
+          <p className="text-sm text-slate-600">
+            The scheduled interview window has closed. Thank you for participating.
+          </p>
+          <button
+            type="button"
+            onClick={() => router.replace(resolvedBackUrl)}
+            className="inline-flex items-center justify-center rounded-xl bg-[#1C1A4E] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#15133D]"
+          >
+            {isSupervisorTechnical
+              ? "Back to Team Hub"
+              : isHR
+                ? "Back to Applicants"
+                : "Back to My Applications"}
+          </button>
         </div>
       </div>
     );
@@ -670,7 +1018,7 @@ export default function InterviewRoom({ roomId, interviewId, applicationId, init
               Retry
             </button>
             <a
-              href={isHR ? "/hr/interviews" : "/applicant/interviews"}
+              href={resolvedBackUrl}
               className="block w-full rounded-xl bg-gray-800 py-3 text-sm font-semibold text-gray-300 transition-colors hover:bg-gray-700"
             >
               Back to Interviews
@@ -701,27 +1049,51 @@ export default function InterviewRoom({ roomId, interviewId, applicationId, init
         </div>
       )}
       <div className="relative h-full w-full overflow-hidden bg-slate-950">
-        <video
-          ref={remoteVideoRef}
-          autoPlay
-          playsInline
-          className={isRemoteSharing ? "h-full w-full bg-black object-contain" : "h-full w-full object-cover"}
-        />
+        {hasRemoteScreenStream && isRemoteSharing ? (
+          <>
+            <video
+              ref={remoteScreenVideoRef}
+              autoPlay
+              playsInline
+              className="h-full w-full bg-slate-950 object-contain"
+            />
+            <div className="absolute left-4 top-16 sm:left-6 sm:top-20 z-20 flex flex-col items-start gap-2">
+              <div className="h-32 w-24 overflow-hidden rounded-2xl border border-white/25 bg-slate-900 shadow-lg sm:h-44 sm:w-36">
+                <video
+                  ref={remotePipVideoRef}
+                  autoPlay
+                  playsInline
+                  className="h-full w-full object-cover"
+                />
+              </div>
+              <div className="max-w-[calc(100vw-2rem)] truncate rounded-full border border-white/60 bg-white/90 px-3 py-1 text-[11px] font-semibold text-slate-800 shadow-md backdrop-blur-xl">
+                {remotePeerLabel}
+              </div>
+            </div>
+          </>
+        ) : (
+          <video
+            ref={remoteVideoRef}
+            autoPlay
+            playsInline
+            className="h-full w-full object-cover"
+          />
+        )}
 
         {!hasRemoteStream && (
           <div className="absolute inset-0 flex items-center justify-center">
-            <p className="text-sm text-slate-400">Waiting for {isHR ? "applicant" : "interviewer"}...</p>
+            <p className="text-sm text-slate-400">Waiting for {isHost ? "applicant" : "interviewer"}...</p>
           </div>
         )}
 
-        <div className="absolute right-6 top-6 z-20 h-52 w-40 overflow-hidden rounded-2xl border-2 border-white/80 bg-slate-900 object-cover shadow-2xl sm:h-60 sm:w-48">
+        <div className="absolute right-4 top-4 sm:right-6 sm:top-6 z-20 h-36 w-28 overflow-hidden rounded-2xl border-2 border-white/80 bg-slate-900 object-cover shadow-2xl sm:h-56 sm:w-44">
           <video
             ref={localVideoRef}
             autoPlay
             playsInline
             muted
-            className={isSharing ? "h-full w-full object-contain bg-black" : "h-full w-full object-cover"}
-            style={isSharing ? undefined : { transform: "scaleX(-1)" }}
+            className="h-full w-full object-cover"
+            style={{ transform: "scaleX(-1)" }}
           />
         </div>
 
@@ -735,75 +1107,462 @@ export default function InterviewRoom({ roomId, interviewId, applicationId, init
           )}
         </div>
 
-        {isHR && (
-          <div className="absolute bottom-20 right-6 z-20 w-80 space-y-3 rounded-2xl border border-white/60 bg-white/85 p-4 text-slate-900 shadow-2xl backdrop-blur-xl sm:w-96">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">INTERVIEW NOTES</p>
-            <textarea
-              value={notes}
-              onChange={(event) => setNotes(event.target.value)}
-              className="h-24 w-full resize-none rounded-xl border border-slate-200/80 bg-white/70 p-3 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-purple-500/40"
-              placeholder="Add notes during the interview..."
-            />
-            <div className="flex items-center gap-2">
-              {(["poor", "avg", "excel"] as const).map((rating) => (
+        {isHR && !isSidePanelCollapsed && (
+          <div className="absolute bottom-24 right-4 sm:right-6 z-20 max-h-[70vh] w-[calc(100vw-2rem)] max-w-sm overflow-y-auto space-y-3 rounded-2xl border border-white/60 bg-white/95 p-4 text-slate-900 shadow-2xl backdrop-blur-xl sm:w-96">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1">
                 <button
-                  key={rating}
                   type="button"
-                  onClick={() => setEvaluation(rating)}
-                  className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-all ${evaluation === rating ? "border-purple-600 bg-purple-600 text-white" : "border-slate-200 bg-white/90 text-slate-700 hover:bg-purple-600 hover:text-white"}`}
+                  onClick={() => setDrawerTab("primary")}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                    drawerTab === "primary"
+                      ? "bg-[#1C1A4E] text-white"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
                 >
-                  {rating === "avg" ? "AVG" : rating.toUpperCase()}
+                  Interview Notes
                 </button>
-              ))}
+                <button
+                  type="button"
+                  onClick={() => setDrawerTab("ai_minutes")}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                    drawerTab === "ai_minutes"
+                      ? "bg-[#1C1A4E] text-white"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <Sparkles className="h-3 w-3" />
+                  <span>AI Minutes</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsSidePanelCollapsed(true)}
+                aria-label="Minimize Interview Notes"
+                className="rounded-lg p-1 text-slate-500 hover:bg-slate-200/70 hover:text-slate-800"
+              >
+                <Minimize2 className="h-3.5 w-3.5" />
+              </button>
             </div>
+
+            {drawerTab === "primary" ? (
+              <>
+                <textarea
+                  value={notes}
+                  onChange={(event) => setNotes(event.target.value)}
+                  className="h-28 w-full resize-none rounded-xl border border-slate-200/80 bg-white/80 p-3 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1C1A4E]/30"
+                  placeholder="Add notes during the interview..."
+                />
+                <div className="flex items-center gap-2">
+                  {(["poor", "avg", "excel"] as const).map((rating) => (
+                    <button
+                      key={rating}
+                      type="button"
+                      onClick={() => setEvaluation(rating)}
+                      className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-all ${evaluation === rating ? "border-[#1C1A4E] bg-[#1C1A4E] text-white" : "border-slate-200 bg-white/90 text-slate-700 hover:bg-[#1C1A4E] hover:text-white"}`}
+                    >
+                      {rating === "avg" ? "AVG" : rating.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={toggleSpeechCapture}
+                    disabled={!speechSupported}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      isListeningSpeech
+                        ? "border-rose-300 bg-rose-50 text-rose-700"
+                        : "border-slate-200 bg-white text-[#1C1A4E] hover:bg-slate-50"
+                    } disabled:opacity-50`}
+                  >
+                    {isListeningSpeech ? (
+                      <>
+                        <span className="h-2 w-2 animate-pulse rounded-full bg-rose-600" />
+                        <span>Stop Speech Capture</span>
+                      </>
+                    ) : (
+                      <>
+                        <Mic className="h-3.5 w-3.5" />
+                        <span>Live Speech-to-Text</span>
+                      </>
+                    )}
+                  </button>
+                  {!speechSupported ? (
+                    <span className="text-[10px] text-amber-700">Manual notes mode</span>
+                  ) : null}
+                </div>
+
+                <textarea
+                  value={interimTranscript ? `${aiTranscript}${aiTranscript ? " " : ""}${interimTranscript}` : aiTranscript}
+                  onChange={(e) => setAiTranscript(e.target.value)}
+                  className="h-24 w-full resize-none rounded-xl border border-slate-200 bg-white p-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1C1A4E]/30"
+                  placeholder="Spoken discussion will appear here, or type/paste transcript notes..."
+                />
+
+                <button
+                  type="button"
+                  onClick={() => void handleGenerateAiMinutes()}
+                  disabled={isGeneratingMinutes}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#1C1A4E] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#15133D] disabled:opacity-50"
+                >
+                  {isGeneratingMinutes ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <span>Generating Minutes...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-3.5 w-3.5" />
+                      <span>Generate AI Minutes</span>
+                    </>
+                  )}
+                </button>
+
+                {aiMinutes ? (
+                  <div className="space-y-2 rounded-xl border border-indigo-100 bg-[#F7F5F0]/70 p-3 text-xs">
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Summary</p>
+                      <p className="mt-0.5 text-slate-800">{aiMinutes.summary}</p>
+                    </div>
+                    {aiMinutes.key_discussion_points.length > 0 ? (
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Key Points</p>
+                        <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-slate-700">
+                          {aiMinutes.key_discussion_points.map((pt, i) => (
+                            <li key={i}>{pt}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                    {aiMinutes.candidate_strengths.length > 0 ? (
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Strengths</p>
+                        <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-slate-700">
+                          {aiMinutes.candidate_strengths.map((st, i) => (
+                            <li key={i}>{st}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                    {aiMinutes.red_flags.length > 0 ? (
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-amber-800">Red Flags</p>
+                        <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-amber-900">
+                          {aiMinutes.red_flags.map((rf, i) => (
+                            <li key={i}>{rf}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                    {aiMinutes.recommended_next_steps ? (
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#1C1A4E]">Next Steps</p>
+                        <p className="mt-0.5 text-slate-800">{aiMinutes.recommended_next_steps}</p>
+                      </div>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={handleInsertMinutesIntoNotes}
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#1C1A4E] bg-white px-3 py-1.5 text-xs font-semibold text-[#1C1A4E] transition-colors hover:bg-indigo-50"
+                    >
+                      <FileText className="h-3.5 w-3.5" />
+                      <span>Insert into Evaluation Notes</span>
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            )}
           </div>
         )}
 
-        <div className="absolute bottom-6 left-1/2 z-30 flex -translate-x-1/2 items-center gap-4 rounded-full border border-white/60 bg-white/80 px-6 py-3 shadow-2xl backdrop-blur-xl">
-          <button
-            type="button"
-            onClick={toggleMute}
-            title={isMuted ? "Unmute microphone" : "Mute microphone"}
-            aria-label={isMuted ? "Unmute microphone" : "Mute microphone"}
-            className="rounded-full border border-slate-200/60 bg-slate-100/90 p-3 text-slate-800 transition-all hover:bg-slate-200"
-          >
-            {isMuted ? <MicOff size={20} /> : <Mic size={20} />}
-          </button>
-          <button
-            type="button"
-            onClick={toggleCamera}
-            title={isCameraOff ? "Turn camera on" : "Turn camera off"}
-            aria-label={isCameraOff ? "Turn camera on" : "Turn camera off"}
-            className="rounded-full border border-slate-200/60 bg-slate-100/90 p-3 text-slate-800 transition-all hover:bg-slate-200"
-          >
-            {isCameraOff ? <VideoOff size={20} /> : <Video size={20} />}
-          </button>
-          <button
-            type="button"
-            onClick={() => void toggleScreenShare()}
-            title={isSharing ? "Stop sharing screen" : "Share screen"}
-            aria-label={isSharing ? "Stop sharing screen" : "Share screen"}
-            className={`rounded-full border p-3 transition-all ${isSharing
-              ? "border-purple-500 bg-purple-600 text-white hover:bg-purple-700"
-              : "border-slate-200/60 bg-slate-100/90 text-slate-800 hover:bg-slate-200"
-              }`}
-          >
-            {isSharing ? <MonitorOff size={20} /> : <MonitorUp size={20} />}
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleEndCall()}
-            disabled={isEnding}
-            title="End call"
-            aria-label="End call"
-            className="rounded-full bg-rose-600 p-3 text-white shadow-lg transition-all hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <PhoneOff size={20} />
-          </button>
+        {isSupervisorTechnical && !isSidePanelCollapsed && (
+          <div className="absolute bottom-24 right-4 sm:right-6 z-20 max-h-[70vh] w-[calc(100vw-2rem)] max-w-sm space-y-2.5 overflow-y-auto rounded-2xl border border-white/60 bg-white/95 p-4 text-slate-900 shadow-2xl backdrop-blur-xl sm:w-96">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => setDrawerTab("primary")}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                    drawerTab === "primary"
+                      ? "bg-[#1C1A4E] text-white"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  1–5 Scorecard
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDrawerTab("ai_minutes")}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                    drawerTab === "ai_minutes"
+                      ? "bg-[#1C1A4E] text-white"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <Sparkles className="h-3 w-3" />
+                  <span>AI Minutes</span>
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="rounded-full bg-[#1C1A4E] px-2.5 py-0.5 text-[11px] font-bold text-white">
+                  {computeOverallScore(techScores).toFixed(1)} / 5
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsSidePanelCollapsed(true)}
+                  aria-label="Minimize Technical Scorecard"
+                  className="rounded-lg p-1 text-slate-500 hover:bg-slate-200/70 hover:text-slate-800"
+                >
+                  <Minimize2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {drawerTab === "primary" ? (
+              <form onSubmit={handleSaveTechnicalScorecard} className="space-y-2.5">
+                <div className="grid grid-cols-2 gap-2">
+                  {SCORECARD_DIMENSIONS.map((dim) => (
+                    <div key={dim.key} className="rounded-xl border border-slate-200 bg-white/80 p-2">
+                      <p className="text-[11px] font-semibold text-slate-800">{dim.label}</p>
+                      <div className="mt-1 flex items-center gap-1">
+                        {[1, 2, 3, 4, 5].map((n) => (
+                          <button
+                            key={n}
+                            type="button"
+                            disabled={scorecardLocked}
+                            onClick={() => setTechScores((prev) => ({ ...prev, [dim.key]: n }))}
+                            className={`h-6 w-6 rounded-md text-[11px] font-bold transition-colors ${techScores[dim.key] === n
+                                ? "bg-[#1C1A4E] text-white"
+                                : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                              } disabled:opacity-50`}
+                          >
+                            {n}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  {SCORECARD_RECOMMENDATIONS.map((rec) => (
+                    <button
+                      key={rec.value}
+                      type="button"
+                      disabled={scorecardLocked}
+                      onClick={() => setTechRecommendation(rec.value)}
+                      className={`rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${techRecommendation === rec.value
+                          ? "border-[#1C1A4E] bg-[#1C1A4E] text-white"
+                          : "border-slate-200 bg-white text-slate-700"
+                        } disabled:opacity-50`}
+                    >
+                      {rec.label}
+                    </button>
+                  ))}
+                </div>
+
+                <textarea
+                  value={techNotes}
+                  disabled={scorecardLocked}
+                  onChange={(event) => setTechNotes(event.target.value)}
+                  className="h-20 w-full resize-none rounded-xl border border-slate-200 bg-white/80 p-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1C1A4E]/30 disabled:opacity-60"
+                  placeholder="Technical strengths, problem solving & role fit notes..."
+                />
+
+                {scorecardSavedMsg ? (
+                  <p className="text-[11px] font-semibold text-emerald-700">{scorecardSavedMsg}</p>
+                ) : null}
+
+                <button
+                  type="submit"
+                  disabled={isSavingScorecard || scorecardLocked}
+                  className="w-full rounded-xl bg-[#1C1A4E] px-3 py-2 text-xs font-semibold text-white hover:bg-[#2a276e] disabled:opacity-50"
+                >
+                  {scorecardLocked
+                    ? "Scorecard Locked"
+                    : isSavingScorecard
+                      ? "Submitting..."
+                      : "Submit Technical Scorecard"}
+                </button>
+              </form>
+            ) : (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={toggleSpeechCapture}
+                    disabled={!speechSupported}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      isListeningSpeech
+                        ? "border-rose-300 bg-rose-50 text-rose-700"
+                        : "border-slate-200 bg-white text-[#1C1A4E] hover:bg-slate-50"
+                    } disabled:opacity-50`}
+                  >
+                    {isListeningSpeech ? (
+                      <>
+                        <span className="h-2 w-2 animate-pulse rounded-full bg-rose-600" />
+                        <span>Stop Speech Capture</span>
+                      </>
+                    ) : (
+                      <>
+                        <Mic className="h-3.5 w-3.5" />
+                        <span>Live Speech-to-Text</span>
+                      </>
+                    )}
+                  </button>
+                  {!speechSupported ? (
+                    <span className="text-[10px] text-amber-700">Manual notes mode</span>
+                  ) : null}
+                </div>
+
+                <textarea
+                  value={interimTranscript ? `${aiTranscript}${aiTranscript ? " " : ""}${interimTranscript}` : aiTranscript}
+                  onChange={(e) => setAiTranscript(e.target.value)}
+                  className="h-24 w-full resize-none rounded-xl border border-slate-200 bg-white p-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1C1A4E]/30"
+                  placeholder="Spoken discussion will appear here, or type/paste transcript notes..."
+                />
+
+                <button
+                  type="button"
+                  onClick={() => void handleGenerateAiMinutes()}
+                  disabled={isGeneratingMinutes}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#1C1A4E] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#15133D] disabled:opacity-50"
+                >
+                  {isGeneratingMinutes ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <span>Generating Minutes...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-3.5 w-3.5" />
+                      <span>Generate AI Minutes</span>
+                    </>
+                  )}
+                </button>
+
+                {aiMinutes ? (
+                  <div className="space-y-2 rounded-xl border border-indigo-100 bg-[#F7F5F0]/70 p-3 text-xs">
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Summary</p>
+                      <p className="mt-0.5 text-slate-800">{aiMinutes.summary}</p>
+                    </div>
+                    {aiMinutes.key_discussion_points.length > 0 ? (
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Key Points</p>
+                        <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-slate-700">
+                          {aiMinutes.key_discussion_points.map((pt, i) => (
+                            <li key={i}>{pt}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                    {aiMinutes.candidate_strengths.length > 0 ? (
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Strengths</p>
+                        <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-slate-700">
+                          {aiMinutes.candidate_strengths.map((st, i) => (
+                            <li key={i}>{st}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                    {aiMinutes.red_flags.length > 0 ? (
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-amber-800">Red Flags</p>
+                        <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-amber-900">
+                          {aiMinutes.red_flags.map((rf, i) => (
+                            <li key={i}>{rf}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                    {aiMinutes.recommended_next_steps ? (
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#1C1A4E]">Next Steps</p>
+                        <p className="mt-0.5 text-slate-800">{aiMinutes.recommended_next_steps}</p>
+                      </div>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={handleInsertMinutesIntoNotes}
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#1C1A4E] bg-white px-3 py-1.5 text-xs font-semibold text-[#1C1A4E] transition-colors hover:bg-indigo-50"
+                    >
+                      <FileText className="h-3.5 w-3.5" />
+                      <span>Insert into Evaluation Notes</span>
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="absolute inset-x-0 bottom-0 z-30 flex justify-center px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pointer-events-none">
+          <div className="pointer-events-auto flex items-center gap-3 rounded-full border border-white/60 bg-white/85 px-4 py-2.5 shadow-2xl backdrop-blur-xl sm:gap-4 sm:px-6 sm:py-3">
+            <button
+              type="button"
+              onClick={toggleMute}
+              title={isMuted ? "Unmute microphone" : "Mute microphone"}
+              aria-label={isMuted ? "Unmute microphone" : "Mute microphone"}
+              className="rounded-full border border-slate-200/60 bg-slate-100/90 p-3 text-slate-800 transition-all hover:bg-slate-200"
+            >
+              {isMuted ? <MicOff size={20} /> : <Mic size={20} />}
+            </button>
+            <button
+              type="button"
+              onClick={toggleCamera}
+              title={isCameraOff ? "Turn camera on" : "Turn camera off"}
+              aria-label={isCameraOff ? "Turn camera on" : "Turn camera off"}
+              className="rounded-full border border-slate-200/60 bg-slate-100/90 p-3 text-slate-800 transition-all hover:bg-slate-200"
+            >
+              {isCameraOff ? <VideoOff size={20} /> : <Video size={20} />}
+            </button>
+            <button
+              type="button"
+              onClick={() => void toggleScreenShare()}
+              title={isSharing ? "Stop sharing screen" : "Share screen"}
+              aria-label={isSharing ? "Stop sharing screen" : "Share screen"}
+              className={`rounded-full border p-3 transition-all ${isSharing
+                ? "border-purple-500 bg-purple-600 text-white hover:bg-purple-700"
+                : "border-slate-200/60 bg-slate-100/90 text-slate-800 hover:bg-slate-200"
+                }`}
+            >
+              {isSharing ? <MonitorOff size={20} /> : <MonitorUp size={20} />}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleEndCall()}
+              disabled={isEnding}
+              title="End call"
+              aria-label="End call"
+              className="rounded-full bg-rose-600 p-3 text-white shadow-lg transition-all hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <PhoneOff size={20} />
+            </button>
+          </div>
         </div>
 
-        <div className="absolute bottom-6 left-6 z-20 rounded-full border border-white/60 bg-white/80 px-4 py-2 text-xs font-semibold text-slate-800 shadow-md backdrop-blur-xl">
-          {isHR ? `${candidateName || "Candidate"} (Candidate)` : "Interviewer (HR)"}
+        <div className="absolute bottom-24 left-4 sm:bottom-6 sm:left-6 z-20 flex max-w-[calc(100vw-2rem)] flex-wrap items-center gap-2">
+          {(isHR || isSupervisorTechnical) && isSidePanelCollapsed ? (
+            <button
+              type="button"
+              onClick={() => setIsSidePanelCollapsed(false)}
+              className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white/95 px-4 py-2 text-xs font-semibold text-[#1C1A4E] shadow-lg backdrop-blur-md transition-colors hover:bg-white"
+            >
+              <Maximize2 className="h-3.5 w-3.5" />
+              <span>{isSupervisorTechnical ? "1–5 Scorecard" : "Interview Notes"}</span>
+            </button>
+          ) : null}
+          {!(hasRemoteScreenStream && isRemoteSharing) ? (
+            <div className="max-w-[calc(100vw-2rem)] truncate rounded-full border border-white/60 bg-white/85 px-4 py-2 text-xs font-semibold text-slate-800 shadow-md backdrop-blur-xl">
+              {remotePeerLabel}
+            </div>
+          ) : null}
         </div>
       </div>
     </div>

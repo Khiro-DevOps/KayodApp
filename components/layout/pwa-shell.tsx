@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { createContext, useContext, useState, useEffect, type ReactNode } from "react";
 import { createClient } from "@/lib/supabase/client";
 import NotificationBell from "@/components/notifications/notification-bell";
+import InterviewReminderListener from "@/components/notifications/interview-reminder-listener";
 
 export const pwaShellBackground =
   "min-h-screen w-full bg-[#FDF8F2]/80 text-[#171542] antialiased";
@@ -317,13 +318,18 @@ export default function PwaShell({
   }, [variant, userInitials, initialCompanyName]);
 
   const isApplicantDashboard = variant === "applicant" && pathname === "/applicant/dashboard";
+  const isInterviewRoom =
+    /^\/applicant\/interviews\/[^/]+\/room(?:\/|$)/.test(pathname ?? "") ||
+    /^\/employee\/team\/interviews\/[^/]+(?:\/|$)/.test(pathname ?? "");
 
   return (
     <PwaShellContext.Provider value>
       <div className={`pwa-portal-shell ${pwaShellBackground}`} data-pwa-shell={variant}>
         {/* HEADER: #1E1B4B (Deep Royal Purple) unified top bar for mobile & desktop */}
         <header
-          className="fixed inset-x-0 top-0 z-50 flex min-h-[72px] items-center justify-between gap-6 bg-[#1E1B4B] px-6 py-3 text-white shadow-[0_8px_20px_rgba(30,27,75,0.18)]"
+          className={`${
+            isInterviewRoom ? "hidden md:flex" : "flex"
+          } fixed inset-x-0 top-0 z-50 min-h-[72px] items-center justify-between gap-6 bg-[#1E1B4B] px-6 py-3 text-white shadow-[0_8px_20px_rgba(30,27,75,0.18)]`}
         >
           <div className="flex min-w-0 items-center gap-3">
             <Link href={variant === "employee" ? "/employee/dashboard" : "/applicant/dashboard"} className="shrink-0 text-xl font-bold tracking-tight text-white transition-opacity hover:opacity-90">
@@ -342,6 +348,7 @@ export default function PwaShell({
           </div>
 
           <div className="flex items-center gap-3">
+            <InterviewReminderListener />
             <NotificationBell />
             <div className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-xs font-bold text-[#1E1B4B]">
               {initials}
@@ -359,12 +366,14 @@ export default function PwaShell({
           </div>
         </header>
 
-        <div className={`${pwaAppFrame} pt-[72px]`}>
+        <div className={`${pwaAppFrame} ${isInterviewRoom ? "pt-0 md:pt-[72px]" : "pt-[72px]"}`}>
           <PwaDesktopNav variant={variant} navItems={resolvedConfig.navItems} />
 
           <div className="flex min-w-0 flex-1 flex-col">
-            <main className="flex-1 w-full min-w-0 bg-transparent pb-24 md:pb-10">{children}</main>
-            <PwaMobileNav navItems={resolvedConfig.navItems} />
+            <main className={`flex-1 w-full min-w-0 bg-transparent ${isInterviewRoom ? "pb-0 md:pb-10" : "pb-24 md:pb-10"}`}>
+              {children}
+            </main>
+            {!isInterviewRoom && <PwaMobileNav navItems={resolvedConfig.navItems} />}
           </div>
         </div>
       </div>

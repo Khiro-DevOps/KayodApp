@@ -13,6 +13,11 @@ type ScheduleRecord = {
   scheduled_at: string | null;
   duration_minutes: number | null;
   status: string;
+  interview_type?: string | null;
+  negotiation_status?: string | null;
+  proposed_slots?: unknown;
+  proposal_expires_at?: string | null;
+  confirmed_slot?: string | null;
   room_name: string | null;
   meeting_link: string | null;
   meeting_type: "online" | "in_person" | "hybrid";
@@ -61,7 +66,7 @@ export default async function HRInterviewsPage({
       .from("interview_schedules")
       .select(`
         id, application_id, interviewer_id, applicant_id, scheduled_at, duration_minutes,
-        status, room_name, meeting_link, video_provider, interview_notes, scorecard, meeting_type, office_branch_id,
+        status, interview_type, negotiation_status, proposed_slots, proposal_expires_at, confirmed_slot, room_name, meeting_link, video_provider, interview_notes, scorecard, meeting_type, office_branch_id,
         office_branch:office_branches ( name, address ),
         direct_applicant:profiles!interview_schedules_applicant_id_fkey ( first_name, last_name, email, avatar_url ),
         application:job_applications!interview_schedules_application_id_fkey (
@@ -84,6 +89,9 @@ export default async function HRInterviewsPage({
   ]);
 
   const tenantFilteredSchedules = (schedulesData as ScheduleRecord[] | null || []).filter((item) => {
+    if (["proposed", "pending_selection", "awaiting_panelist_schedule"].includes(item.status)) {
+      return false;
+    }
     if (!jobScope.tenantId) return true;
     const jobTenantId = item.application?.job?.tenant_id;
     return !jobTenantId || jobTenantId === jobScope.tenantId;
@@ -105,6 +113,11 @@ export default async function HRInterviewsPage({
       scheduled_at: item.scheduled_at,
       duration_minutes: item.duration_minutes || 45,
       status: item.status,
+      interview_type: item.interview_type ?? "hr_interview",
+      negotiation_status: item.negotiation_status ?? null,
+      proposed_slots: item.proposed_slots ?? null,
+      proposal_expires_at: item.proposal_expires_at ?? null,
+      confirmed_slot: item.confirmed_slot ?? null,
       room_name: item.room_name,
       meeting_link: item.meeting_link,
       meeting_type: item.meeting_type ?? "online",

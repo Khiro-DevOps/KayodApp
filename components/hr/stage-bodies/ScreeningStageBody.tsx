@@ -75,8 +75,8 @@ export default function ScreeningStageBody({
   return (
     <div className="flex flex-1 flex-col min-h-0">
       <div className="flex-1 overflow-y-auto p-6 modern-scrollbar space-y-8">
-        <CandidateHeaderSection application={application} stageKey="screening" scoreDisplay={scoreDisplay} />
-        <MatchBreakdownSection application={application} stageKey="screening" scoreDisplay={scoreDisplay} />
+        <CandidateHeaderSection application={application} stageKey="new_screening" scoreDisplay={scoreDisplay} />
+        <MatchBreakdownSection application={application} stageKey="new_screening" scoreDisplay={scoreDisplay} />
         <MetadataGridSection application={application} />
 
         <section className="rounded-xl border border-card-border bg-surface p-4">

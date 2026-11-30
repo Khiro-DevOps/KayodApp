@@ -6,6 +6,7 @@ import { getOfferSummary } from "@/app/(auth)/actions/offer-actions";
 import type { ApplicationHubCard } from "@/app/(dashboard)/hr/applicants/applications-kanban-board";
 import HireConfirmationModal from "@/components/hr/HireConfirmationModal";
 import type { InterviewScheduleItem } from "@/components/hr/HRInterviewCardSection";
+import AiMinutesCard from "@/components/hr/AiMinutesCard";
 import {
   CandidateHeaderSection,
   CoverLetterSection,
@@ -18,6 +19,7 @@ import {
 export interface OfferStageBodyProps {
   application: ApplicationHubCard;
   interview?: InterviewScheduleItem | null;
+  technicalInterview?: InterviewScheduleItem | null;
   scoreDisplay?: string | null;
   onReject: (applicationId: string) => void;
   onOpenFullApplication: (applicationId: string) => void;
@@ -63,6 +65,7 @@ function getOfferBadgeClass(status: string | null | undefined): string {
 export default function OfferStageBody({
   application,
   interview,
+  technicalInterview,
   scoreDisplay,
   onOpenFullApplication,
 }: OfferStageBodyProps) {
@@ -180,6 +183,12 @@ export default function OfferStageBody({
 
         <MatchBreakdownSection application={application} stageKey="offer" scoreDisplay={scoreDisplay} />
         <InterviewNotesScorecardSection interview={interview} />
+        <AiMinutesCard
+          minutes={interview?.ai_minutes}
+          title="HR Interview AI Minutes"
+          hrRating={interview?.scorecard?.rating}
+        />
+        <AiMinutesCard minutes={technicalInterview?.ai_minutes} title="Technical Interview AI Minutes" />
         <MetadataGridSection application={application} />
         <ResumePreviewSection application={application} onOpenFullApplication={onOpenFullApplication} />
         <CoverLetterSection application={application} />

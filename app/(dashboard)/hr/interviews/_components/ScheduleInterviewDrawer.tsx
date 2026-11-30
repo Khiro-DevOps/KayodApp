@@ -34,7 +34,6 @@ export function ScheduleInterviewDrawer({
   const [applicationId, setApplicationId] = useState<string>(defaultApplicationId);
   const [interviewerId, setInterviewerId] = useState<string>(interviewers[0]?.id || "");
   const [durationMinutes, setDurationMinutes] = useState<number>(DEFAULT_DURATION_MINUTES);
-  const [meetingLink, setMeetingLink] = useState<string>("");
   const [meetingType, setMeetingType] = useState<"online" | "in_person" | "hybrid">("hybrid");
   const [branches, setBranches] = useState<Array<{ id: string; name: string; address: string | null }>>([]);
   const [officeBranchId, setOfficeBranchId] = useState("");
@@ -45,12 +44,38 @@ export function ScheduleInterviewDrawer({
   const [slotHints, setSlotHints] = useState<Record<number, string | null>>({});
   const [touchedStarts, setTouchedStarts] = useState<Record<number, boolean>>({});
   const [touchedEnds, setTouchedEnds] = useState<Record<number, boolean>>({});
+  const [notes, setNotes] = useState<string>("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
   React.useEffect(() => {
+    if (isOpen) {
+      setErrorMsg(null);
+      setNotes("");
+      if (defaultApplicationId) {
+        setApplicationId(defaultApplicationId);
+      }
+    }
+  }, [isOpen, defaultApplicationId]);
+
+  React.useEffect(() => {
+    if (isOpen && !interviewerId && interviewers.length > 0) {
+      setInterviewerId(interviewers[0].id);
+    }
+  }, [isOpen, interviewerId, interviewers]);
+
+  React.useEffect(() => {
+    if (!isOpen) return;
+    let isMounted = true;
     void getOfficeBranches().then((result) => {
-      const data = result.success ? (result.data ?? []) : [];
+      if (!isMounted) return;
+      if (!result.success) {
+        setBranches([]);
+        setBranchesLoaded(true);
+        setErrorMsg((prev) => prev ?? (result.error || "Failed to load office branches."));
+        return;
+      }
+      const data = result.data ?? [];
       setBranches(data);
       setBranchesLoaded(true);
       if (data.length === 0) {
@@ -60,7 +85,10 @@ export function ScheduleInterviewDrawer({
         setOfficeBranchId(data[0].id);
       }
     });
-  }, []);
+    return () => {
+      isMounted = false;
+    };
+  }, [isOpen]);
 
   React.useEffect(() => {
     if (!isOpen) return;
@@ -184,9 +212,9 @@ export function ScheduleInterviewDrawer({
             interviewer_id: interviewerId,
             slots: isoSlots,
             duration_minutes: durationMinutes,
-            meeting_link: meetingLink.trim() || undefined,
             meeting_type: meetingType,
             office_branch_id: meetingType === "in_person" || meetingType === "hybrid" ? officeBranchId : null,
+            notes: notes.trim() || undefined,
           });
 
           if (!res.success) {
@@ -204,20 +232,24 @@ export function ScheduleInterviewDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-xs">
-      <div className="w-full max-w-lg bg-white h-full shadow-2xl flex flex-col min-w-0 overflow-hidden">
+    <div
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-x-0 bottom-0 top-[56px] z-[120] flex justify-end bg-slate-950/45 backdrop-blur-xs"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-[440px] bg-white h-[calc(100dvh-56px)] border-l border-slate-200 shadow-2xl flex flex-col min-w-0 overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-200 p-5">
-          <div>
-            <h3 className="text-base font-bold text-slate-900">Schedule Candidate Interview</h3>
-            <p className="text-xs text-slate-500">
-              Propose 1 to 3 time slots for the candidate to select.
-            </p>
-          </div>
+        <div className="flex items-center justify-between border-b border-slate-200 bg-white px-5 py-4">
+          <h3 className="text-base font-bold text-slate-900">Schedule HR Interview</h3>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"
+            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+            aria-label="Close drawer"
           >
             <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -226,7 +258,7 @@ export function ScheduleInterviewDrawer({
         </div>
 
         {/* Content Body */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-5">
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-5 modern-scrollbar">
           {errorMsg && (
             <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">
               {errorMsg}
@@ -234,24 +266,42 @@ export function ScheduleInterviewDrawer({
           )}
 
           {/* Candidate Application */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-700">
-              Select Candidate & Job Application
-            </label>
-            <select
-              value={applicationId}
-              onChange={(e) => setApplicationId(e.target.value)}
-              required
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-purple-600"
-            >
-              <option value="">-- Choose Candidate --</option>
-              {applications.map((app) => (
-                <option key={app.id} value={app.id}>
-                  {app.candidateName} – {app.jobTitle}
-                </option>
-              ))}
-            </select>
-          </div>
+          {defaultApplicationId || applications.length <= 1 ? (
+            (() => {
+              const selectedApp = applications.find((app) => app.id === applicationId) ?? applications[0];
+              if (!selectedApp) return null;
+              return (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Candidate
+                  </p>
+                  <p className="mt-0.5 text-sm font-semibold text-slate-900">
+                    {selectedApp.candidateName}
+                  </p>
+                  <p className="text-xs text-slate-500">{selectedApp.jobTitle}</p>
+                </div>
+              );
+            })()
+          ) : (
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700">
+                Select Candidate & Job Application
+              </label>
+              <select
+                value={applicationId}
+                onChange={(e) => setApplicationId(e.target.value)}
+                required
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-900 focus:border-[#1C1A4E] focus:outline-hidden focus:ring-2 focus:ring-[#1C1A4E]/20"
+              >
+                <option value="">-- Choose Candidate --</option>
+                {applications.map((app) => (
+                  <option key={app.id} value={app.id}>
+                    {app.candidateName} – {app.jobTitle}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {/* Interviewer */}
           <div className="space-y-1.5">
@@ -262,7 +312,7 @@ export function ScheduleInterviewDrawer({
               value={interviewerId}
               onChange={(e) => setInterviewerId(e.target.value)}
               required
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-purple-600"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-900 focus:border-[#1C1A4E] focus:outline-hidden focus:ring-2 focus:ring-[#1C1A4E]/20"
             >
               <option value="">-- Choose Interviewer --</option>
               {interviewers.map((inv) => (
@@ -281,7 +331,7 @@ export function ScheduleInterviewDrawer({
             <select
               value={durationMinutes}
               onChange={(e) => handleDurationChange(Number(e.target.value))}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-purple-600"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-900 focus:border-[#1C1A4E] focus:outline-hidden focus:ring-2 focus:ring-[#1C1A4E]/20"
             >
               <option value={30}>30 minutes</option>
               <option value={45}>45 minutes</option>
@@ -298,8 +348,8 @@ export function ScheduleInterviewDrawer({
               <button
                 type="button"
                 onClick={() => setMeetingType("online")}
-                className={`rounded-xl border p-2.5 text-xs text-center ${
-                  meetingType === "online" ? "border-purple-600 bg-purple-50 text-purple-700 font-semibold" : "border-slate-200 text-slate-700"
+                className={`rounded-xl border p-2.5 text-xs text-center transition-colors ${
+                  meetingType === "online" ? "border-[#1C1A4E] bg-[#1C1A4E] text-white font-semibold" : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
                 }`}
               >
                 Online
@@ -308,12 +358,12 @@ export function ScheduleInterviewDrawer({
                 type="button"
                 disabled={branchesLoaded && branches.length === 0}
                 onClick={() => setMeetingType("in_person")}
-                className={`rounded-xl border p-2.5 text-xs text-center ${
+                className={`rounded-xl border p-2.5 text-xs text-center transition-colors ${
                   branchesLoaded && branches.length === 0
                     ? "opacity-50 cursor-not-allowed bg-slate-100 text-slate-400 border-slate-200"
                     : meetingType === "in_person"
-                    ? "border-purple-600 bg-purple-50 text-purple-700 font-semibold"
-                    : "border-slate-200 text-slate-700"
+                    ? "border-[#1C1A4E] bg-[#1C1A4E] text-white font-semibold"
+                    : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
                 }`}
               >
                 In-Person
@@ -322,12 +372,12 @@ export function ScheduleInterviewDrawer({
                 type="button"
                 disabled={branchesLoaded && branches.length === 0}
                 onClick={() => setMeetingType("hybrid")}
-                className={`rounded-xl border p-2.5 text-xs text-center ${
+                className={`rounded-xl border p-2.5 text-xs text-center transition-colors ${
                   branchesLoaded && branches.length === 0
                     ? "opacity-50 cursor-not-allowed bg-slate-100 text-slate-400 border-slate-200"
                     : meetingType === "hybrid"
-                    ? "border-purple-600 bg-purple-50 text-purple-700 font-semibold"
-                    : "border-slate-200 text-slate-700"
+                    ? "border-[#1C1A4E] bg-[#1C1A4E] text-white font-semibold"
+                    : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
                 }`}
               >
                 Both (Hybrid)
@@ -346,29 +396,15 @@ export function ScheduleInterviewDrawer({
                 value={officeBranchId}
                 onChange={(e) => setOfficeBranchId(e.target.value)}
                 required
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-900 focus:border-[#1C1A4E] focus:outline-hidden focus:ring-2 focus:ring-[#1C1A4E]/20"
               >
                 <option value="">Select office branch</option>
                 {branches.map((branch) => (
                   <option key={branch.id} value={branch.id}>
-                    {branch.name} — {branch.address}
+                    {branch.name}
                   </option>
                 ))}
               </select>
-            </div>
-          )}
-          {meetingType === "online" && (
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-700">
-                Meeting Link (Optional)
-              </label>
-              <input
-                type="url"
-                value={meetingLink}
-                onChange={(e) => setMeetingLink(e.target.value)}
-                placeholder="https://meet.google.com/xyz or leave blank for auto-generated room"
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-purple-600"
-              />
             </div>
           )}
 
@@ -447,6 +483,20 @@ export function ScheduleInterviewDrawer({
             ))}
           </div>
 
+          {/* HR Notes */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-slate-700">
+              HR Notes (Optional)
+            </label>
+            <textarea
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              rows={2}
+              placeholder="Culture fit focus, role expectations, or logistics notes..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-900 focus:border-[#1C1A4E] focus:outline-hidden focus:ring-2 focus:ring-[#1C1A4E]/20"
+            />
+          </div>
+
           {/* Submit Action */}
           <div className="pt-4 border-t border-slate-200 flex justify-end gap-2">
             <button
@@ -459,7 +509,7 @@ export function ScheduleInterviewDrawer({
             <button
               type="submit"
               disabled={isPending}
-              className="rounded-xl bg-purple-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-purple-700 disabled:opacity-50 transition-colors"
+              className="rounded-xl bg-[#1C1A4E] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#2a276e] disabled:opacity-50 transition-colors"
             >
               {isPending ? "Scheduling..." : "Send Interview Invite"}
             </button>

@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
-import { effectiveRole } from "@/lib/roles";
-import type { Profile } from "@/lib/types";
+import { effectiveRole, isHRRole } from "@/lib/roles";
+import { getDefaultHrLandingPath } from "@/lib/rbac/permissions";
 import { redirect } from "next/navigation";
 
 export default async function DashboardRedirectPage() {
@@ -19,9 +19,13 @@ export default async function DashboardRedirectPage() {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("role")
+    .select("role, hr_role, is_tenant_owner")
     .eq("id", user.id)
-    .single<Pick<Profile, "role">>();
+    .maybeSingle<{
+      role: string | null;
+      hr_role: string | null;
+      is_tenant_owner: boolean | null;
+    }>();
 
   const role = effectiveRole(profile?.role, authRole);
 
@@ -29,8 +33,8 @@ export default async function DashboardRedirectPage() {
     redirect("/employee/dashboard");
   }
 
-  if (role === "hr_manager" || role === "admin") {
-    redirect("/hr");
+  if (isHRRole(role)) {
+    redirect(getDefaultHrLandingPath(profile?.hr_role, profile?.is_tenant_owner));
   }
 
   redirect("/applicant/dashboard");

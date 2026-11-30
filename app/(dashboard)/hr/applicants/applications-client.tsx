@@ -290,6 +290,7 @@ export function ApplicationsHubClient({
 
   // Ensure selectedJobId stays valid within current scope
   const effectiveSelectedJobId = useMemo(() => {
+    if (selectedJobId === "all") return "all";
     if (selectedJobId && scopedJobs.some((j) => j.id === selectedJobId)) {
       return selectedJobId;
     }
@@ -328,17 +329,34 @@ export function ApplicationsHubClient({
     [scopedJobs, effectiveSelectedJobId],
   );
 
+  const scopedJobIdsSet = useMemo(
+    () => new Set(scopedJobs.map((j) => j.id)),
+    [scopedJobs],
+  );
+
   const selectedApplications = useMemo(
     () =>
-      effectiveSelectedJobId
-        ? applications.filter((application) => application.job_id === effectiveSelectedJobId)
-        : [],
-    [applications, effectiveSelectedJobId],
+      effectiveSelectedJobId === "all"
+        ? applications.filter((application) => scopedJobIdsSet.has(application.job_id))
+        : effectiveSelectedJobId
+          ? applications.filter((application) => application.job_id === effectiveSelectedJobId)
+          : [],
+    [applications, effectiveSelectedJobId, scopedJobIdsSet],
+  );
+
+  const totalScopedActiveCount = useMemo(
+    () => scopedJobs.reduce((sum, job) => sum + (activeCountByJobId[job.id] ?? 0), 0),
+    [scopedJobs, activeCountByJobId],
   );
 
   const activeApplicantsCount = useMemo(
-    () => (effectiveSelectedJobId ? activeCountByJobId[effectiveSelectedJobId] ?? 0 : 0),
-    [activeCountByJobId, effectiveSelectedJobId],
+    () =>
+      effectiveSelectedJobId === "all"
+        ? totalScopedActiveCount
+        : effectiveSelectedJobId
+          ? activeCountByJobId[effectiveSelectedJobId] ?? 0
+          : 0,
+    [activeCountByJobId, effectiveSelectedJobId, totalScopedActiveCount],
   );
 
   const selectedJob = useMemo(
@@ -433,6 +451,9 @@ export function ApplicationsHubClient({
                   onChange={(e) => handleSelectJob(e.target.value)}
                   className="h-9 w-full appearance-none truncate rounded-xl border border-indigo-100 bg-white pl-3 pr-9 text-xs font-semibold text-[#1E1B4B] outline-none transition-colors hover:border-indigo-200 focus:border-[#1E1B4B] focus:ring-2 focus:ring-[#1E1B4B]/15"
                 >
+                  {scopedJobs.length > 1 ? (
+                    <option value="all">All Roles ({totalScopedActiveCount})</option>
+                  ) : null}
                   {scopedJobs.map((job) => {
                     const activeCount = activeCountByJobId[job.id] ?? 0;
                     const ownerSuffix =
@@ -493,6 +514,7 @@ export function ApplicationsHubClient({
           applications={selectedApplications}
           currentCompanyId={currentCompanyId}
           tenantJobIds={activeJobs.map((job) => job.id)}
+          showJobSubtitle={effectiveSelectedJobId === "all"}
         />
       </SolidSurfaceCard>
     </div>

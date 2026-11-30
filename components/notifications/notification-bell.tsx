@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import type { Notification } from "@/lib/types";
 import JoinInterviewButton from "@/components/interviews/JoinInterviewButton";
 import { getInterviewJoinState } from "@/lib/interview-join";
+import { sanitizeNotificationCopy } from "@/lib/interview-labels";
 
 function getNotificationIcon(type: string) {
   switch (type) {
@@ -49,7 +50,11 @@ function getRelativeTime(dateString: string): string {
   if (diffInHours < 24) return `${diffInHours}h ago`;
   const diffInDays = Math.floor(diffInHours / 24);
   if (diffInDays < 7) return `${diffInDays}d ago`;
-  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return date.toLocaleDateString("en-PH", {
+    timeZone: "Asia/Manila",
+    month: "short",
+    day: "numeric",
+  });
 }
 
 function normalizeNotificationActionUrl(url: string): string {
@@ -104,6 +109,10 @@ export default function NotificationBell({ userId }: { userId?: string | null })
             "leave_status_changed",
             "payroll_processed",
             "schedule_published",
+            "interview_scheduled",
+            "interview_rescheduled",
+            "interview_reminder",
+            "interview_cancelled",
             "general",
           ]);
           const employeeOnlyTypes = new Set([
@@ -134,7 +143,12 @@ export default function NotificationBell({ userId }: { userId?: string | null })
           setNotifications(items);
 
           const interviewIds = items
-            .filter((n) => n.type === "interview_scheduled" || n.type === "interview_rescheduled")
+            .filter(
+              (n) =>
+                n.type === "interview_scheduled" ||
+                n.type === "interview_rescheduled" ||
+                n.type === "interview_reminder"
+            )
             .map((n) => {
               const match = n.action_url?.match(/(?:interview=|\/interviews\/)([a-f0-9-]+)/i);
               return match ? match[1] : null;
@@ -351,7 +365,10 @@ export default function NotificationBell({ userId }: { userId?: string | null })
                 const match = item.action_url?.match(/(?:interview=|\/interviews\/)([a-f0-9-]+)/i);
                 const interviewId = match ? match[1] : null;
                 const schedule = interviewId ? schedulesMap[interviewId] : null;
-                const isInterviewNotif = item.type === "interview_scheduled" || item.type === "interview_rescheduled";
+                const isInterviewNotif =
+                  item.type === "interview_scheduled" ||
+                  item.type === "interview_rescheduled" ||
+                  item.type === "interview_reminder";
                 const joinState = schedule ? getInterviewJoinState(schedule.scheduled_at, schedule.duration_minutes) : null;
                 const showJoinButton =
                   isInterviewNotif &&
@@ -372,22 +389,22 @@ export default function NotificationBell({ userId }: { userId?: string | null })
                         handleMarkAsRead(item);
                       }
                     }}
-                    className={`w-full text-left p-3.5 flex items-start gap-3 transition-colors hover:bg-gray-50 cursor-pointer ${!item.is_read ? "bg-blue-50/30" : ""
+                    className={`w-full text-left px-3.5 py-3 flex items-start gap-2.5 transition-colors hover:bg-slate-50 cursor-pointer ${!item.is_read ? "bg-indigo-50/40" : ""
                       }`}
                   >
-                    <div className="p-2 rounded-xl bg-gray-100 text-gray-600 shrink-0 flex items-center justify-center">
+                    <div className="p-1.5 rounded-xl bg-slate-100 text-[#1C1A4E] shrink-0 flex items-center justify-center">
                       <span className="material-symbols-outlined text-[18px]">{iconName}</span>
                     </div>
 
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-1 mb-0.5">
-                        <p className={`text-xs truncate ${!item.is_read ? "font-semibold text-gray-900" : "font-medium text-gray-700"}`}>
-                          {item.title}
+                      <div className="flex items-center justify-between gap-1.5 mb-0.5">
+                        <p className={`text-xs truncate ${!item.is_read ? "font-bold text-[#1C1A4E]" : "font-medium text-slate-700"}`}>
+                          {sanitizeNotificationCopy(item.title)}
                         </p>
-                        <span className="text-[10px] text-gray-400 shrink-0">{relativeTime}</span>
+                        <span className="text-[10px] font-medium text-slate-400 shrink-0">{relativeTime}</span>
                       </div>
-                      <p className="text-[11px] text-gray-500 line-clamp-2 leading-relaxed">
-                        {item.body}
+                      <p className="text-[11px] text-slate-500 line-clamp-2 leading-snug">
+                        {sanitizeNotificationCopy(item.body)}
                       </p>
                       {showJoinButton && (
                         <div className="mt-2" onClick={(e) => e.stopPropagation()}>

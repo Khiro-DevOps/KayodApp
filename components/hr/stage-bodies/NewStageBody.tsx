@@ -27,8 +27,8 @@ export default function NewStageBody({
   return (
     <div className="flex flex-1 flex-col min-h-0">
       <div className="flex-1 overflow-y-auto p-6 modern-scrollbar space-y-8">
-        <CandidateHeaderSection application={application} stageKey="new" scoreDisplay={scoreDisplay} />
-        <MatchBreakdownSection application={application} stageKey="new" scoreDisplay={scoreDisplay} />
+        <CandidateHeaderSection application={application} stageKey="new_screening" scoreDisplay={scoreDisplay} />
+        <MatchBreakdownSection application={application} stageKey="new_screening" scoreDisplay={scoreDisplay} />
         <MetadataGridSection application={application} />
         <ResumePreviewSection application={application} onOpenFullApplication={onOpenFullApplication} />
         <CoverLetterSection application={application} />
@@ -46,9 +46,9 @@ export default function NewStageBody({
         <button
           type="button"
           onClick={() => onAdvance(application.id)}
-          className="rounded-lg bg-primary px-4 py-3 text-[13px] font-semibold text-white transition-colors hover:bg-primary-dark"
+          className="rounded-lg bg-[#1C1A4E] px-4 py-3 text-[13px] font-semibold text-white transition-colors hover:bg-[#2a276e]"
         >
-          Move to Screening
+          Move to HR Interview
         </button>
       </div>
     </div>

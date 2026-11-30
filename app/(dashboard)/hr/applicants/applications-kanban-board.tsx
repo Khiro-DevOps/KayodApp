@@ -18,11 +18,26 @@ import {
 } from "@/lib/application-stages";
 import HRInterviewCardSection, { type InterviewScheduleItem } from "@/components/hr/HRInterviewCardSection";
 import NewStageBody from "@/components/hr/stage-bodies/NewStageBody";
-import ScreeningStageBody from "@/components/hr/stage-bodies/ScreeningStageBody";
 import InterviewStageBody from "@/components/hr/stage-bodies/InterviewStageBody";
+import TechnicalInterviewStageBody from "@/components/hr/stage-bodies/TechnicalInterviewStageBody";
 import OfferStageBody from "@/components/hr/stage-bodies/OfferStageBody";
 import HiredStageBody from "@/components/hr/stage-bodies/HiredStageBody";
 import RejectedStageBody from "@/components/hr/stage-bodies/RejectedStageBody";
+import AssignTechnicalInterviewModal from "@/components/hr/AssignTechnicalInterviewModal";
+import { ScheduleInterviewDrawer } from "@/app/(dashboard)/hr/interviews/_components/ScheduleInterviewDrawer";
+import { getApplicationInterviewsForHub } from "@/app/actions/interviews";
+import { formatPhtDate, formatPhtTime } from "@/lib/interview-date";
+import {
+  getTechnicalRecommendationMeta,
+  type TechnicalScorecardRecord,
+} from "@/lib/technical-interviews";
+import {
+  getNegotiationStatusMeta,
+  type InterviewModality,
+  type NegotiationStatus,
+} from "@/lib/interview-negotiation";
+import { formatInterviewStatus, formatModality } from "@/lib/interview-labels";
+import { isPastConfirmedInterview, isProposalExpired } from "@/lib/interview-guardrails";
 
 
 type CandidateProfile = {
@@ -70,6 +85,7 @@ type ApplicationsKanbanBoardProps = {
   applications: ApplicationHubCard[];
   currentCompanyId: string;
   tenantJobIds: string[];
+  showJobSubtitle?: boolean;
 };
 
 function normalizeRelation<T>(value: T | T[] | null | undefined): T | null {
@@ -166,13 +182,13 @@ type GroupedApplications = Record<UiStageKey, ApplicationHubCard[]>;
 
 function groupApplicationsByStage(items: ApplicationHubCard[]): GroupedApplications {
   const grouped: GroupedApplications = {
-    new:       [],
-    screening: [],
-    interview: [],
-    offer:     [],
-    hired:     [],
-    closed:    [],
-    other:     [],
+    new_screening:       [],
+    hr_interview:        [],
+    technical_interview: [],
+    offer:               [],
+    hired:               [],
+    closed:              [],
+    other:               [],
   };
 
   for (const item of items) {
@@ -236,12 +252,12 @@ function isOfferSignedOrAccepted(application: ApplicationHubCard): boolean {
 
 function getPrimaryActionLabel(stageKey: UiStageKey, application: ApplicationHubCard): string {
   switch (stageKey) {
-    case "new":
-      return "Screen Candidate";
-    case "screening":
-      return "View Assessment";
-    case "interview":
-      return "Schedule Room/Interview";
+    case "new_screening":
+      return "Move to HR Interview";
+    case "hr_interview":
+      return "Schedule HR Interview";
+    case "technical_interview":
+      return "Review Technical";
     case "offer":
       return isOfferSignedOrAccepted(application) ? "Confirm Hire" : "Send Offer";
     case "hired":
@@ -253,18 +269,39 @@ function getPrimaryActionLabel(stageKey: UiStageKey, application: ApplicationHub
   }
 }
 
+type ExtendedInterviewScheduleItem = InterviewScheduleItem & {
+  interview_type?: string | null;
+  panelist_user_id?: string | null;
+  modality?: InterviewModality | null;
+  negotiation_status?: NegotiationStatus | null;
+  reschedule_count?: number | null;
+  requires_recruiter_intervention?: boolean | null;
+  confirmed_slot?: string | null;
+  job_postings?: { is_strict_onsite?: boolean | null } | Array<{ is_strict_onsite?: boolean | null }> | null;
+};
+
 function ApplicationCard({
   application,
+  showJobSubtitle = false,
   interviewSchedule,
+  technicalInterview,
+  technicalScorecard,
+  panelistName,
   onSelect,
   onPrimaryAction,
   onSchedule,
+  onOverrideTechnical,
 }: {
   application: ApplicationHubCard;
-  interviewSchedule?: InterviewScheduleItem | null;
+  showJobSubtitle?: boolean;
+  interviewSchedule?: ExtendedInterviewScheduleItem | null;
+  technicalInterview?: ExtendedInterviewScheduleItem | null;
+  technicalScorecard?: TechnicalScorecardRecord | null;
+  panelistName?: string | null;
   onSelect: (applicationId: string) => void;
   onPrimaryAction: (application: ApplicationHubCard) => void;
   onSchedule: (application: ApplicationHubCard) => void;
+  onOverrideTechnical: (application: ApplicationHubCard, interview?: ExtendedInterviewScheduleItem | null) => void;
 }) {
   const profile = resolveProfile(application);
   const stageKey = getStageForStatus(application.status);
@@ -274,51 +311,60 @@ function ApplicationCard({
 
   return (
     <article
-      className="cursor-pointer rounded-xl border border-border bg-card-bg p-4 shadow-xs transition-all duration-200 hover:border-primary hover:shadow-md space-y-3"
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onSelect(application.id);
+        }
+      }}
+      className="flex min-h-[148px] cursor-pointer flex-col justify-between gap-2.5 rounded-xl border border-border bg-card-bg p-3.5 shadow-xs transition-all duration-200 hover:border-primary hover:shadow-md focus:outline-none focus:ring-2 focus:ring-primary/40"
       onClick={() => onSelect(application.id)}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          {profile?.avatar_url ? (
-            <img
-              alt={getApplicantName(profile)}
-              src={profile.avatar_url}
-              className="h-9 w-9 shrink-0 rounded-full object-cover"
-            />
-          ) : (
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-light text-primary-dark font-bold text-xs">
-              {getApplicantInitials(profile)}
-            </div>
-          )}
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            {profile?.avatar_url ? (
+              <img
+                alt={getApplicantName(profile)}
+                src={profile.avatar_url}
+                className="h-8 w-8 shrink-0 rounded-full object-cover"
+              />
+            ) : (
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary-light text-primary-dark font-bold text-xs">
+                {getApplicantInitials(profile)}
+              </div>
+            )}
 
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-text-main">{getApplicantName(profile)}</p>
-            <p className="text-[10px] text-text-muted uppercase tracking-wider">
-              Applied {formatApplicationTime(application.submitted_at)}
+            <p className="truncate text-sm font-semibold text-text-main">
+              {getApplicantName(profile)}
             </p>
           </div>
+
+          <MatchScorePill
+            score={scoreDisplay}
+            suffix="match"
+            emptyLabel="—"
+            size="xs"
+            className="shrink-0"
+          />
         </div>
 
-        <MatchScorePill
-          score={scoreDisplay}
-          suffix="match"
-          emptyLabel="—"
-          size="xs"
-        />
+        <p className="truncate pl-[42px] text-[10px] uppercase tracking-wider text-text-muted">
+          Applied {formatApplicationTime(application.submitted_at)}
+        </p>
       </div>
 
-      <div className="space-y-0.5">
-        <p className="truncate text-xs font-medium text-text-main">{getRoleTitle(application)}</p>
-        <p className="text-xs text-text-muted">{getCandidateLocation(application)}</p>
-      </div>
+      {showJobSubtitle ? (
+        <div className="space-y-0.5">
+          <p className="truncate text-xs font-medium text-text-main">{getRoleTitle(application)}</p>
+          <p className="truncate text-xs text-text-muted">{getCandidateLocation(application)}</p>
+        </div>
+      ) : null}
 
-      <div className="flex items-center justify-between text-[10px] font-semibold text-text-muted border-t border-border/40 pt-2 uppercase tracking-wider">
-        <span>{getStageLabel(stageKey)}</span>
-        <span className="text-text-muted">{application.status}</span>
-      </div>
-
-      {stageKey === "interview" ? (
-        <div onClick={(e) => e.stopPropagation()}>
+      {stageKey === "hr_interview" ? (
+        <div>
           <HRInterviewCardSection
             interview={interviewSchedule}
             applicationId={application.id}
@@ -326,6 +372,124 @@ function ApplicationCard({
             onReschedule={() => onSchedule(application)}
           />
         </div>
+      ) : stageKey === "technical_interview" ? (
+        (() => {
+          const isProposalExp = technicalInterview
+            ? isProposalExpired({
+                status: technicalInterview.status,
+                negotiation_status: technicalInterview.negotiation_status,
+                scheduled_at: technicalInterview.scheduled_at,
+                proposed_slots:
+                  (technicalInterview as {
+                    proposed_slots?: Array<string | { start_time?: string | null }>;
+                  }).proposed_slots ?? [],
+              })
+            : false;
+          const isElapsed = technicalInterview
+            ? isPastConfirmedInterview({
+                status: technicalInterview.status,
+                negotiation_status: technicalInterview.negotiation_status,
+                scheduled_at: technicalInterview.scheduled_at,
+              })
+            : false;
+          const canJoinRoom = Boolean(
+            technicalInterview?.scheduled_at &&
+              ["scheduled", "confirmed", "rescheduled"].includes(technicalInterview.status) &&
+              !isElapsed
+          );
+
+          return (
+            <div className="space-y-2">
+              {technicalScorecard ? (
+                <div className="truncate rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">
+                  Scorecard Ready · {getTechnicalRecommendationMeta(technicalScorecard.recommendation).label} (
+                  {Number(technicalScorecard.overall_score).toFixed(1)}/5)
+                </div>
+              ) : isElapsed ? (
+                <div className="flex items-center gap-1.5">
+                  <span className="truncate rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                    Session Elapsed · Needs Wrap-Up
+                  </span>
+                  <span className="shrink-0 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                    Scorecard Needed
+                  </span>
+                </div>
+              ) : isProposalExp ? (
+                <div className="truncate rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[10px] font-semibold text-rose-700">
+                  Proposal Expired
+                </div>
+              ) : technicalInterview?.requires_recruiter_intervention ||
+                (technicalInterview?.reschedule_count ?? 0) >= 3 ? (
+                <div className="truncate rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-800">
+                  HR Escalation Required ({technicalInterview?.reschedule_count ?? 3}/3)
+                </div>
+              ) : technicalInterview?.negotiation_status &&
+                technicalInterview.negotiation_status !== "CONFIRMED" ? (
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className={`truncate rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                      getNegotiationStatusMeta(technicalInterview.negotiation_status).badgeClassName
+                    }`}
+                  >
+                    {formatInterviewStatus(technicalInterview.negotiation_status, false)}
+                  </span>
+                  {technicalInterview.modality ? (
+                    <span className="shrink-0 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                      {formatModality(technicalInterview.modality)}
+                    </span>
+                  ) : null}
+                </div>
+              ) : technicalInterview?.scheduled_at ? (
+                <div className="truncate rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-[#1C1A4E]">
+                  Confirmed · {formatPhtDate(technicalInterview.scheduled_at)}, {formatPhtTime(technicalInterview.scheduled_at)}
+                </div>
+              ) : (
+                <div className="truncate rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
+                  Panelist Unassigned
+                </div>
+              )}
+
+              {panelistName ? (
+                <p className="truncate text-[11px] text-text-muted">
+                  Panelist: <span className="font-semibold text-text-main">{panelistName}</span>
+                </p>
+              ) : null}
+
+              <div className="flex items-center gap-2">
+                {canJoinRoom && technicalInterview ? (
+                  <a
+                    href={`/hr/interviews/${encodeURIComponent(technicalInterview.id)}/room`}
+                    onClick={(e) => e.stopPropagation()}
+                    className="flex-1 rounded-lg bg-[#1C1A4E] px-2.5 py-1.5 text-center text-[11px] font-semibold text-white transition-colors hover:bg-[#2a276e]"
+                  >
+                    Join Room
+                  </a>
+                ) : isProposalExp ? (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOverrideTechnical(application, technicalInterview);
+                    }}
+                    className="flex-1 rounded-lg bg-[#1C1A4E] px-2.5 py-1.5 text-center text-[11px] font-semibold text-white transition-colors hover:bg-[#2a276e]"
+                  >
+                    Propose New Time
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOverrideTechnical(application, technicalInterview);
+                  }}
+                  className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#1C1A4E] transition-colors hover:bg-slate-50"
+                >
+                  {technicalInterview ? "Manage" : "Schedule"}
+                </button>
+              </div>
+            </div>
+          );
+        })()
       ) : (
         <button
           type="button"
@@ -349,20 +513,30 @@ function ApplicationCard({
 function PipelineColumn({
   stage,
   applications,
+  showJobSubtitle = false,
   interviewMap,
+  technicalInterviewMap,
+  scorecardMap,
+  panelistNameMap,
   onSelect,
   onPrimaryAction,
   onSchedule,
+  onOverrideTechnical,
 }: {
   stage: UiStage;
   applications: ApplicationHubCard[];
-  interviewMap: Record<string, InterviewScheduleItem>;
+  showJobSubtitle?: boolean;
+  interviewMap: Record<string, ExtendedInterviewScheduleItem>;
+  technicalInterviewMap: Record<string, ExtendedInterviewScheduleItem>;
+  scorecardMap: Record<string, TechnicalScorecardRecord>;
+  panelistNameMap: Record<string, string>;
   onSelect: (applicationId: string) => void;
   onPrimaryAction: (application: ApplicationHubCard) => void;
   onSchedule: (application: ApplicationHubCard) => void;
+  onOverrideTechnical: (application: ApplicationHubCard, interview?: ExtendedInterviewScheduleItem | null) => void;
 }) {
   return (
-    <section className="flex h-full min-h-0 flex-col rounded-xl border border-border bg-card-bg p-4 min-w-[310px] max-w-[310px] shrink-0 shadow-xs">
+    <section className="flex min-h-0 max-h-[calc(100vh-280px)] flex-col rounded-xl border border-border bg-card-bg p-4 min-w-[310px] max-w-[310px] shrink-0 shadow-xs">
       <div className="mb-3 flex items-center justify-between px-1">
         <div className="flex items-center gap-2">
           <span className="text-sm font-bold text-text-main">{stage.label}</span>
@@ -378,22 +552,33 @@ function PipelineColumn({
 
       <p className="mb-3 px-1 text-xs text-text-muted">{stage.description}</p>
 
-      <div className="flex-1 space-y-3 overflow-y-auto pr-1 modern-scrollbar">
+      <div className="flex flex-1 min-h-0 flex-col space-y-3 overflow-y-auto pr-1 modern-scrollbar">
         {applications.length === 0 ? (
-          <div className="flex h-36 items-center justify-center rounded-lg border border-dashed border-border bg-surface-bg px-4 text-center text-xs text-text-muted">
+          <div className="flex h-[128px] items-center justify-center rounded-lg border border-dashed border-border bg-surface-bg px-4 text-center text-xs text-text-muted">
             No candidates yet
           </div>
         ) : (
-          applications.map((application) => (
-            <ApplicationCard
-              key={application.id}
-              application={application}
-              interviewSchedule={interviewMap[application.id]}
-              onSelect={onSelect}
-              onPrimaryAction={onPrimaryAction}
-              onSchedule={onSchedule}
-            />
-          ))
+          applications.map((application) => {
+            const techIv = technicalInterviewMap[application.id];
+            const panelistName = techIv?.panelist_user_id
+              ? panelistNameMap[techIv.panelist_user_id] ?? null
+              : null;
+            return (
+              <ApplicationCard
+                key={application.id}
+                application={application}
+                showJobSubtitle={showJobSubtitle}
+                interviewSchedule={interviewMap[application.id]}
+                technicalInterview={techIv}
+                technicalScorecard={scorecardMap[application.id]}
+                panelistName={panelistName}
+                onSelect={onSelect}
+                onPrimaryAction={onPrimaryAction}
+                onSchedule={onSchedule}
+                onOverrideTechnical={onOverrideTechnical}
+              />
+            );
+          })
         )}
       </div>
     </section>
@@ -501,32 +686,42 @@ function ClosedSection({
 function ApplicationDrawer({
   application,
   interview,
+  technicalInterview,
+  technicalScorecard,
+  panelistName,
   isOpen,
   onClose,
   onReject,
   onAdvance,
   onOpenFullApplication,
   onSchedule,
+  onAssignTechnical,
+  onOverrideTechnical,
   onViewEmployee,
   onInterviewUpdated,
 }: {
   application: ApplicationHubCard | null;
-  interview?: InterviewScheduleItem | null;
+  interview?: ExtendedInterviewScheduleItem | null;
+  technicalInterview?: ExtendedInterviewScheduleItem | null;
+  technicalScorecard?: TechnicalScorecardRecord | null;
+  panelistName?: string | null;
   isOpen: boolean;
   onClose: () => void;
   onReject: (applicationId: string) => void;
   onAdvance: (applicationId: string) => void;
   onOpenFullApplication: (applicationId: string) => void;
   onSchedule: (application: ApplicationHubCard) => void;
+  onAssignTechnical: (application: ApplicationHubCard) => void;
+  onOverrideTechnical: (application: ApplicationHubCard, interview?: ExtendedInterviewScheduleItem | null) => void;
   onViewEmployee: (application: ApplicationHubCard) => void;
   onInterviewUpdated?: () => void;
 }) {
-  const stageKey = application ? getStageForStatus(application.status) : "new";
+  const stageKey = application ? getStageForStatus(application.status) : "new_screening";
   const scoreDisplay = formatMatchScore(application?.match_score);
 
   const renderStageBody = (app: ApplicationHubCard) => {
     switch (stageKey) {
-      case "new":
+      case "new_screening":
         return (
           <NewStageBody
             application={app}
@@ -536,17 +731,7 @@ function ApplicationDrawer({
             onOpenFullApplication={onOpenFullApplication}
           />
         );
-      case "screening":
-        return (
-          <ScreeningStageBody
-            application={app}
-            scoreDisplay={scoreDisplay}
-            onReject={onReject}
-            onOpenFullApplication={onOpenFullApplication}
-            onInterviewScheduled={onInterviewUpdated}
-          />
-        );
-      case "interview":
+      case "hr_interview":
         return (
           <InterviewStageBody
             application={app}
@@ -556,7 +741,22 @@ function ApplicationDrawer({
             onAdvance={onAdvance}
             onOpenFullApplication={onOpenFullApplication}
             onSchedule={onSchedule}
+            onAssignTechnical={onAssignTechnical}
             onInterviewUpdated={onInterviewUpdated}
+          />
+        );
+      case "technical_interview":
+        return (
+          <TechnicalInterviewStageBody
+            application={app}
+            interview={technicalInterview}
+            technicalScorecard={technicalScorecard}
+            panelistName={panelistName}
+            scoreDisplay={scoreDisplay}
+            onReject={onReject}
+            onAdvance={onAdvance}
+            onOpenFullApplication={onOpenFullApplication}
+            onOverrideTechnical={onOverrideTechnical}
           />
         );
       case "offer":
@@ -564,6 +764,7 @@ function ApplicationDrawer({
           <OfferStageBody
             application={app}
             interview={interview}
+            technicalInterview={technicalInterview}
             scoreDisplay={scoreDisplay}
             onReject={onReject}
             onOpenFullApplication={onOpenFullApplication}
@@ -594,12 +795,20 @@ function ApplicationDrawer({
   };
 
   return (
-    <aside
-      className={`fixed right-0 top-[56px] z-[110] flex h-[calc(100dvh-56px)] w-full max-w-[440px] transform flex-col border-l border-card-border bg-white shadow-2xl transition-transform duration-300 ease-in-out ${
-        isOpen ? "translate-x-0" : "translate-x-full"
-      }`}
-      aria-hidden={!isOpen}
-    >
+    <>
+      {isOpen ? (
+        <div
+          aria-hidden="true"
+          onClick={onClose}
+          className="fixed inset-0 top-[56px] z-[105] bg-slate-950/20 backdrop-blur-[1px]"
+        />
+      ) : null}
+      <aside
+        className={`fixed right-0 top-[56px] z-[110] flex h-[calc(100dvh-56px)] w-full max-w-[440px] transform flex-col border-l border-card-border bg-white shadow-2xl transition-transform duration-300 ease-in-out ${
+          isOpen ? "translate-x-0" : "translate-x-full"
+        }`}
+        aria-hidden={!isOpen}
+      >
       <div className="flex items-center justify-between border-b border-card-border p-6">
         <button type="button" className="text-outline transition-colors hover:text-on-surface" onClick={onClose} aria-label="Close drawer">
           <span className="material-symbols-outlined">close</span>
@@ -619,7 +828,8 @@ function ApplicationDrawer({
           </div>
         </div>
       )}
-    </aside>
+      </aside>
+    </>
   );
 }
 
@@ -627,6 +837,7 @@ export default function ApplicationsKanbanBoard({
   applications: initialApplications,
   currentCompanyId,
   tenantJobIds,
+  showJobSubtitle = false,
 }: ApplicationsKanbanBoardProps) {
   const router = useRouter();
   const [applications, setApplications] = useState<ApplicationHubCard[]>(() => sortApplications(initialApplications));
@@ -641,7 +852,21 @@ export default function ApplicationsKanbanBoard({
   const stageColumns = useMemo(() => groupApplicationsByStage(applications), [applications]);
   const totalApplications = applications.length;
 
-  const [interviewMap, setInterviewMap] = useState<Record<string, InterviewScheduleItem>>({});
+  const [interviewMap, setInterviewMap] = useState<Record<string, ExtendedInterviewScheduleItem>>({});
+  const [technicalInterviewMap, setTechnicalInterviewMap] = useState<Record<string, ExtendedInterviewScheduleItem>>({});
+  const [scorecardMap, setScorecardMap] = useState<Record<string, TechnicalScorecardRecord>>({});
+  const [panelistNameMap, setPanelistNameMap] = useState<Record<string, string>>({});
+  const [scheduleDrawer, setScheduleDrawer] = useState<{
+    isOpen: boolean;
+    application: ApplicationHubCard | null;
+  }>({ isOpen: false, application: null });
+  const [interviewers, setInterviewers] = useState<Array<{ id: string; name: string }>>([]);
+  const [assignModal, setAssignModal] = useState<{
+    isOpen: boolean;
+    mode: "assign" | "override";
+    application: ApplicationHubCard | null;
+    interview?: ExtendedInterviewScheduleItem | null;
+  }>({ isOpen: false, mode: "assign", application: null, interview: null });
   const [employeeIdByAppId, setEmployeeIdByAppId] = useState<Record<string, string>>({});
   const [employeeIdByProfileId, setEmployeeIdByProfileId] = useState<Record<string, string>>({});
   const [interviewRefreshTick, setInterviewRefreshTick] = useState(0);
@@ -654,26 +879,47 @@ export default function ApplicationsKanbanBoard({
   useEffect(() => {
     if (applicationIds.length === 0) {
       setInterviewMap({});
+      setTechnicalInterviewMap({});
+      setScorecardMap({});
+      setPanelistNameMap({});
       setEmployeeIdByAppId({});
       setEmployeeIdByProfileId({});
       return;
     }
 
     const supabase = createClient();
-    supabase
-      .from("interview_schedules")
-      .select("id, application_id, status, scheduled_at, duration_minutes, meeting_type, meeting_link, proposed_slots, selected_slot, interview_notes, scorecard, office_branches(name, address)")
-      .in("application_id", applicationIds)
-      .order("created_at", { ascending: false })
-      .then(({ data, error }: { data: InterviewScheduleItem[] | null; error: unknown }) => {
-        if (error || !data) return;
-        const map: Record<string, InterviewScheduleItem> = {};
-        for (const row of data) {
-          if (!map[row.application_id]) {
-            map[row.application_id] = row;
+    void getApplicationInterviewsForHub(applicationIds).then((res) => {
+      if (!res.success || !res.schedules) return;
+      const map: Record<string, ExtendedInterviewScheduleItem> = {};
+      const techMap: Record<string, ExtendedInterviewScheduleItem> = {};
+
+      for (const row of res.schedules as unknown as ExtendedInterviewScheduleItem[]) {
+        if (row.interview_type === "technical_interview") {
+          if (!techMap[row.application_id]) {
+            techMap[row.application_id] = row;
           }
+        } else if (!map[row.application_id]) {
+          map[row.application_id] = row;
         }
-        setInterviewMap(map);
+      }
+      setInterviewMap(map);
+      setTechnicalInterviewMap(techMap);
+      if (res.panelistNames) {
+        setPanelistNameMap(res.panelistNames);
+      }
+    });
+
+    supabase
+      .from("technical_scorecards")
+      .select("*")
+      .in("application_id", applicationIds)
+      .then(({ data }: { data: TechnicalScorecardRecord[] | null }) => {
+        if (!data) return;
+        const scMap: Record<string, TechnicalScorecardRecord> = {};
+        for (const row of data) {
+          scMap[row.application_id] = row;
+        }
+        setScorecardMap(scMap);
       });
 
     const profileIds = Array.from(
@@ -719,24 +965,36 @@ export default function ApplicationsKanbanBoard({
 
     let isMounted = true;
     const supabase = createClient();
-    const applicationFilter = `job_id=in.(${tenantJobIds.join(",")})`;
+    const tenantJobIdSet = new Set(tenantJobIds);
+    const useServerFilter = tenantJobIds.length <= 20;
+    const channelConfig: {
+      event: "*";
+      schema: string;
+      table: string;
+      filter?: string;
+    } = {
+      event: "*",
+      schema: "public",
+      table: "job_applications",
+      ...(useServerFilter ? { filter: `job_id=in.(${tenantJobIds.join(",")})` } : {}),
+    };
 
     const channel = supabase
-      .channel(`application-hub-${currentCompanyId}`)
+      .channel(`application-hub-${currentCompanyId || "tenant"}-${Math.random().toString(36).slice(2, 8)}`)
       .on(
         "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "job_applications",
-          filter: applicationFilter,
-        },
+        channelConfig,
         async (payload: {
           eventType?: string;
           old?: Record<string, unknown>;
           new?: Record<string, unknown>;
         }) => {
           if (!isMounted) {
+            return;
+          }
+
+          const eventJobId = normalizeText(payload?.new?.job_id ?? payload?.old?.job_id);
+          if (!useServerFilter && eventJobId && !tenantJobIdSet.has(eventJobId)) {
             return;
           }
 
@@ -830,13 +1088,16 @@ export default function ApplicationsKanbanBoard({
           });
         }
       )
-      .subscribe((status: string) => {
+      .subscribe((status: string, err?: unknown) => {
         if (status === "CHANNEL_ERROR") {
-          console.error(`application-hub-${currentCompanyId} channel error: subscription failed`);
+          console.warn(
+            `application-hub-${currentCompanyId || "tenant"} realtime subscription unavailable; falling back to manual refresh.`,
+            err instanceof Error ? err.message : ""
+          );
         }
 
         if (status === "TIMED_OUT") {
-          console.warn(`application-hub-${currentCompanyId} channel timed out, retrying...`);
+          console.warn(`application-hub-${currentCompanyId || "tenant"} channel timed out, retrying...`);
         }
       });
 
@@ -918,12 +1179,11 @@ export default function ApplicationsKanbanBoard({
   const handlePrimaryAction = async (application: ApplicationHubCard) => {
     const stageKey = getStageForStatus(application.status);
 
-    if (stageKey === "new") {
+    if (stageKey === "new_screening") {
       const nextStatus = getNextDbStatus(stageKey);
       if (nextStatus) {
         await updateApplicationStatus(application.id, nextStatus, { keepDrawerOpen: true });
       }
-
       return;
     }
 
@@ -941,14 +1201,70 @@ export default function ApplicationsKanbanBoard({
       return;
     }
 
-    if (stageKey === "screening" || stageKey === "closed" || stageKey === "other") {
-      setSelectedApplicationId(application.id);
-    }
+    setSelectedApplicationId(application.id);
+  };
+
+  const handleOpenAssignTechnical = (application: ApplicationHubCard) => {
+    setAssignModal({
+      isOpen: true,
+      mode: "assign",
+      application,
+      interview: null,
+    });
+  };
+
+  const handleOpenOverrideTechnical = (
+    application: ApplicationHubCard,
+    interview?: ExtendedInterviewScheduleItem | null
+  ) => {
+    setAssignModal({
+      isOpen: true,
+      mode: interview ? "override" : "assign",
+      application,
+      interview: interview ?? null,
+    });
   };
 
   const handleScheduleInterview = (application: ApplicationHubCard) => {
-    router.push(`/hr/interviews/schedule?applicationId=${encodeURIComponent(application.id)}`);
+    setScheduleDrawer({ isOpen: true, application });
   };
+
+  useEffect(() => {
+    let mounted = true;
+    const supabase = createClient();
+    const loadInterviewers = async () => {
+      const { data: authData } = await supabase.auth.getUser();
+      const currentUserId = authData.user?.id;
+      let query = supabase
+        .from("profiles")
+        .select("id, first_name, last_name, email, role")
+        .in("role", ["hr_manager", "admin", "interviewer", "hr"]);
+      if (currentCompanyId) {
+        query = query.eq("tenant_id", currentCompanyId);
+      }
+      const { data } = await query;
+      if (!mounted) return;
+      const list = (data ?? []).map(
+        (item: {
+          id: string;
+          first_name?: string | null;
+          last_name?: string | null;
+          email?: string | null;
+        }) => ({
+          id: item.id,
+          name: `${item.first_name || ""} ${item.last_name || ""}`.trim() || item.email || "Interviewer",
+        }),
+      );
+      if (currentUserId && !list.some((item: { id: string; name: string }) => item.id === currentUserId)) {
+        list.unshift({ id: currentUserId, name: "Current HR User" });
+      }
+      setInterviewers(list);
+    };
+    void loadInterviewers();
+    return () => {
+      mounted = false;
+    };
+  }, [currentCompanyId]);
 
   const handleRejectApplication = async (applicationId: string) => {
     await updateApplicationStatus(applicationId, "rejected", { closeDrawer: true });
@@ -984,17 +1300,22 @@ export default function ApplicationsKanbanBoard({
     <div className="relative flex h-full w-full flex-1 min-h-0 min-w-0 overflow-hidden">
       <div className="flex h-full w-full flex-1 min-h-0 flex-col gap-4">
         {/* Active pipeline columns */}
-        <div className="flex-1 w-full h-full min-h-0 overflow-x-auto overflow-y-hidden pb-2 modern-scrollbar">
-          <div className="inline-flex min-w-full h-full gap-4 p-4 bg-surface-bg border border-border rounded-xl">
+        <div className="flex-1 w-full min-h-0 overflow-x-auto overflow-y-hidden pb-2 modern-scrollbar">
+          <div className="inline-flex min-w-full items-start gap-4 p-4 bg-surface-bg border border-border rounded-xl">
             {ACTIVE_STAGES.map((stage) => (
               <PipelineColumn
                 key={stage.key}
                 stage={stage}
                 applications={stageColumns[stage.key]}
+                showJobSubtitle={showJobSubtitle}
                 interviewMap={interviewMap}
+                technicalInterviewMap={technicalInterviewMap}
+                scorecardMap={scorecardMap}
+                panelistNameMap={panelistNameMap}
                 onSelect={handleSelectApplication}
                 onPrimaryAction={handlePrimaryAction}
                 onSchedule={handleScheduleInterview}
+                onOverrideTechnical={handleOpenOverrideTechnical}
               />
             ))}
           </div>
@@ -1010,18 +1331,65 @@ export default function ApplicationsKanbanBoard({
       <ApplicationDrawer
         application={selectedApplication}
         interview={selectedApplication ? interviewMap[selectedApplication.id] : null}
+        technicalInterview={selectedApplication ? technicalInterviewMap[selectedApplication.id] : null}
+        technicalScorecard={selectedApplication ? scorecardMap[selectedApplication.id] : null}
+        panelistName={
+          selectedApplication && technicalInterviewMap[selectedApplication.id]?.panelist_user_id
+            ? panelistNameMap[technicalInterviewMap[selectedApplication.id].panelist_user_id!] ?? null
+            : null
+        }
         isOpen={Boolean(selectedApplication)}
         onClose={() => setSelectedApplicationId(null)}
         onReject={handleRejectApplication}
         onAdvance={handleAdvanceApplication}
         onOpenFullApplication={handleOpenFullApplication}
         onSchedule={handleScheduleInterview}
+        onAssignTechnical={handleOpenAssignTechnical}
+        onOverrideTechnical={handleOpenOverrideTechnical}
         onViewEmployee={handleViewEmployee}
         onInterviewUpdated={() => {
           setInterviewRefreshTick((t) => t + 1);
           router.refresh();
         }}
       />
+
+      {scheduleDrawer.application ? (
+        <ScheduleInterviewDrawer
+          isOpen={scheduleDrawer.isOpen}
+          onClose={() => {
+            setScheduleDrawer((prev) => ({ ...prev, isOpen: false }));
+            setInterviewRefreshTick((t) => t + 1);
+            router.refresh();
+          }}
+          applications={[
+            {
+              id: scheduleDrawer.application.id,
+              candidateName: getApplicantName(resolveProfile(scheduleDrawer.application)),
+              jobTitle: getRoleTitle(scheduleDrawer.application),
+            },
+          ]}
+          interviewers={interviewers}
+          defaultApplicationId={scheduleDrawer.application.id}
+        />
+      ) : null}
+
+      {assignModal.application ? (
+        <AssignTechnicalInterviewModal
+          isOpen={assignModal.isOpen}
+          mode={assignModal.mode}
+          applicationId={assignModal.application.id}
+          candidateName={getApplicantName(resolveProfile(assignModal.application))}
+          jobTitle={getRoleTitle(assignModal.application)}
+          interviewId={assignModal.interview?.id ?? null}
+          initialPanelistId={assignModal.interview?.panelist_user_id ?? null}
+          initialScheduledAt={assignModal.interview?.scheduled_at ?? null}
+          onClose={() => setAssignModal((prev) => ({ ...prev, isOpen: false }))}
+          onSuccess={() => {
+            setInterviewRefreshTick((t) => t + 1);
+            router.refresh();
+          }}
+        />
+      ) : null}
 
       {isSavingId ? (
         <div className="pointer-events-none fixed bottom-4 right-4 z-[120] rounded-full bg-navbar px-4 py-2 text-[12px] font-semibold text-white shadow-lg">
