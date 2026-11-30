@@ -8,10 +8,10 @@ import NotificationBell from "@/components/notifications/notification-bell";
 import InterviewReminderListener from "@/components/notifications/interview-reminder-listener";
 
 export const pwaShellBackground =
-  "min-h-screen w-full bg-[#FDF8F2]/80 text-[#171542] antialiased";
+  "h-screen h-dvh overflow-hidden flex flex-col w-full bg-[#FDF8F2]/80 text-[#171542] antialiased";
 
 export const pwaAppFrame =
-  "flex min-h-screen w-full flex-col bg-[#FDF8F2]/80 md:flex-row";
+  "flex flex-1 min-h-0 w-full flex-col overflow-hidden bg-[#FDF8F2]/80 md:flex-row";
 
 export const pwaNavBase =
   "fixed inset-x-0 bottom-0 z-50 flex h-16 w-full items-center justify-around border-t border-indigo-100/80 bg-white/90 px-4 backdrop-blur-md";
@@ -76,7 +76,7 @@ function PwaDesktopNav({ variant, navItems }: { variant: PwaVariant; navItems: P
   const pathname = usePathname() ?? "";
 
   return (
-    <aside className="hidden w-[220px] shrink-0 border-r border-[#e6e4f0] bg-white md:flex md:flex-col">
+    <aside className="hidden w-[220px] shrink-0 overflow-y-auto border-r border-[#e6e4f0] bg-white md:flex md:flex-col">
       <nav className="flex-1 space-y-1 px-3 py-3">
         {navItems.map((item) => {
           const isActive = isActiveNavItem(pathname, item);
@@ -325,11 +325,11 @@ export default function PwaShell({
   return (
     <PwaShellContext.Provider value>
       <div className={`pwa-portal-shell ${pwaShellBackground}`} data-pwa-shell={variant}>
-        {/* HEADER: #1E1B4B (Deep Royal Purple) unified top bar for mobile & desktop */}
+        {/* HEADER: #1C1A4E unified top bar pinned above scroll container */}
         <header
           className={`${
             isInterviewRoom ? "hidden md:flex" : "flex"
-          } fixed inset-x-0 top-0 z-50 min-h-[72px] items-center justify-between gap-6 bg-[#1E1B4B] px-6 py-3 text-white shadow-[0_8px_20px_rgba(30,27,75,0.18)]`}
+          } shrink-0 z-30 min-h-[72px] items-center justify-between gap-6 bg-[#1C1A4E] px-6 py-3 text-white shadow-[0_8px_20px_rgba(30,27,75,0.18)]`}
         >
           <div className="flex min-w-0 items-center gap-3">
             <Link href={variant === "employee" ? "/employee/dashboard" : "/applicant/dashboard"} className="shrink-0 text-xl font-bold tracking-tight text-white transition-opacity hover:opacity-90">
@@ -366,11 +366,11 @@ export default function PwaShell({
           </div>
         </header>
 
-        <div className={`${pwaAppFrame} ${isInterviewRoom ? "pt-0 md:pt-[72px]" : "pt-[72px]"}`}>
+        <div className={pwaAppFrame}>
           <PwaDesktopNav variant={variant} navItems={resolvedConfig.navItems} />
 
-          <div className="flex min-w-0 flex-1 flex-col">
-            <main className={`flex-1 w-full min-w-0 bg-transparent ${isInterviewRoom ? "pb-0 md:pb-10" : "pb-24 md:pb-10"}`}>
+          <div className="flex min-w-0 min-h-0 flex-1 flex-col overflow-hidden">
+            <main className={`flex-1 w-full min-w-0 min-h-0 overflow-y-auto bg-transparent ${isInterviewRoom ? "pb-0 md:pb-10" : "pb-24 md:pb-10"}`}>
               {children}
             </main>
             {!isInterviewRoom && <PwaMobileNav navItems={resolvedConfig.navItems} />}

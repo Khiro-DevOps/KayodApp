@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { getStatusesForStage, UI_STAGES } from "@/lib/application-stages";
 import { devRouteGuard } from "@/lib/dev-guard";
+import { getTodayPhtDate } from "@/lib/offboarding-calculations";
 import { createClient } from "@/lib/supabase/server";
 
 const STAGES = UI_STAGES.flatMap((s) => getStatusesForStage(s.key));
@@ -79,6 +80,10 @@ export async function POST(request: NextRequest) {
     applicationId?: string;
     stage?: Stage;
     subStage?: "default" | "proposal" | "confirmed";
+    employee_id?: string;
+    user_id?: string;
+    email?: string;
+    delete_offboarding_cases?: boolean;
   };
 
   try {
@@ -87,12 +92,199 @@ export async function POST(request: NextRequest) {
     return jsonError("Request body must contain valid JSON.");
   }
 
+  if (body.action === "reset_employee_active") {
+    const employeeId = body.employee_id?.trim() || null;
+    let targetUserId = body.user_id?.trim() || null;
+    const email = body.email?.trim() || null;
+
+    if (!employeeId && !targetUserId && email) {
+      const { data: prof } = await admin
+        .from("profiles")
+        .select("id")
+        .eq("email", email)
+        .maybeSingle<{ id: string }>();
+      targetUserId = prof?.id ?? null;
+    }
+
+    if (!employeeId && !targetUserId) {
+      targetUserId = user.id;
+    }
+
+    let empQuery = admin
+      .from("employees")
+      .select("id, profile_id, employment_status")
+      .order("created_at", { ascending: false })
+      .limit(1);
+
+    if (employeeId) {
+      empQuery = empQuery.eq("id", employeeId);
+    } else if (targetUserId) {
+      empQuery = empQuery.eq("profile_id", targetUserId);
+    }
+
+    let { data: empRow, error: empFetchErr } = await empQuery.maybeSingle<{
+      id: string;
+      profile_id: string;
+      employment_status: string | null;
+    }>();
+
+    if (!empRow && employeeId) {
+      const { data: byProfile } = await admin
+        .from("employees")
+        .select("id, profile_id, employment_status")
+        .eq("profile_id", employeeId)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle<{
+          id: string;
+          profile_id: string;
+          employment_status: string | null;
+        }>();
+      if (byProfile) empRow = byProfile;
+    }
+
+    if (empFetchErr || !empRow) {
+      return jsonError(empFetchErr?.message ?? "Employee record not found.", 404);
+    }
+
+    const { error: empUpdateErr } = await admin
+      .from("employees")
+      .update({
+        employment_status: "active",
+        end_date: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", empRow.id);
+
+    if (empUpdateErr) {
+      return jsonError(empUpdateErr.message, 500);
+    }
+
+    if (empRow.profile_id) {
+      await admin
+        .from("profiles")
+        .update({
+          role: "employee",
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", empRow.profile_id)
+        .in("role", ["applicant", "candidate", "employee"]);
+    }
+
+    if (body.delete_offboarding_cases) {
+      const { error: delErr } = await admin
+        .from("offboarding_cases")
+        .delete()
+        .eq("employee_id", empRow.id);
+      if (delErr) {
+        return jsonError(delErr.message, 500);
+      }
+    } else {
+      const { error: cancelErr } = await admin
+        .from("offboarding_cases")
+        .update({ status: "cancelled", updated_at: new Date().toISOString() })
+        .eq("employee_id", empRow.id)
+        .neq("status", "cancelled");
+      if (cancelErr) {
+        return jsonError(cancelErr.message, 500);
+      }
+    }
+
+    return jsonSuccess(
+      `Employee ${empRow.id} reset from "${empRow.employment_status ?? "unknown"}" to "active" (profile role restored to "employee").`,
+      {
+        employee_id: empRow.id,
+        previous_status: empRow.employment_status,
+        employment_status: "active",
+        deleted_offboarding_cases: Boolean(body.delete_offboarding_cases),
+      }
+    );
+  }
+
+  if (body.action === "simulate_offboarding_lwd") {
+    const employeeId = body.employee_id?.trim() || null;
+    let targetUserId = body.user_id?.trim() || null;
+    const email = body.email?.trim() || null;
+
+    if (!employeeId && !targetUserId && email) {
+      const { data: prof } = await admin
+        .from("profiles")
+        .select("id")
+        .eq("email", email)
+        .maybeSingle<{ id: string }>();
+      targetUserId = prof?.id ?? null;
+    }
+
+    if (!employeeId && !targetUserId) {
+      targetUserId = user.id;
+    }
+
+    let empQuery = admin
+      .from("employees")
+      .select("id")
+      .order("created_at", { ascending: false })
+      .limit(1);
+
+    if (employeeId) {
+      empQuery = empQuery.eq("id", employeeId);
+    } else if (targetUserId) {
+      empQuery = empQuery.eq("profile_id", targetUserId);
+    }
+
+    let { data: empRow } = await empQuery.maybeSingle<{ id: string }>();
+    if (!empRow && employeeId) {
+      const { data: byProfile } = await admin
+        .from("employees")
+        .select("id")
+        .eq("profile_id", employeeId)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle<{ id: string }>();
+      if (byProfile) empRow = byProfile;
+    }
+
+    if (!empRow) {
+      return jsonError("Employee record not found.", 404);
+    }
+
+    const todayPht = getTodayPhtDate();
+    const { data: activeCase } = await admin
+      .from("offboarding_cases")
+      .select("id")
+      .eq("employee_id", empRow.id)
+      .not("status", "in", '("completed","cancelled")')
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle<{ id: string }>();
+
+    if (!activeCase) {
+      return jsonError("No active offboarding case found for this employee.", 404);
+    }
+
+    const { error: lwdErr } = await admin
+      .from("offboarding_cases")
+      .update({
+        last_working_day: todayPht,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", activeCase.id);
+
+    if (lwdErr) {
+      return jsonError(lwdErr.message, 500);
+    }
+
+    return jsonSuccess(
+      `Offboarding case ${activeCase.id} last_working_day set to today (${todayPht}).`,
+      { case_id: activeCase.id, last_working_day: todayPht }
+    );
+  }
+
   if (
     body.action !== "update_stage" &&
     body.action !== "set_technical_interview_stage"
   ) {
     return jsonError(
-      "This endpoint only supports update_stage and set_technical_interview_stage actions."
+      "This endpoint only supports update_stage, set_technical_interview_stage, reset_employee_active, and simulate_offboarding_lwd actions."
     );
   }
 

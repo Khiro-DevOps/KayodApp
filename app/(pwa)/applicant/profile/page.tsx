@@ -9,6 +9,9 @@ import { effectiveRole, roleLabel, isCandidateRole } from "@/lib/roles";
 import ProfileDetailsForm from "./profile-details-form";
 import { SolidSurfaceCard } from "@/components/ui/option-b-surfaces";
 import PwaHeroBanner from "@/components/pwa/PwaHeroBanner";
+import SeparationRecordsVault, {
+  type SeparationRecordItem,
+} from "@/components/offboarding/SeparationRecordsVault";
 
 function normalizeName(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
@@ -105,6 +108,48 @@ export default async function ProfilePage() {
     redirect("/hr");
   }
 
+  let separationRecords: SeparationRecordItem[] = [];
+  try {
+    const admin = getAdminClient();
+    const { data: pastCases } = await admin
+      .from("offboarding_cases")
+      .select(
+        `
+        id, last_working_day, final_pay_breakdown, final_pay_pdf_path, coe_pdf_path, coe_include_compensation,
+        tenant:tenants!tenant_id(name),
+        employee:employees!employee_id(job_title, start_date, end_date)
+      `
+      )
+      .eq("user_id", user.id)
+      .eq("status", "completed")
+      .order("completed_at", { ascending: false });
+
+    separationRecords = (pastCases ?? []).map((raw) => {
+      const r = raw as Record<string, unknown>;
+      const tenantObj = (Array.isArray(r.tenant) ? r.tenant[0] : r.tenant) as
+        | { name?: string | null }
+        | null;
+      const empObj = (Array.isArray(r.employee) ? r.employee[0] : r.employee) as
+        | { job_title?: string | null; start_date?: string | null; end_date?: string | null }
+        | null;
+      const fp = r.final_pay_breakdown as { net_final_pay?: number } | null;
+
+      return {
+        caseId: String(r.id),
+        companyName: tenantObj?.name?.trim() || "Former Employer",
+        position: empObj?.job_title?.trim() || "Former Employee",
+        startDate: empObj?.start_date ?? null,
+        endDate: empObj?.end_date || String(r.last_working_day),
+        netFinalPay: typeof fp?.net_final_pay === "number" ? fp.net_final_pay : null,
+        finalPayPdfPath: (r.final_pay_pdf_path as string | null) ?? null,
+        coePdfPath: (r.coe_pdf_path as string | null) ?? null,
+        coeIncludeCompensation: Boolean(r.coe_include_compensation),
+      };
+    });
+  } catch {
+    separationRecords = [];
+  }
+
   return (
     <PageContainer>
       <div className="w-full min-w-0">
@@ -175,9 +220,10 @@ export default async function ProfilePage() {
             </SolidSurfaceCard>
           </div>
 
-          {/* Right Column: Editable Personal & Location Details */}
-          <div className="lg:col-span-7">
+          {/* Right Column: Editable Personal & Location Details + Alumni Vault */}
+          <div className="space-y-6 lg:col-span-7">
             <ProfileDetailsForm profile={resolvedProfile ?? null} />
+            <SeparationRecordsVault records={separationRecords} />
           </div>
         </div>
       </div>

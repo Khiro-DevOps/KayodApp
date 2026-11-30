@@ -16,6 +16,8 @@ import TeamHubClient, {
 } from "./team-hub-client";
 import type { SupervisorUndertimeItem } from "@/components/undertime/SupervisorUndertimeQueue";
 import type { SupervisorTechnicalInterviewItem } from "@/components/interviews/SupervisorTechnicalInterviewsCard";
+import type { TeamOffboardingCaseItem } from "@/components/offboarding/TeamOffboardingPanel";
+import type { ClearanceItemStatus, OffboardingStatus, SeparationType } from "@/lib/offboarding-calculations";
 import type { TechnicalScorecardRecord } from "@/lib/technical-interviews";
 
 export const dynamic = "force-dynamic";
@@ -47,7 +49,11 @@ export default async function EmployeeTeamPage({
 }) {
   const resolvedSearchParams = searchParams ? await searchParams : {};
   const initialTab =
-    resolvedSearchParams?.tab === "interviews" ? "interviews" : "roster";
+    resolvedSearchParams?.tab === "interviews"
+      ? "interviews"
+      : resolvedSearchParams?.tab === "offboarding"
+        ? "offboarding"
+        : "roster";
 
   const supabase = await createClient();
   const {
@@ -76,6 +82,19 @@ export default async function EmployeeTeamPage({
 
   if (myEmployeeError) {
     console.error("EmployeeTeamPage myEmployee query error:", myEmployeeError);
+  }
+
+  if (!myEmployee) {
+    const { data: separatedCheck } = await admin
+      .from("employees")
+      .select("id")
+      .eq("profile_id", user.id)
+      .eq("employment_status", "separated")
+      .limit(1)
+      .maybeSingle();
+    if (separatedCheck) {
+      redirect("/employee/offboarding");
+    }
   }
 
   if (!myEmployee) {
@@ -226,21 +245,21 @@ export default async function EmployeeTeamPage({
         employment_status?: string | null;
         department_id?: string | null;
         department?:
-          | { name?: string | null }
-          | Array<{ name?: string | null }>
-          | null;
+        | { name?: string | null }
+        | Array<{ name?: string | null }>
+        | null;
         profile?:
-          | {
-              first_name?: string | null;
-              last_name?: string | null;
-              email?: string | null;
-            }
-          | Array<{
-              first_name?: string | null;
-              last_name?: string | null;
-              email?: string | null;
-            }>
-          | null;
+        | {
+          first_name?: string | null;
+          last_name?: string | null;
+          email?: string | null;
+        }
+        | Array<{
+          first_name?: string | null;
+          last_name?: string | null;
+          email?: string | null;
+        }>
+        | null;
       };
 
       const prof = Array.isArray(r.profile) ? r.profile[0] : r.profile;
@@ -261,16 +280,16 @@ export default async function EmployeeTeamPage({
         contractWorkSetup: contractWorkMode,
         schedule: sched
           ? {
-              mon: sched.mon,
-              tue: sched.tue,
-              wed: sched.wed,
-              thu: sched.thu,
-              fri: sched.fri,
-              sat: sched.sat,
-              sun: sched.sun,
-              work_days: sched.work_days,
-              notes: sched.notes,
-            }
+            mon: sched.mon,
+            tue: sched.tue,
+            wed: sched.wed,
+            thu: sched.thu,
+            fri: sched.fri,
+            sat: sched.sat,
+            sun: sched.sun,
+            work_days: sched.work_days,
+            notes: sched.notes,
+          }
           : null,
       });
 
@@ -650,6 +669,60 @@ export default async function EmployeeTeamPage({
     };
   });
 
+  const directReportNameById = new Map(
+    directReports.map((dr) => [dr.id, { name: dr.fullName, jobTitle: dr.jobTitle }])
+  );
+  let teamOffboardingCases: TeamOffboardingCaseItem[] = [];
+  if (directReportIds.length > 0) {
+    const { data: rawOffboarding } = await admin
+      .from("offboarding_cases")
+      .select(
+        `
+        id, employee_id, separation_type, status, notice_submitted_at,
+        last_working_day, final_pay_due_date, early_release_requested,
+        resignation_letter_pdf_path, tl_acknowledged_at, tl_proposed_last_day, tl_notes,
+        clearance_items:offboarding_clearance_items(
+          id, department, item_title, status, remarks
+        )
+      `
+      )
+      .in("employee_id", directReportIds)
+      .not("status", "in", '("completed","cancelled")')
+      .order("created_at", { ascending: false });
+
+    teamOffboardingCases = (rawOffboarding ?? []).map((raw) => {
+      const r = raw as Record<string, unknown>;
+      const empId = String(r.employee_id);
+      const empMeta = directReportNameById.get(empId);
+      const itemsRaw = Array.isArray(r.clearance_items)
+        ? (r.clearance_items as Array<Record<string, unknown>>)
+        : [];
+      return {
+        id: String(r.id),
+        employeeId: empId,
+        employeeName: empMeta?.name ?? "Direct Report",
+        jobTitle: empMeta?.jobTitle ?? "Employee",
+        separationType: String(r.separation_type) as SeparationType,
+        status: String(r.status) as OffboardingStatus,
+        noticeSubmittedAt: String(r.notice_submitted_at),
+        lastWorkingDay: String(r.last_working_day),
+        finalPayDueDate: String(r.final_pay_due_date),
+        earlyReleaseRequested: Boolean(r.early_release_requested),
+        resignationLetterPdfPath: (r.resignation_letter_pdf_path as string | null) ?? null,
+        tlAcknowledgedAt: (r.tl_acknowledged_at as string | null) ?? null,
+        tlProposedLastDay: (r.tl_proposed_last_day as string | null) ?? null,
+        tlNotes: (r.tl_notes as string | null) ?? null,
+        clearanceItems: itemsRaw.map((i) => ({
+          id: String(i.id),
+          department: String(i.department),
+          itemTitle: String(i.item_title),
+          status: String(i.status) as ClearanceItemStatus,
+          remarks: (i.remarks as string | null) ?? null,
+        })),
+      };
+    });
+  }
+
   return (
     <PageContainer>
       <div className="space-y-6">
@@ -695,6 +768,7 @@ export default async function EmployeeTeamPage({
             pendingUndertimes={pendingUndertimes}
             filedIncidents={filedIncidents}
             technicalInterviews={technicalInterviews}
+            teamOffboardingCases={teamOffboardingCases}
             initialTab={initialTab}
             queryError={directReportsError?.message ?? null}
             todayDateLabel={todayPht}

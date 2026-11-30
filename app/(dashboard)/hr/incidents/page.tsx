@@ -66,7 +66,7 @@ export default async function HrIncidentsPage({
     employeesQuery = employeesQuery.eq("tenant_id", tenantId);
   }
 
-  const [{ data: rawCases }, { data: rawEmployees }, { data: hrProfile }] =
+  const [{ data: rawCases }, { data: rawEmployees }, { data: hrProfile }, { data: rawOffboarding }] =
     await Promise.all([
       casesQuery,
       employeesQuery,
@@ -75,7 +75,23 @@ export default async function HrIncidentsPage({
         .select("first_name, last_name")
         .eq("id", ctx.id)
         .maybeSingle<{ first_name?: string | null; last_name?: string | null }>(),
+      tenantId
+        ? admin
+            .from("offboarding_cases")
+            .select("id, incident_report_id")
+            .eq("tenant_id", tenantId)
+            .not("incident_report_id", "is", null)
+            .neq("status", "cancelled")
+        : Promise.resolve({ data: [] as Array<{ id: string; incident_report_id: string | null }> }),
     ]);
+
+  const offboardingByIrId = new Map<string, string>();
+  for (const ob of rawOffboarding ?? []) {
+    const row = ob as { id: string; incident_report_id: string | null };
+    if (row.incident_report_id) {
+      offboardingByIrId.set(row.incident_report_id, row.id);
+    }
+  }
 
   const currentHrName =
     [hrProfile?.first_name, hrProfile?.last_name]
@@ -171,6 +187,7 @@ export default async function HrIncidentsPage({
         (r.decision_document_sha256 as string | null) ?? null,
       resolvedAt: (r.resolved_at as string | null) ?? null,
       createdAt: String(r.created_at),
+      offboardingCaseId: offboardingByIrId.get(String(r.id)) ?? null,
     };
   });
 

@@ -59,6 +59,7 @@ function getLogLocalDateStr(log: { date?: string | null; clock_in?: string | nul
 type ResolvedEmployee = {
   id: string;
   tenant_id: string | null;
+  employment_status?: string | null;
   reports_to?: string | null;
   work_mode?: string | null;
   work_location_id?: string | null;
@@ -115,6 +116,13 @@ export async function clockInAction(payload: ClockInPayload): Promise<ClockInRes
 
   if (!employee) {
     return { success: false, error: "Employee profile not found. Please contact HR to link your account." };
+  }
+
+  if (employee.employment_status === "separated") {
+    return {
+      success: false,
+      error: "Clock-in is disabled in post-employment read-only mode.",
+    };
   }
 
   const tenantId = employee.tenant_id;
@@ -421,6 +429,13 @@ export async function clockOutAction(logId: string): Promise<{ success: true; me
     return { success: false, error: "Employee profile not found. Please contact HR to link your account." };
   }
 
+  if (employee.employment_status === "separated") {
+    return {
+      success: false,
+      error: "Clock-in is disabled in post-employment read-only mode.",
+    };
+  }
+
   const clockOutTime = new Date();
 
   // Fetch the attendance log record
@@ -560,6 +575,13 @@ export async function toggleLunchAction(
     return { success: false, error: "Employee profile not found. Please contact HR to link your account." };
   }
 
+  if (employee.employment_status === "separated") {
+    return {
+      success: false,
+      error: "Clock-in is disabled in post-employment read-only mode.",
+    };
+  }
+
   const { data: log, error: fetchErr } = await supabase
     .from("attendance_logs")
     .select(
@@ -692,6 +714,13 @@ export async function toggleShortBreakAction(
   const employee = await resolveCurrentEmployee(user.id);
   if (!employee) {
     return { success: false, error: "Employee profile not found. Please contact HR to link your account." };
+  }
+
+  if (employee.employment_status === "separated") {
+    return {
+      success: false,
+      error: "Clock-in is disabled in post-employment read-only mode.",
+    };
   }
 
   const { data: log, error: fetchErr } = await supabase

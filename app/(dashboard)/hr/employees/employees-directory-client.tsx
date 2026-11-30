@@ -76,6 +76,7 @@ export default function EmployeesDirectoryClient({
   const [isPending, startTransition] = useTransition();
   const [searchQuery, setSearchQuery] = useState("");
   const [modeFilter, setModeFilter] = useState<WorkModeFilter>("All");
+  const [statusFilter, setStatusFilter] = useState<"active" | "separated">("active");
 
   const handleReviewWfh = (employeeId: string, decision: "approve" | "reject") => {
     startTransition(async () => {
@@ -108,6 +109,9 @@ export default function EmployeesDirectoryClient({
   const filteredEmployees = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return employees.filter((emp) => {
+      const isSeparated = emp.employmentStatus.toLowerCase() === "separated";
+      if (statusFilter === "active" && isSeparated) return false;
+      if (statusFilter === "separated" && !isSeparated) return false;
       if (modeFilter !== "All" && emp.workMode !== modeFilter.toLowerCase()) {
         return false;
       }
@@ -120,7 +124,7 @@ export default function EmployeesDirectoryClient({
         emp.branchName.toLowerCase().includes(q)
       );
     });
-  }, [employees, searchQuery, modeFilter]);
+  }, [employees, searchQuery, modeFilter, statusFilter]);
 
   return (
     <div className="space-y-6">
@@ -184,6 +188,21 @@ export default function EmployeesDirectoryClient({
           />
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
+          {(["active", "separated"] as const).map((st) => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => setStatusFilter(st)}
+              className={`rounded-xl px-3 py-1.5 text-xs font-semibold capitalize transition-colors ${
+                statusFilter === st
+                  ? "bg-emerald-600 text-white shadow-xs"
+                  : "border border-slate-200/80 bg-white text-slate-600 hover:text-[#1E1B4B]"
+              }`}
+            >
+              {st}
+            </button>
+          ))}
+          <span className="mx-1 h-4 w-px bg-slate-200" />
           {FILTER_OPTIONS.map((option) => {
             const active = modeFilter === option;
             return (

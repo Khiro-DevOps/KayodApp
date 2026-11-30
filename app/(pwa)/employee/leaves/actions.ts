@@ -101,6 +101,9 @@ export async function fileLeaveRequest(formData: FormData) {
       probation_end_date: string | null;
     }>();
   if (!employee) redirect("/employee/dashboard");
+  if (employee.employment_status === "separated") {
+    redirect("/employee/offboarding");
+  }
 
   let validTenantId: string | null = employee.tenant_id ?? null;
   if (validTenantId) {
@@ -565,12 +568,15 @@ export async function cancelLeaveRequest(formData: FormData) {
   const admin = getAdminClient();
   const { data: employee } = await admin
     .from("employees")
-    .select("id")
+    .select("id, employment_status")
     .eq("profile_id", user.id)
     .order("created_at", { ascending: false })
     .limit(1)
-    .maybeSingle();
+    .maybeSingle<{ id: string; employment_status: string | null }>();
   if (!employee) redirect("/employee/dashboard");
+  if (employee.employment_status === "separated") {
+    redirect("/employee/offboarding");
+  }
 
   const leaveId = String(formData.get("leave_id") ?? "").trim();
   if (!leaveId) redirect("/employee/leaves");
