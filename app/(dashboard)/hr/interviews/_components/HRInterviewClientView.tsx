@@ -8,6 +8,8 @@ import { completeInterview, getInterviewRequirements, getOfficeBranches, type In
 import { ScheduleInterviewDrawer } from "./ScheduleInterviewDrawer";
 import { formatPht, getRoomAccess } from "@/lib/interview-room-access";
 import { getPhtDateGroup } from "@/lib/interview-date";
+import { isProposalExpired } from "@/lib/interview-guardrails";
+import { formatInterviewStatus } from "@/lib/interview-labels";
 import { PageHeroHeader, SolidSurfaceCard } from "@/components/ui/option-b-surfaces";
 
 interface ApplicationOption { id: string; candidateName: string; jobTitle: string; }
@@ -20,6 +22,11 @@ interface HRInterviewItem {
   scheduled_at?: string | null;
   duration_minutes: number;
   status: string;
+  interview_type?: string | null;
+  negotiation_status?: string | null;
+  proposed_slots?: any;
+  proposal_expires_at?: string | null;
+  confirmed_slot?: string | null;
   room_name?: string | null;
   meeting_link?: string | null;
   meeting_type?: "online" | "in_person" | "hybrid";
@@ -101,8 +108,15 @@ export function HRInterviewClientView({
   const [filter, setFilter] = useState<"upcoming" | "history">("upcoming");
   const [search, setSearch] = useState("");
   const isHistory = (item: HRInterviewItem) => {
+    const statusKey = String(item.status ?? "").trim().toLowerCase();
+    if (["superseded", "completed", "cancelled", "no_show"].includes(statusKey)) {
+      return true;
+    }
+    if (isProposalExpired(item)) {
+      return true;
+    }
     const access = getRoomAccess(item);
-    return ["completed", "cancelled", "no_show"].includes(item.status) || access.state === "ended";
+    return access.state === "ended";
   };
   function handleScopeChange(nextScope: "mine" | "all") {
     setScope(nextScope);
@@ -270,7 +284,7 @@ export function HRInterviewClientView({
 
           <SolidSurfaceCard className="min-w-0 p-5 sm:p-7">
             {selected ? <div className="flex h-full flex-col">
-              <div className="flex flex-col justify-between gap-3 border-b border-border pb-5 sm:flex-row sm:items-start"><div><div className="flex flex-wrap items-center gap-2"><span className={`h-2 w-2 rounded-full ${isLive(selected) ? "bg-rose-500" : "bg-amber-400"}`} /><span className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">{isLive(selected) ? "Live session" : selected.status}</span><span className="rounded-full bg-[#EDE9F9] px-2 py-0.5 text-[10px] font-semibold text-[#1E1B4B]">{selected.meeting_type === "in_person" ? `In-Person · ${selected.branchName ?? "Office"}` : selected.meeting_type === "hybrid" ? "Both (applicant chooses)" : "Online"}</span><span className="rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-[#1E1B4B]">Owner: {selected.ownerName || "HR Team"}</span></div><h2 className="mt-2 text-xl font-bold text-[#1E1B4B]">{selected.jobTitle}</h2><p className="mt-1 text-sm text-slate-500">{selected.candidateName} · {formatDate(selected.scheduled_at)} · {formatTime(selected.scheduled_at)}</p></div><span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">{selected.duration_minutes} min</span></div>
+              <div className="flex flex-col justify-between gap-3 border-b border-border pb-5 sm:flex-row sm:items-start"><div><div className="flex flex-wrap items-center gap-2"><span className={`h-2 w-2 rounded-full ${isLive(selected) ? "bg-rose-500" : "bg-amber-400"}`} /><span className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">{isLive(selected) ? "Live session" : formatInterviewStatus(selected.status, isProposalExpired(selected), selected.interview_type)}</span><span className="rounded-full bg-[#EDE9F9] px-2 py-0.5 text-[10px] font-semibold text-[#1E1B4B]">{selected.meeting_type === "in_person" ? `In-Person · ${selected.branchName ?? "Office"}` : selected.meeting_type === "hybrid" ? "Both (applicant chooses)" : "Online"}</span><span className="rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-[#1E1B4B]">Owner: {selected.ownerName || "HR Team"}</span></div><h2 className="mt-2 text-xl font-bold text-[#1E1B4B]">{selected.jobTitle}</h2><p className="mt-1 text-sm text-slate-500">{selected.candidateName} · {formatDate(selected.scheduled_at)} · {formatTime(selected.scheduled_at)}</p></div><span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">{selected.duration_minutes} min</span></div>
               <div className="flex flex-1 flex-col items-center justify-center py-12 text-center">{(() => { const access = getRoomAccess(selected); if (access.state === "open" && selected.meeting_type !== "in_person") return <><div className="mb-5 flex h-14 w-14 items-center justify-center rounded-full bg-[#EDE9F9] text-2xl text-[#1E1B4B]">▣</div><h3 className="text-lg font-bold">Ready to begin?</h3><p className="mt-2 text-sm text-text-muted">Launch the WebRTC room when the candidate is ready to join.</p><a href={roomPath} className="mt-6 rounded-xl bg-[#1E1B4B] px-5 py-3 text-sm font-bold text-white shadow-sm hover:bg-indigo-900">Join interview room</a></>; if (access.state === "too_early") return <><h3 className="text-lg font-bold">Room not open yet</h3><p className="mt-2 text-sm text-text-muted">Opens at {formatPht(access.opensAt)} PHT.</p><button type="button" disabled className="mt-6 rounded-xl bg-surface-container-low px-5 py-3 text-sm font-bold text-text-muted">Launch unavailable</button></>; return <><h3 className="text-lg font-bold">{selected.status === "completed" ? "Interview completed" : "Interview time has ended"}</h3><p className="mt-2 text-sm text-text-muted">{selected.status === "completed" ? "This interview is closed." : "Awaiting HR review."}</p></>; })()}<button type="button" onClick={() => void navigator.clipboard?.writeText(`${window.location.origin}${displayRoomPath}`)} className="mt-4 rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-[11px] text-text-muted hover:bg-slate-50">{displayRoomPath} · Copy</button></div>
               <div className="border-t border-border pt-4"><div className="mb-2 flex items-center justify-between"><label htmlFor="interview-notes" className="text-xs font-bold uppercase tracking-[0.12em] text-slate-500">Interview notes</label><span className="text-[10px] text-slate-400">{notesState === "saving" ? "Auto-saving..." : notesState === "error" ? "Save failed" : "Auto-saved"}</span></div><textarea id="interview-notes" value={notes} onChange={(event) => setNotes(event.target.value)} rows={4} placeholder="Type structured interview notes..." className="w-full resize-none rounded-xl border border-slate-200 bg-white p-3 text-sm outline-none focus:border-[#1E1B4B] focus:ring-2 focus:ring-[#1E1B4B]/15" /></div>
               <div className="mt-4 flex justify-end gap-2"><button type="button" disabled={isPending} onClick={() => updateStatus("rejected")} className="rounded-xl border border-rose-200 bg-rose-50 px-5 py-2 text-sm font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50">Reject</button>{selected.status !== "completed" && <button type="button" onClick={() => setIsCompleteOpen(true)} className="rounded-xl border border-indigo-200 bg-[#EDE9F9] px-5 py-2 text-sm font-bold text-[#1E1B4B] hover:bg-indigo-100">Complete Interview</button>}</div>

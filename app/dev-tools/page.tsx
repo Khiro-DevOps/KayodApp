@@ -1,10 +1,14 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useCallback, useEffect, useState, useTransition } from "react";
 import { notFound } from "next/navigation";
 import { toast } from "sonner";
 import DevRoleToggle from "@/components/dev/DevRoleToggle";
 import { resetApplicantTestData } from "@/app/actions/debug";
+import {
+  getDevUserApplicationsAction,
+  type DevApplicationSummary,
+} from "@/app/actions/dev-role-toggle";
 import {
   getStageForStatus,
   getStatusesForStage,
@@ -44,10 +48,31 @@ export default function DevToolsPage() {
   const [isPending, startTransition] = useTransition();
   const [applicationId, setApplicationId] = useState("");
   const [email, setEmail] = useState("");
+  const [userApps, setUserApps] = useState<DevApplicationSummary[]>([]);
+  const [loadingApps, setLoadingApps] = useState(false);
   const [activeStage, setActiveStage] = useState<UiStageKey | null>(null);
   const [activeStatus, setActiveStatus] = useState<string | null>(null);
+  const [activeTechSubStage, setActiveTechSubStage] = useState<
+    "default" | "proposal" | "confirmed" | null
+  >(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  const loadUserApplications = useCallback(async (targetEmail?: string) => {
+    setLoadingApps(true);
+    try {
+      const res = await getDevUserApplicationsAction(targetEmail);
+      if (res.success && res.applications) {
+        setUserApps(res.applications);
+      }
+    } finally {
+      setLoadingApps(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadUserApplications();
+  }, [loadUserApplications]);
 
   if (process.env.NODE_ENV === "production") {
     notFound();
@@ -101,6 +126,9 @@ export default function DevToolsPage() {
           targetStageKey ?? getStageForStatus(targetStatus);
         setActiveStage(resolvedStage);
         setActiveStatus(targetStatus);
+        if (resolvedStage !== "technical_interview") {
+          setActiveTechSubStage(null);
+        }
 
         const message =
           result.message ??
@@ -108,12 +136,69 @@ export default function DevToolsPage() {
 
         setSuccessMsg(message);
         toast.success(message);
+        void loadUserApplications(email);
       } catch (error) {
         const message =
           error instanceof Error
             ? error.message
             : "Failed to update application stage.";
 
+        setErrorMsg(message);
+        toast.error(message);
+      }
+    });
+  };
+
+  const postTechnicalSubStage = (
+    subStage: "default" | "proposal" | "confirmed"
+  ) => {
+    clearMessages();
+
+    if (!isValidUuid) {
+      const message = "Enter a valid application UUID first.";
+      setErrorMsg(message);
+      toast.error(message);
+      return;
+    }
+
+    startTransition(async () => {
+      try {
+        const response = await fetch("/dev/control", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            action: "set_technical_interview_stage",
+            applicationId: trimmedAppId,
+            subStage,
+          }),
+        });
+
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+          const message =
+            result.error ?? "Failed to update technical interview stage.";
+          setErrorMsg(message);
+          toast.error(message);
+          return;
+        }
+
+        setActiveStage("technical_interview");
+        setActiveStatus("technical_interview");
+        setActiveTechSubStage(subStage);
+
+        const message =
+          result.message ?? `Technical Interview updated to ${subStage}.`;
+        setSuccessMsg(message);
+        toast.success(message);
+        void loadUserApplications(email);
+      } catch (error) {
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Failed to update technical interview stage.";
         setErrorMsg(message);
         toast.error(message);
       }
@@ -168,6 +253,7 @@ export default function DevToolsPage() {
         const message = "Offer chain reset to 'offer' stage.";
         setSuccessMsg(message);
         toast.success(message);
+        void loadUserApplications(email);
       } catch (error) {
         const message =
           error instanceof Error
@@ -234,6 +320,63 @@ export default function DevToolsPage() {
             Change the pipeline stage of a specific application.
           </p>
 
+          <div className="mt-5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-sm font-medium text-slate-300">
+                Your Applications (includes hired &amp; closed)
+              </label>
+              <button
+                type="button"
+                disabled={loadingApps}
+                onClick={() => void loadUserApplications(email)}
+                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1 text-xs font-medium text-slate-300 hover:border-purple-500/60 hover:text-white disabled:opacity-50"
+              >
+                {loadingApps ? "Loading..." : "Refresh List"}
+              </button>
+            </div>
+            {userApps.length > 0 ? (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {userApps.map((app) => {
+                  const selected = trimmedAppId === app.id;
+                  return (
+                    <button
+                      key={app.id}
+                      type="button"
+                      onClick={() => {
+                        setApplicationId(app.id);
+                        setActiveStatus(app.status);
+                        setActiveStage(getStageForStatus(app.status));
+                        clearMessages();
+                      }}
+                      className={`rounded-xl border p-3 text-left transition ${selected
+                        ? "border-purple-500 bg-purple-950/40"
+                        : "border-slate-800 bg-slate-950 hover:border-slate-700"
+                        }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-xs font-semibold text-white">
+                          {app.jobTitle}
+                        </span>
+                        <span className="shrink-0 rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-bold uppercase text-purple-300">
+                          {app.status}
+                        </span>
+                      </div>
+                      <p className="mt-1 truncate font-mono text-[11px] text-slate-400">
+                        {app.id}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500">
+                {loadingApps
+                  ? "Loading applications..."
+                  : "No job applications found for this account."}
+              </p>
+            )}
+          </div>
+
           <div className="mt-5">
             <label className="mb-2 block text-sm font-medium text-slate-300">
               Application UUID
@@ -268,8 +411,8 @@ export default function DevToolsPage() {
                       }
                     }}
                     className={`rounded-lg border px-4 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${isActive
-                        ? "border-purple-500 bg-purple-600 text-white"
-                        : "border-slate-700 bg-slate-950 text-slate-200 hover:border-purple-500/60 hover:bg-slate-800"
+                      ? "border-purple-500 bg-purple-600 text-white"
+                      : "border-slate-700 bg-slate-950 text-slate-200 hover:border-purple-500/60 hover:bg-slate-800"
                       }`}
                   >
                     {stage.label}
@@ -294,7 +437,43 @@ export default function DevToolsPage() {
             <label className="mb-2 block text-sm font-medium text-slate-300">
               Sub-status
             </label>
-            {activeStage ? (
+            {activeStage === "technical_interview" ? (
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    { key: "default", label: "default", isDefault: true },
+                    { key: "proposal", label: "proposal", isDefault: false },
+                    {
+                      key: "confirmed",
+                      label: "confirmed interview",
+                      isDefault: false,
+                    },
+                  ] as const
+                ).map((item) => {
+                  const isSelected = activeTechSubStage === item.key;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      disabled={controlsDisabled}
+                      aria-pressed={isSelected}
+                      onClick={() => postTechnicalSubStage(item.key)}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${isSelected
+                        ? "border-purple-400 bg-purple-600 text-white"
+                        : "border-slate-700 bg-slate-950 text-slate-300 hover:border-purple-500/60 hover:bg-slate-800"
+                        }`}
+                    >
+                      <span>{item.label}</span>
+                      {item.isDefault && (
+                        <span className="rounded bg-slate-800/80 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-300">
+                          default
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : activeStage ? (
               <div className="flex flex-wrap gap-2">
                 {getStatusesForStage(activeStage).map((status) => {
                   const canonical = getCanonicalStatus(activeStage);
@@ -308,8 +487,8 @@ export default function DevToolsPage() {
                       aria-pressed={isSelected}
                       onClick={() => postStatus(status, activeStage)}
                       className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${isSelected
-                          ? "border-purple-400 bg-purple-600 text-white"
-                          : "border-slate-700 bg-slate-950 text-slate-300 hover:border-purple-500/60 hover:bg-slate-800"
+                        ? "border-purple-400 bg-purple-600 text-white"
+                        : "border-slate-700 bg-slate-950 text-slate-300 hover:border-purple-500/60 hover:bg-slate-800"
                         }`}
                     >
                       <span>{status}</span>
@@ -350,8 +529,8 @@ export default function DevToolsPage() {
                   disabled={controlsDisabled}
                   onClick={() => postStatus(status)}
                   className={`rounded-lg border px-4 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${activeStatus === status
-                      ? "border-purple-500 bg-purple-600 text-white"
-                      : "border-slate-700 bg-slate-950 text-slate-200 hover:border-purple-500/60 hover:bg-slate-800"
+                    ? "border-purple-500 bg-purple-600 text-white"
+                    : "border-slate-700 bg-slate-950 text-slate-200 hover:border-purple-500/60 hover:bg-slate-800"
                     }`}
                 >
                   {status}

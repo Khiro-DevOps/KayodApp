@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { getApplicantDashboardData } from "@/app/actions/interviews";
 import { formatPhtDate, formatPhtTime } from "@/lib/interview-date";
-import { DEFAULT_DURATION_MINUTES } from "@/lib/interview-schedule-config";
+import { isPastConfirmedInterview, isProposalExpired } from "@/lib/interview-guardrails";
+import { formatInterviewStatus, formatInterviewType, formatModality } from "@/lib/interview-labels";
 import JoinInterviewButton from "@/components/interviews/JoinInterviewButton";
 import PwaHeroBanner from "@/components/pwa/PwaHeroBanner";
 
@@ -16,38 +18,45 @@ type DashboardIdentity = {
 type CandidateStats = {
   applications: number;
   interviews: number;
+  nextInterviewLabel: string;
   resumes: number;
-};
-
-type CandidateInterviewRow = {
-  id: string;
-  scheduled_at: string | null;
-  duration_minutes: number | null;
-  status: string;
-  room_name: string | null;
-  video_provider: string | null;
-  job?: { title?: string } | { title?: string }[] | null;
-  application?: {
-    id?: string;
-  } | null;
 };
 
 const initialStats: CandidateStats = {
   applications: 0,
   interviews: 0,
+  nextInterviewLabel: "—",
   resumes: 0,
 };
 
+function getPhtDateKey(dateValue: string | Date | null | undefined): string | null {
+  if (!dateValue) return null;
+  const d = new Date(dateValue);
+  if (Number.isNaN(d.getTime())) return null;
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Manila",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(d);
+}
+
 export interface DashboardInterviewRow {
   id: string;
+  applicationId: string;
+  interviewType: string;
   jobTitle: string;
   status: string;
+  negotiationStatus: string | null;
   scheduledAt: string | null;
+  confirmedSlot: string | null;
+  updatedAt: string | null;
   durationMinutes: number | null;
   meetingType: string | null;
   meetingLink: string | null;
   selectedSlot: any;
   proposedSlots: any;
+  proposalExpiresAt: string | null;
 }
 
 export default function ApplicantDashboardView({
@@ -71,78 +80,111 @@ export default function ApplicantDashboardView({
       setError(null);
 
       try {
-        const [applicationsResult, interviewsResult, resumesResult] = await Promise.all([
-          // 1. Total Active Applications
-          supabase
-            .from("job_applications")
-            .select("*", { count: "exact", head: true })
-            .eq("applicant_id", identity.userId),
-
-          // 2. All Active Interviews for Applicant
-          supabase
-            .from("interview_schedules")
-            .select("id, status, scheduled_at, duration_minutes, meeting_type, meeting_link, proposed_slots, selected_slot, job:job_postings(title)")
-            .eq("applicant_id", identity.userId)
-            .in("status", ["proposed", "pending_selection", "scheduled", "rescheduled", "confirmed"])
-            .order("created_at", { ascending: false }),
-
-          // 3. Resumes
-          supabase
-            .from("resumes")
-            .select("id", { count: "exact", head: true })
-            .eq("candidate_id", identity.userId),
-        ]);
+        const dashRes = await getApplicantDashboardData();
 
         if (!isMounted) return;
+        if (!dashRes.success) {
+          setError(dashRes.error ?? "Unable to load applicant dashboard data.");
+          return;
+        }
 
-        const rawInterviews = (interviewsResult.data ?? []) as any[];
+        const rawInterviews = (dashRes.interviews ?? []) as any[];
 
         const mapped: DashboardInterviewRow[] = rawInterviews.map((row) => {
           const job = Array.isArray(row.job) ? row.job[0] : row.job;
           return {
             id: row.id,
+            applicationId: row.application_id,
+            interviewType: row.interview_type ?? "hr_interview",
             jobTitle: job?.title ?? "Interview Position",
             status: row.status,
-            scheduledAt: row.scheduled_at,
+            negotiationStatus: row.negotiation_status ?? null,
+            scheduledAt: row.confirmed_slot ?? row.scheduled_at,
+            confirmedSlot: row.confirmed_slot ?? null,
+            updatedAt: row.updated_at ?? null,
             durationMinutes: row.duration_minutes,
             meetingType: row.meeting_type,
             meetingLink: row.meeting_link,
             selectedSlot: row.selected_slot,
             proposedSlots: row.proposed_slots,
+            proposalExpiresAt: row.proposal_expires_at ?? null,
           };
         });
 
-        // Filter: proposed OR (scheduled with date >= now or null)
-        const nowMs = Date.now();
+        const todayPhtKey = getPhtDateKey(new Date());
+        const proposalStatuses = new Set([
+          "pending_applicant",
+          "awaiting_panelist_schedule",
+          "counter_proposed_by_applicant",
+          "proposed",
+          "pending_selection",
+        ]);
+        const confirmedStatuses = new Set(["scheduled", "rescheduled", "confirmed"]);
+
         const activeUpcoming = mapped.filter((item) => {
-          if (["proposed", "pending_selection"].includes(item.status)) return true;
-          if (!item.scheduledAt) return true;
-          const dur =
-            typeof item.durationMinutes === "number" && item.durationMinutes > 0
-              ? item.durationMinutes
-              : item.selectedSlot?.start_time && item.selectedSlot?.end_time
-              ? Math.round((new Date(item.selectedSlot.end_time).getTime() - new Date(item.selectedSlot.start_time).getTime()) / 60_000)
-              : DEFAULT_DURATION_MINUTES;
-          return new Date(item.scheduledAt).getTime() + (dur + 15) * 60_000 >= nowMs;
+          const statusKey = String(item.status ?? "").toLowerCase();
+          if (statusKey === "superseded" || statusKey === "cancelled" || statusKey === "no_show") {
+            return false;
+          }
+
+          if (proposalStatuses.has(statusKey)) {
+            return !isProposalExpired({
+              status: item.status,
+              negotiation_status: item.negotiationStatus,
+              scheduled_at: item.scheduledAt,
+              proposal_expires_at: item.proposalExpiresAt,
+              proposed_slots: item.proposedSlots,
+            });
+          }
+
+          if (statusKey === "completed") {
+            const itemDateKey = getPhtDateKey(item.confirmedSlot ?? item.scheduledAt ?? item.updatedAt);
+            return Boolean(todayPhtKey && itemDateKey === todayPhtKey);
+          }
+
+          if (confirmedStatuses.has(statusKey)) {
+            if (!isPastConfirmedInterview({ status: item.status, scheduled_at: item.scheduledAt })) {
+              return true;
+            }
+            const itemDateKey = getPhtDateKey(item.confirmedSlot ?? item.scheduledAt);
+            return Boolean(todayPhtKey && itemDateKey === todayPhtKey);
+          }
+
+          return false;
         });
 
-        // Sort: scheduled items first sorted by start_time ascending, then proposed
+        // Sort: upcoming confirmed first, then proposals, then same-day completed
         activeUpcoming.sort((a, b) => {
-          const aTime = a.scheduledAt ? new Date(a.scheduledAt).getTime() : (a.proposedSlots?.[0]?.start_time ? new Date(a.proposedSlots[0].start_time).getTime() : Infinity);
-          const bTime = b.scheduledAt ? new Date(b.scheduledAt).getTime() : (b.proposedSlots?.[0]?.start_time ? new Date(b.proposedSlots[0].start_time).getTime() : Infinity);
+          const aCompleted = a.status === "completed" ? 1 : 0;
+          const bCompleted = b.status === "completed" ? 1 : 0;
+          if (aCompleted !== bCompleted) return aCompleted - bCompleted;
+          const aTime = a.scheduledAt ? new Date(a.scheduledAt).getTime() : Infinity;
+          const bTime = b.scheduledAt ? new Date(b.scheduledAt).getTime() : Infinity;
           return aTime - bTime;
         });
 
-        const proposedCount = mapped.filter((i) => ["proposed", "pending_selection"].includes(i.status)).length;
-        const scheduledCount = mapped.filter((i) => ["scheduled", "rescheduled", "confirmed"].includes(i.status)).length;
+        const proposedCount = activeUpcoming.filter((i) =>
+          proposalStatuses.has(String(i.status ?? "").toLowerCase())
+        ).length;
+
+        const nearestConfirmed = activeUpcoming.find(
+          (i) =>
+            confirmedStatuses.has(String(i.status ?? "").toLowerCase()) &&
+            i.scheduledAt &&
+            !isPastConfirmedInterview({ status: i.status, scheduled_at: i.scheduledAt })
+        );
+        const nextInterviewLabel = nearestConfirmed?.scheduledAt
+          ? `${formatPhtDate(nearestConfirmed.scheduledAt)} · ${formatPhtTime(nearestConfirmed.scheduledAt)}`
+          : "—";
 
         setStats({
-          applications: applicationsResult.count ?? 0,
+          applications: dashRes.activeApplicationsCount,
           interviews: proposedCount,
-          resumes: resumesResult.count ?? 0,
+          nextInterviewLabel,
+          resumes: dashRes.resumesCount,
         });
 
-        setUpcomingInterviews(activeUpcoming.slice(0, 5));
+        setUpcomingInterviews(activeUpcoming.slice(0, 6));
       } catch {
         if (isMounted) {
           setError("Unable to load applicant dashboard data.");
@@ -179,7 +221,7 @@ export default function ApplicantDashboardView({
         <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4">
           <StatCardVision title="Applications" value={stats.applications} />
           <StatCardVision title="Interview pending" value={stats.interviews} />
-          <StatCardVision title="Next Interview" value={upcomingInterviews.length > 0 ? 1 : 0} />
+          <StatCardVision title="Next Interview" value={stats.nextInterviewLabel} />
           <StatCardVision title="Resumes" value={stats.resumes} />
         </div>
       </PwaHeroBanner>
@@ -210,44 +252,95 @@ export default function ApplicantDashboardView({
             ) : (
               <div className="space-y-3">
                 {upcomingInterviews.map((item) => {
-                  const isProposed = item.status === "proposed" || item.status === "pending_selection";
-                  const modeLabel = item.meetingType === "in_person" ? "In person" : item.meetingType === "hybrid" ? "Hybrid" : "Online";
+                  const statusKey = String(item.status ?? "").toLowerCase();
+                  const isProposal = [
+                    "pending_applicant",
+                    "awaiting_panelist_schedule",
+                    "counter_proposed_by_applicant",
+                    "proposed",
+                    "pending_selection",
+                  ].includes(statusKey);
+                  const isCompleted =
+                    statusKey === "completed" ||
+                    isPastConfirmedInterview({ status: item.status, scheduled_at: item.scheduledAt });
+                  const typeLabel = formatInterviewType(item.interviewType);
+                  const modeLabel = formatModality(item.meetingType);
+                  const statusLabel = isCompleted
+                    ? "Completed"
+                    : formatInterviewStatus(item.status, false, item.interviewType);
+                  const detailHref = item.applicationId
+                    ? `/applicant/applications/${encodeURIComponent(item.applicationId)}#interview-section`
+                    : "/applicant/interviews";
 
                   return (
                     <div
                       key={item.id}
                       className="rounded-2xl border border-[#E0D9FC] bg-[#FCFBFF] p-4 space-y-3 transition-colors hover:border-primary/40"
                     >
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <h3 className="text-base font-semibold text-on-background">{item.jobTitle}</h3>
-                          {isProposed ? (
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                            <span className="rounded-full bg-[#EDE9F9] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#1C1A4E]">
+                              {typeLabel}
+                            </span>
+                            <span
+                              className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${
+                                isCompleted
+                                  ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                  : isProposal
+                                  ? "border-amber-200 bg-amber-50 text-amber-800"
+                                  : "border-indigo-200 bg-indigo-50 text-[#1C1A4E]"
+                              }`}
+                            >
+                              {statusLabel}
+                            </span>
+                          </div>
+                          <Link
+                            href={detailHref}
+                            className="block truncate text-base font-semibold text-on-background hover:text-primary hover:underline"
+                          >
+                            {item.jobTitle}
+                          </Link>
+                          {isProposal ? (
                             <p className="text-xs font-medium text-amber-700 mt-0.5">
-                              Action Required · {item.meetingType === "hybrid" ? "Choose your time and mode" : "Proposed time slot"}
+                              {statusKey === "awaiting_panelist_schedule"
+                                ? "Panelist is finalizing a time slot"
+                                : "Action Required · Review proposed time slots"}
                             </p>
-                          ) : (
+                          ) : item.scheduledAt ? (
                             <p className="text-xs text-outline mt-0.5">
-                              {formatPhtDate(item.scheduledAt)} at {formatPhtTime(item.scheduledAt)}
+                              {formatPhtDate(item.scheduledAt)} at {formatPhtTime(item.scheduledAt)} PHT
                             </p>
-                          )}
+                          ) : null}
                         </div>
 
-                        <span className="rounded-full border border-[#E0D9FC] bg-[#F8F6FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#5B5784] uppercase tracking-[0.06em]">
+                        <span className="shrink-0 rounded-full border border-[#E0D9FC] bg-[#F8F6FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#5B5784]">
                           {modeLabel}
                         </span>
                       </div>
 
                       <div className="flex items-center justify-between border-t border-[#E0D9FC]/60 pt-3">
                         <span className="text-xs font-medium text-text-muted">
-                          {isProposed ? "Awaiting your slot confirmation" : `Duration: ${item.durationMinutes || 60} mins`}
+                          {isCompleted
+                            ? "Completed today"
+                            : isProposal
+                            ? "Tap to view or respond"
+                            : `Duration: ${item.durationMinutes || 60} mins`}
                         </span>
 
-                        {isProposed ? (
+                        {isCompleted ? (
                           <Link
-                            href="/applicant/interviews"
-                            className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 transition-colors shadow-xs"
+                            href={detailHref}
+                            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#1C1A4E] hover:bg-slate-50"
                           >
-                            {item.meetingType === "hybrid" ? "Choose your time & mode" : "Choose your time"}
+                            <span>View Details</span>
+                          </Link>
+                        ) : isProposal ? (
+                          <Link
+                            href={detailHref}
+                            className="inline-flex items-center gap-1 rounded-xl bg-[#1C1A4E] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#15133D] transition-colors shadow-xs"
+                          >
+                            <span>Review Proposal</span>
                             <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
                           </Link>
                         ) : (
@@ -307,11 +400,18 @@ function StatCardVision({
   value,
 }: {
   title: string;
-  value: number;
+  value: number | string;
 }) {
+  const isText = typeof value === "string";
   return (
-    <div className="rounded-2xl bg-white p-5 shadow-sm text-[#1F195E]">
-      <p className="text-[32px] font-bold text-[#4C3A96] leading-none mb-2">{value}</p>
+    <div className="rounded-2xl bg-white p-5 shadow-sm text-[#1F195E] flex flex-col justify-between">
+      <p
+        className={`font-bold text-[#4C3A96] mb-2 ${
+          isText ? "text-base sm:text-lg leading-snug" : "text-[32px] leading-none"
+        }`}
+      >
+        {value}
+      </p>
       <p className="text-sm font-semibold text-[#1F195E]">{title}</p>
     </div>
   );

@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { getAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import { effectiveRole, isHRRole } from "@/lib/roles";
 import type { Profile } from "@/lib/types";
@@ -17,12 +18,13 @@ export default async function ScheduleInterviewPage({ searchParams }: PageProps)
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
+  const admin = getAdminClient();
   const authRole = (user.user_metadata?.role as string | undefined) ?? null;
-  const { data: profile } = await supabase
+  const { data: profile } = await admin
     .from("profiles")
     .select("role")
     .eq("id", user.id)
-    .single<Profile>();
+    .maybeSingle<Profile>();
 
   const role = effectiveRole(profile?.role, authRole);
   if (!isHRRole(role)) redirect("/hr");
@@ -41,7 +43,7 @@ export default async function ScheduleInterviewPage({ searchParams }: PageProps)
   let fetchError: string | null = null;
 
   if (applicationId) {
-    const { data, error } = await supabase
+    const { data, error } = await admin
       .from("job_applications")
       .select(`
         id, status, applicant_id,

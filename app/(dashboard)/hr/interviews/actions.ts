@@ -350,7 +350,7 @@ export async function completeInterview(input: {
   }
 
   const nextStatus = input.outcome === "advance"
-    ? getNextDbStatus("interview")
+    ? getNextDbStatus("hr_interview")
     : input.outcome === "reject"
       ? "rejected"
       : application.status;

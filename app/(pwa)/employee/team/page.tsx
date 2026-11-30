@@ -15,6 +15,8 @@ import TeamHubClient, {
   type TeamDirectReport,
 } from "./team-hub-client";
 import type { SupervisorUndertimeItem } from "@/components/undertime/SupervisorUndertimeQueue";
+import type { SupervisorTechnicalInterviewItem } from "@/components/interviews/SupervisorTechnicalInterviewsCard";
+import type { TechnicalScorecardRecord } from "@/lib/technical-interviews";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -38,7 +40,15 @@ function normalizeWorkMode(workMode?: string | null): "onsite" | "hybrid" | "wfh
   return "onsite";
 }
 
-export default async function EmployeeTeamPage() {
+export default async function EmployeeTeamPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ tab?: string }>;
+}) {
+  const resolvedSearchParams = searchParams ? await searchParams : {};
+  const initialTab =
+    resolvedSearchParams?.tab === "interviews" ? "interviews" : "roster";
+
   const supabase = await createClient();
   const {
     data: { user },
@@ -553,6 +563,93 @@ export default async function EmployeeTeamPage() {
     },
   );
 
+  // Load assigned Technical Interviews for this Supervisor (Phase 4A.1)
+  const { data: rawTechInterviews } = await admin
+    .from("interview_schedules")
+    .select(`
+      id,
+      application_id,
+      status,
+      scheduled_at,
+      duration_minutes,
+      meeting_link,
+      interview_notes,
+      modality,
+      negotiation_status,
+      reschedule_count,
+      requires_recruiter_intervention,
+      confirmed_slot,
+      application:job_applications!interview_schedules_application_id_fkey (
+        id,
+        status,
+        match_score,
+        applicant:profiles!job_applications_applicant_id_fkey ( first_name, last_name, email ),
+        job:job_postings!job_applications_job_id_fkey ( title, is_strict_onsite )
+      )
+    `)
+    .eq("panelist_user_id", user.id)
+    .eq("interview_type", "technical_interview")
+    .neq("status", "cancelled")
+    .order("created_at", { ascending: false });
+
+  const techScheduleIds = (rawTechInterviews ?? []).map((row) => String((row as { id: string }).id));
+  const scorecardByScheduleId = new Map<string, TechnicalScorecardRecord>();
+  const proposalsByTechScheduleId = new Map<string, import("@/lib/interview-negotiation").InterviewProposalRound[]>();
+  if (techScheduleIds.length > 0) {
+    const [{ data: rawScorecards }, { data: rawProposals }] = await Promise.all([
+      admin
+        .from("technical_scorecards")
+        .select("*")
+        .in("interview_schedule_id", techScheduleIds),
+      admin
+        .from("interview_schedule_proposals")
+        .select("*")
+        .in("interview_schedule_id", techScheduleIds)
+        .order("round_number", { ascending: true }),
+    ]);
+    for (const sc of (rawScorecards ?? []) as TechnicalScorecardRecord[]) {
+      scorecardByScheduleId.set(sc.interview_schedule_id, sc);
+    }
+    for (const prop of (rawProposals ?? []) as import("@/lib/interview-negotiation").InterviewProposalRound[]) {
+      const list = proposalsByTechScheduleId.get(prop.interview_schedule_id) ?? [];
+      list.push(prop);
+      proposalsByTechScheduleId.set(prop.interview_schedule_id, list);
+    }
+  }
+
+  const technicalInterviews: SupervisorTechnicalInterviewItem[] = (rawTechInterviews ?? []).map((row) => {
+    const r = row as Record<string, unknown>;
+    const appObj = (Array.isArray(r.application) ? r.application[0] : r.application) as Record<string, unknown> | null;
+    const applicantObj = (Array.isArray(appObj?.applicant) ? appObj?.applicant[0] : appObj?.applicant) as Record<string, unknown> | null;
+    const jobObj = (Array.isArray(appObj?.job) ? appObj?.job[0] : appObj?.job) as Record<string, unknown> | null;
+    const candidateName =
+      [applicantObj?.first_name, applicantObj?.last_name]
+        .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+        .join(" ") ||
+      (typeof applicantObj?.email === "string" ? applicantObj.email : "Candidate");
+
+    return {
+      id: String(r.id),
+      applicationId: String(r.application_id),
+      applicationStatus: String(appObj?.status ?? "technical_interview"),
+      candidateName,
+      jobTitle: String(jobObj?.title ?? "Open Role"),
+      matchScore: typeof appObj?.match_score === "number" ? appObj.match_score : null,
+      status: String(r.status ?? "awaiting_panelist_schedule"),
+      scheduledAt: (r.scheduled_at as string | null) ?? null,
+      durationMinutes: typeof r.duration_minutes === "number" ? r.duration_minutes : 60,
+      meetingLink: (r.meeting_link as string | null) ?? null,
+      hrNotes: (r.interview_notes as string | null) ?? null,
+      modality: (String(r.modality ?? "ONLINE").toUpperCase() === "ONSITE" ? "ONSITE" : "ONLINE"),
+      negotiationStatus: (r.negotiation_status ?? "PENDING_PROPOSAL") as import("@/lib/interview-negotiation").NegotiationStatus,
+      rescheduleCount: typeof r.reschedule_count === "number" ? r.reschedule_count : 0,
+      requiresRecruiterIntervention: Boolean(r.requires_recruiter_intervention),
+      isStrictOnsite: Boolean(jobObj?.is_strict_onsite),
+      proposals: proposalsByTechScheduleId.get(String(r.id)) ?? [],
+      scorecard: scorecardByScheduleId.get(String(r.id)) ?? null,
+    };
+  });
+
   return (
     <PageContainer>
       <div className="space-y-6">
@@ -597,6 +694,8 @@ export default async function EmployeeTeamPage() {
             pendingApprovals={pendingApprovals}
             pendingUndertimes={pendingUndertimes}
             filedIncidents={filedIncidents}
+            technicalInterviews={technicalInterviews}
+            initialTab={initialTab}
             queryError={directReportsError?.message ?? null}
             todayDateLabel={todayPht}
           />

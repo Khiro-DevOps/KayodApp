@@ -6,32 +6,33 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { ensureValidWorkLocationId } from "@/lib/employee-position-server";
 import { resolveContractWorkSetup, resolveEmployeeSourceOfTruth } from "@/lib/work-arrangement";
+import { getHrSessionContext } from "@/lib/rbac/server";
 
 export async function updateApplicationStatus(formData: FormData) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
-
-  const { data: profile } = await supabase
-    .from("profiles").select("role").eq("id", user.id).single();
-  if (!profile || !["hr_manager", "admin", "hr"].includes(profile.role)) redirect("/dashboard");
+  const ctx = await getHrSessionContext();
+  if (!ctx) {
+    throw new Error("Unauthorized: HR role required.");
+  }
 
   const applicationId = formData.get("application_id") as string;
   const status = formData.get("status") as string;
   if (!applicationId || !status) redirect("/applications");
 
   const statusMap: Record<string, string> = {
-    new: "applied",
-    draft: "applied",
-    submitted: "applied",
-    applied: "applied",
-    screening: "screening",
-    under_review: "screening",
-    shortlisted: "screening",
-    interview: "interview",
-    interviewing: "interview",
-    interview_scheduled: "interview",
-    interviewed: "interview",
+    new_screening: "new_screening",
+    new: "new_screening",
+    draft: "new_screening",
+    submitted: "new_screening",
+    applied: "new_screening",
+    screening: "new_screening",
+    under_review: "new_screening",
+    shortlisted: "new_screening",
+    hr_interview: "hr_interview",
+    interview: "hr_interview",
+    interviewing: "hr_interview",
+    interview_scheduled: "hr_interview",
+    interviewed: "hr_interview",
+    technical_interview: "technical_interview",
     offer: "offer",
     negotiating: "offer",
     offer_sent: "offer",

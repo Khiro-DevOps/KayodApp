@@ -7,6 +7,13 @@ import { effectiveRole, isHRRole } from "@/lib/roles";
 import type { OfferNegotiationRow } from "@/app/actions/offer-negotiation";
 import type { Profile, Application } from "@/lib/types";
 import ApplicationDetailView from "@/app/(dashboard)/applicants/[id]/documents/application-detail-view";
+import type { ApplicantNegotiationSchedule } from "@/components/interviews/ApplicantNegotiationCard";
+import type {
+  InterviewModality,
+  InterviewProposalRound,
+  NegotiationStatus,
+} from "@/lib/interview-negotiation";
+import { resolveApplicationInterviews } from "@/lib/interview-guardrails";
 
 function normalizeName(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
@@ -75,8 +82,9 @@ export default async function ApplicantApplicationDetailPage({
   const role = effectiveRole(profile?.role, authRole);
   const isHR = isHRRole(role);
 
-  // Fetch application with all related data
-  const { data: rawApplication } = await supabase
+  // Fetch application with all related data (admin client + explicit ownership check below)
+  const admin = getAdminClient();
+  const { data: rawApplication } = await admin
     .from("job_applications")
     .select(`
       id,
@@ -97,6 +105,7 @@ export default async function ApplicantApplicationDetailPage({
         title,
         location,
         work_setup,
+        is_strict_onsite,
         description,
         salary_min,
         salary_max,
@@ -131,7 +140,6 @@ export default async function ApplicantApplicationDetailPage({
 
   // Repair candidate profile names from auth metadata when stale/missing.
   try {
-    const admin = getAdminClient();
     const candidateId = rawApplication.applicant_id;
     const candidateProfile = (application.profiles ?? {}) as {
       first_name?: string | null;
@@ -160,36 +168,210 @@ export default async function ApplicantApplicationDetailPage({
     // Non-blocking
   }
 
-  // Fetch interviews for this application
-  const { data: interviews } = await supabase
-    .from("interviews")
-    .select(`
-    id,
-    application_id,
-    scheduled_by,
-    status,
-    interview_type,
-    available_modes,
-    location_details,
-    applicant_selection,
-    scheduled_at,
-    duration_minutes,
-    timezone,
-    location_address,
-    location_notes,
-    video_room_url,
-    video_room_name,
-    video_provider,
-    room_not_before,
-    room_expires_at,
-    interviewer_notes,
-    interview_score,
-    created_at,
-    updated_at,
-    profiles ( first_name, last_name, email )
-  `)
-    .eq("application_id", id)
-    .order("scheduled_at", { ascending: false });
+  // Fetch interviews for this application (both legacy interviews & Phase 4A.1 interview_schedules)
+  const [{ data: interviews }, { data: scheduleRows }] = await Promise.all([
+    admin
+      .from("interviews")
+      .select(`
+        id,
+        application_id,
+        scheduled_by,
+        status,
+        interview_type,
+        available_modes,
+        location_details,
+        applicant_selection,
+        scheduled_at,
+        duration_minutes,
+        timezone,
+        location_address,
+        location_notes,
+        video_room_url,
+        video_room_name,
+        video_provider,
+        room_not_before,
+        room_expires_at,
+        interviewer_notes,
+        interview_score,
+        created_at,
+        updated_at,
+        profiles ( first_name, last_name, email )
+      `)
+      .eq("application_id", id)
+      .order("scheduled_at", { ascending: false }),
+    admin
+      .from("interview_schedules")
+      .select(
+        "id, application_id, status, interview_type, scheduled_at, duration_minutes, meeting_type, meeting_link, room_name, interview_notes, modality, negotiation_status, reschedule_count, requires_recruiter_intervention, confirmed_slot, proposed_slots, created_at"
+      )
+      .eq("application_id", id)
+      .order("created_at", { ascending: false }),
+  ]);
+
+  const resolvedSchedules = resolveApplicationInterviews(
+    (scheduleRows ?? []).map((s: Record<string, unknown>) => ({
+      ...s,
+      id: String(s.id),
+      status: String(s.status ?? "scheduled"),
+      interview_type: (s.interview_type as string | null) ?? "hr_interview",
+      scheduled_at: (s.scheduled_at as string | null) ?? null,
+      confirmed_slot: (s.confirmed_slot as string | null) ?? null,
+      proposed_slots: (s.proposed_slots as Array<string | { start_time?: string | null }>) ?? [],
+      created_at: (s.created_at as string | null) ?? null,
+      negotiation_status: (s.negotiation_status as string | null) ?? null,
+    })),
+    rawApplication.status
+  );
+
+  const activeRow = resolvedSchedules.activeSchedule as Record<string, unknown> | null;
+  const activeScheduleMapped = activeRow
+    ? [
+        {
+          id: String(activeRow.id),
+          application_id: String(activeRow.application_id),
+          status: String(activeRow.status ?? "scheduled"),
+          interview_type: (activeRow.interview_type as string | null) ?? "hr_interview",
+          scheduled_at: (activeRow.scheduled_at as string | null) ?? null,
+          timezone: "Asia/Manila",
+          video_room_url: activeRow.scheduled_at
+            ? `/applicant/interviews/${encodeURIComponent(String(activeRow.id))}/room`
+            : null,
+          location_notes:
+            activeRow.meeting_type === "in_person"
+              ? "In-person interview at office branch."
+              : "Online video room opens 10 minutes before the scheduled start time.",
+          profiles: null,
+        },
+      ]
+    : [];
+
+  const previousSchedulesMapped = resolvedSchedules.previousSchedules.map(
+    ({ schedule: s, displayBadge, displayTimestamp }) => ({
+      id: String(s.id),
+      application_id: String((s as Record<string, unknown>).application_id ?? id),
+      status: displayBadge,
+      interview_type: (s.interview_type as string | null) ?? "hr_interview",
+      scheduled_at: displayTimestamp,
+      timezone: "Asia/Manila",
+      video_room_url: null,
+      location_notes: null,
+      profiles: null,
+    })
+  );
+
+  const isActiveNegotiationCard = Boolean(
+    activeRow &&
+      (() => {
+        const status = String(activeRow.status ?? "").toLowerCase();
+        const negStatus = String(activeRow.negotiation_status ?? "").toUpperCase();
+        return (
+          negStatus === "PROPOSED_TO_APPLICANT" ||
+          negStatus === "CHANGE_REQUESTED" ||
+          status === "pending_applicant" ||
+          status === "proposed" ||
+          status === "pending_selection"
+        );
+      })()
+  );
+
+  const mergedInterviews = [
+    ...(isActiveNegotiationCard ? [] : activeScheduleMapped),
+    ...previousSchedulesMapped,
+    ...(interviews ?? []),
+  ];
+
+  const scheduleIds = (scheduleRows ?? []).map((s: Record<string, unknown>) => String(s.id));
+  const proposalsByScheduleId = new Map<string, InterviewProposalRound[]>();
+  if (scheduleIds.length > 0) {
+    const { data: proposalRows } = await admin
+      .from("interview_schedule_proposals")
+      .select("*")
+      .in("interview_schedule_id", scheduleIds)
+      .order("round_number", { ascending: true });
+    for (const row of (proposalRows ?? []) as InterviewProposalRound[]) {
+      const list = proposalsByScheduleId.get(row.interview_schedule_id) ?? [];
+      list.push(row);
+      proposalsByScheduleId.set(row.interview_schedule_id, list);
+    }
+  }
+
+  const isStrictOnsiteJob = Boolean(
+    (rawApplication.job_postings as { is_strict_onsite?: boolean } | null)?.is_strict_onsite
+  );
+
+  const negotiationSchedules: ApplicantNegotiationSchedule[] = activeRow
+    ? (() => {
+        const status = String(activeRow.status ?? "").toLowerCase();
+        const rawNegStatus = String(activeRow.negotiation_status ?? "").toUpperCase();
+        const isPendingOrProposal =
+          rawNegStatus === "PROPOSED_TO_APPLICANT" ||
+          rawNegStatus === "CHANGE_REQUESTED" ||
+          status === "pending_applicant" ||
+          status === "proposed" ||
+          status === "pending_selection";
+        if (!isPendingOrProposal) return [];
+
+        const effectiveNegStatus: NegotiationStatus =
+          rawNegStatus === "CHANGE_REQUESTED"
+            ? "CHANGE_REQUESTED"
+            : rawNegStatus === "PROPOSED_TO_APPLICANT" ||
+                status === "pending_applicant" ||
+                status === "proposed" ||
+                status === "pending_selection"
+              ? "PROPOSED_TO_APPLICANT"
+              : ((activeRow.negotiation_status ?? "PROPOSED_TO_APPLICANT") as NegotiationStatus);
+
+        let proposals = proposalsByScheduleId.get(String(activeRow.id)) ?? [];
+        if (proposals.length === 0 && Array.isArray(activeRow.proposed_slots)) {
+          const fallbackSlots = (
+            activeRow.proposed_slots as Array<string | { start_time?: string | null }>
+          )
+            .map((item) => (typeof item === "string" ? item : item?.start_time ?? ""))
+            .filter((s): s is string => Boolean(s));
+          if (fallbackSlots.length > 0) {
+            proposals = [
+              {
+                id: `legacy-${String(activeRow.id)}`,
+                tenant_id: null,
+                interview_schedule_id: String(activeRow.id),
+                round_number: 1,
+                proposed_by: "PANEL",
+                actor_user_id: "",
+                proposed_slots: fallbackSlots,
+                proposed_modality: (String(activeRow.modality ?? "ONLINE").toUpperCase() === "ONSITE"
+                  ? "ONSITE"
+                  : "ONLINE") as InterviewModality,
+                note: null,
+                is_active: true,
+                accepted_slot: null,
+                created_at: (activeRow.created_at as string | null) ?? new Date().toISOString(),
+              },
+            ];
+          }
+        }
+
+        return [
+          {
+            id: String(activeRow.id),
+            interviewType: String(activeRow.interview_type ?? "hr_interview"),
+            modality: (String(activeRow.modality ?? "ONLINE").toUpperCase() === "ONSITE"
+              ? "ONSITE"
+              : "ONLINE") as InterviewModality,
+            negotiationStatus: effectiveNegStatus,
+            rescheduleCount:
+              typeof activeRow.reschedule_count === "number" ? activeRow.reschedule_count : 0,
+            requiresRecruiterIntervention: Boolean(activeRow.requires_recruiter_intervention),
+            confirmedSlot: (activeRow.confirmed_slot as string | null) ?? null,
+            scheduledAt: (activeRow.scheduled_at as string | null) ?? null,
+            meetingLink: (activeRow.meeting_link as string | null) ?? null,
+            durationMinutes:
+              typeof activeRow.duration_minutes === "number" ? activeRow.duration_minutes : 60,
+            isStrictOnsite: isStrictOnsiteJob,
+            proposals,
+          },
+        ];
+      })()
+    : [];
 
   const { data: contractTemplates } = await supabase
     .from("contract_templates")
@@ -204,8 +386,6 @@ export default async function ApplicantApplicationDetailPage({
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
-
-  const admin = getAdminClient();
 
   const jobOfferColumns =
     "id, status, salary, start_date, work_setup, work_mode, work_location_id, department, probation_days, latest_docuseal_url, contract_template_id, job_metadata, metadata, is_active, created_at, updated_at";
@@ -398,7 +578,7 @@ export default async function ApplicantApplicationDetailPage({
     <PageContainer>
       <ApplicationDetailView
         application={application}
-        interviews={(interviews ?? []) as unknown as Parameters<typeof ApplicationDetailView>[0]["interviews"]}
+        interviews={mergedInterviews as unknown as Parameters<typeof ApplicationDetailView>[0]["interviews"]}
         userRole={role}
         isCurrentUser={true}
         contractTemplates={contractTemplates ?? []}
@@ -406,6 +586,7 @@ export default async function ApplicantApplicationDetailPage({
         offerId={jobOffer?.id ?? null}
         offerRouteId={offerRouteId}
         negotiations={(negotiationRows ?? []) as OfferNegotiationRow[]}
+        interviewNegotiations={negotiationSchedules}
       />
     </PageContainer>
   );

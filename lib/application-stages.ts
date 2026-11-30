@@ -1,21 +1,19 @@
 /**
  * lib/application-stages.ts
  * Single source of truth for application status → UI stage mapping.
- * Used by the HR Kanban board, stage badges, and the applicant pipeline page.
+ * Phase 4A.1: 5 streamlined active stages:
+ *   New & Screening → HR Interview → Technical Interview → Offer → Hired
+ * (plus Closed [Rejected / Withdrawn] & Other catch-all).
  */
 
-// ─── UI Stage Keys ─────────────────────────────────────────────────────────────
-
 export type UiStageKey =
-  | "new"
-  | "screening"
-  | "interview"
+  | "new_screening"
+  | "hr_interview"
+  | "technical_interview"
   | "offer"
   | "hired"
   | "closed"   // wraps rejected + withdrawn
   | "other";   // catch-all: never silently drop a card
-
-// ─── Ordered stage list (Active pipeline first, then terminal) ─────────────────
 
 export interface UiStage {
   key: UiStageKey;
@@ -29,30 +27,30 @@ export interface UiStage {
 
 export const UI_STAGES: UiStage[] = [
   {
-    key: "new",
-    label: "New",
-    description: "Fresh applications awaiting review",
+    key: "new_screening",
+    label: "New & Screening",
+    description: "Fresh applications & resume screening",
     badgeClassName: "bg-primary-light text-primary-dark border border-primary/20",
     isActive: true,
   },
   {
-    key: "screening",
-    label: "Screening",
-    description: "Assessment in progress",
+    key: "hr_interview",
+    label: "HR Interview",
+    description: "Initial HR & culture interview",
     badgeClassName: "bg-warning-bg text-warning border border-warning/20",
     isActive: true,
   },
   {
-    key: "interview",
-    label: "Interview",
-    description: "Interview coordination",
-    badgeClassName: "bg-primary-light text-primary-dark border border-primary/20",
+    key: "technical_interview",
+    label: "Technical Interview",
+    description: "Supervisor panel & 1–5 scorecard",
+    badgeClassName: "bg-indigo-50 text-[#1C1A4E] border border-indigo-200",
     isActive: true,
   },
   {
     key: "offer",
-    label: "Offer & Contract",
-    description: "Offer and negotiation",
+    label: "Offer",
+    description: "Offer, negotiation & contract",
     badgeClassName: "bg-success-bg text-success border border-success/20",
     isActive: true,
   },
@@ -68,7 +66,7 @@ export const UI_STAGES: UiStage[] = [
     label: "Closed",
     description: "Rejected or withdrawn",
     badgeClassName: "bg-error-bg text-error border border-error/20",
-    isActive: false, // rendered as a collapsed section
+    isActive: false,
   },
   {
     key: "other",
@@ -80,26 +78,29 @@ export const UI_STAGES: UiStage[] = [
 ];
 
 // ─── Status → Stage mapping ────────────────────────────────────────────────────
-// Every value the DB can write for job_applications.status must appear here.
 
 const STATUS_TO_STAGE: Record<string, UiStageKey> = {
-  // ── New / Applied ────────────────────────────────────────────────
-  applied:              "new",
-  draft:                "new",
-  submitted:            "new",
+  // ── New & Screening (canonical + legacy applied/screening) ─────────
+  new_screening:        "new_screening",
+  new:                  "new_screening",
+  applied:              "new_screening",
+  draft:                "new_screening",
+  submitted:            "new_screening",
+  screening:            "new_screening",
+  under_review:         "new_screening",
+  shortlisted:          "new_screening",
 
-  // ── Screening ────────────────────────────────────────────────────
-  screening:            "screening",
-  under_review:         "screening",
-  shortlisted:          "screening",
+  // ── HR Interview ─────────────────────────────────────────────────
+  hr_interview:         "hr_interview",
+  interview:            "hr_interview",
+  interviewing:         "hr_interview",
+  interview_scheduled:  "hr_interview",
+  interviewed:          "hr_interview",
 
-  // ── Interview ────────────────────────────────────────────────────
-  interview:            "interview",
-  interviewing:         "interview",
-  interview_scheduled:  "interview",
-  interviewed:          "interview",
+  // ── Technical Interview ──────────────────────────────────────────
+  technical_interview:  "technical_interview",
 
-  // ── Offer & Contract ─────────────────────────────────────────────
+  // ── Offer ────────────────────────────────────────────────────────
   offer:                "offer",
   offer_sent:           "offer",
   negotiating:          "offer",
@@ -118,12 +119,27 @@ const STATUS_TO_STAGE: Record<string, UiStageKey> = {
 };
 
 /**
+ * Normalize raw DB status into canonical Phase 4A.1 status string.
+ */
+export function normalizeApplicationStatus(status: string | null | undefined): string {
+  if (!status) return "new_screening";
+  const lower = status.trim().toLowerCase();
+  if (lower === "applied" || lower === "screening" || lower === "new") {
+    return "new_screening";
+  }
+  if (lower === "interview") {
+    return "hr_interview";
+  }
+  return lower;
+}
+
+/**
  * Map a raw DB status value to a UI stage key.
  * Unknown values fall into "other" so cards are never silently dropped.
  */
 export function getStageForStatus(status: string | null | undefined): UiStageKey {
   if (!status) return "other";
-  return STATUS_TO_STAGE[status.toLowerCase()] ?? "other";
+  return STATUS_TO_STAGE[status.trim().toLowerCase()] ?? "other";
 }
 
 /**
@@ -143,24 +159,23 @@ export const TERMINAL_STAGES = UI_STAGES.filter((s) => !s.isActive);
 
 /** Next active stage key for the "advance" action */
 const NEXT_STAGE: Partial<Record<UiStageKey, UiStageKey>> = {
-  new:        "screening",
-  screening:  "interview",
-  interview:  "offer",
+  new_screening:       "hr_interview",
+  hr_interview:        "technical_interview",
+  technical_interview: "offer",
 };
 
 /** Returns the DB status string for the next stage, or null when at end of pipe */
 export function getNextDbStatus(currentStage: UiStageKey): string | null {
   const nextStage = NEXT_STAGE[currentStage];
   if (!nextStage) return null;
-  // Use the canonical first status for each stage
   const STAGE_CANONICAL_STATUS: Record<UiStageKey, string | null> = {
-    new:        "applied",
-    screening:  "screening",
-    interview:  "interview",
-    offer:      "offer",
-    hired:      "hired",
-    closed:     "rejected",
-    other:      null,
+    new_screening:       "new_screening",
+    hr_interview:        "hr_interview",
+    technical_interview: "technical_interview",
+    offer:               "offer",
+    hired:               "hired",
+    closed:              "rejected",
+    other:               null,
   };
   return STAGE_CANONICAL_STATUS[nextStage] ?? null;
 }

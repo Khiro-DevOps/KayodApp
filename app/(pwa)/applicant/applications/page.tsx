@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { getAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { Briefcase, Layers, Send } from "lucide-react";
@@ -158,7 +159,8 @@ export default async function ApplicantApplicationsPage() {
   // 3. Get job applications
   // ============================================================
 
-  const { data: jobAppsData, error: jobAppsError } = await supabase
+  const admin = getAdminClient();
+  const { data: jobAppsData, error: jobAppsError } = await admin
     .from("job_applications")
     .select(`
       id,

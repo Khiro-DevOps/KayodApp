@@ -78,6 +78,7 @@ export async function POST(request: NextRequest) {
     action?: string;
     applicationId?: string;
     stage?: Stage;
+    subStage?: "default" | "proposal" | "confirmed";
   };
 
   try {
@@ -86,14 +87,20 @@ export async function POST(request: NextRequest) {
     return jsonError("Request body must contain valid JSON.");
   }
 
-  if (body.action !== "update_stage") {
+  if (
+    body.action !== "update_stage" &&
+    body.action !== "set_technical_interview_stage"
+  ) {
     return jsonError(
-      "This endpoint only supports the update_stage action."
+      "This endpoint only supports update_stage and set_technical_interview_stage actions."
     );
   }
 
   const applicationId = body.applicationId?.trim();
-  const stage = body.stage;
+  const stage =
+    body.action === "set_technical_interview_stage"
+      ? "technical_interview"
+      : body.stage;
 
   if (!applicationId) {
     return jsonError("applicationId is required.");
@@ -107,7 +114,9 @@ export async function POST(request: NextRequest) {
 
   const { data: existingApp, error: existingError } = await admin
     .from("job_applications")
-    .select("id, status, applicant_id")
+    .select(
+      "id, status, applicant_id, job_id, job:job_postings!job_applications_job_id_fkey(tenant_id, is_strict_onsite)"
+    )
     .eq("id", applicationId)
     .maybeSingle();
 
@@ -128,16 +137,20 @@ export async function POST(request: NextRequest) {
   );
   const isPreHireStage = !["hired", "hire_confirmed"].includes(normalizedTargetStage);
   const shouldResetOfferChain = [
+    "new_screening",
+    "new",
     "applied",
     "draft",
     "submitted",
     "screening",
     "under_review",
     "shortlisted",
+    "hr_interview",
     "interview",
     "interviewing",
     "interview_scheduled",
     "interviewed",
+    "technical_interview",
     "offer",
   ].includes(normalizedTargetStage);
 
@@ -215,6 +228,281 @@ export async function POST(request: NextRequest) {
       })
       .eq("id", existingApp.applicant_id)
       .eq("role", "employee");
+  }
+
+  // When rolling back to hr_interview or new_screening, supersede any non-completed
+  // technical_interview schedules so leftover technical rows do not orphan or hijack UI.
+  const isRollbackBeforeTechnical = [
+    "new_screening",
+    "new",
+    "applied",
+    "draft",
+    "submitted",
+    "screening",
+    "under_review",
+    "shortlisted",
+    "hr_interview",
+    "interview",
+    "interviewing",
+    "interview_scheduled",
+    "interviewed",
+  ].includes(normalizedTargetStage);
+
+  if (body.action === "update_stage" && isRollbackBeforeTechnical) {
+    await admin
+      .from("interview_schedules")
+      .update({
+        status: "superseded",
+        updated_at: nowIso,
+      })
+      .eq("application_id", applicationId)
+      .eq("interview_type", "technical_interview")
+      .in("status", [
+        "awaiting_panelist_schedule",
+        "pending_applicant",
+        "counter_proposed_by_applicant",
+        "proposed",
+        "pending_selection",
+        "scheduled",
+        "confirmed",
+        "rescheduled",
+        "escalation_required",
+        "reschedule_requested",
+      ]);
+  }
+
+  if (body.action === "set_technical_interview_stage") {
+    const subStage = body.subStage ?? "default";
+    if (!["default", "proposal", "confirmed"].includes(subStage)) {
+      return jsonError("Invalid subStage. Allowed: default, proposal, confirmed.");
+    }
+
+    const { data: existingTechRows } = await admin
+      .from("interview_schedules")
+      .select("id, panelist_user_id, interviewer_id, duration_minutes")
+      .eq("application_id", applicationId)
+      .eq("interview_type", "technical_interview")
+      .order("created_at", { ascending: false });
+
+    const existingTechIds = (existingTechRows ?? []).map((r) => r.id);
+
+    if (existingTechIds.length > 0) {
+      await admin
+        .from("technical_scorecards")
+        .delete()
+        .in("interview_schedule_id", existingTechIds);
+    }
+
+    if (subStage === "default") {
+      if (existingTechIds.length > 0) {
+        await admin
+          .from("interview_schedule_proposals")
+          .delete()
+          .in("interview_schedule_id", existingTechIds);
+
+        await admin
+          .from("interview_schedules")
+          .delete()
+          .in("id", existingTechIds);
+      }
+
+      return jsonSuccess(
+        "Technical Interview reset to default (assigned TL, date, and time cleared).",
+        {
+          application: data,
+          subStage: "default",
+        }
+      );
+    }
+
+    const jobObj = Array.isArray(existingApp.job)
+      ? existingApp.job[0]
+      : existingApp.job;
+    const tenantId = (jobObj as { tenant_id?: string | null } | null)?.tenant_id ?? null;
+    const isStrictOnsite = Boolean(
+      (jobObj as { is_strict_onsite?: boolean } | null)?.is_strict_onsite
+    );
+    const modality = isStrictOnsite ? "ONSITE" : "ONLINE";
+
+    let panelistUserId =
+      existingTechRows?.[0]?.panelist_user_id ??
+      existingTechRows?.[0]?.interviewer_id ??
+      null;
+
+    if (!panelistUserId && tenantId) {
+      const { data: empRows } = await admin
+        .from("employees")
+        .select("profile_id, job_level")
+        .eq("tenant_id", tenantId)
+        .eq("employment_status", "active")
+        .not("profile_id", "is", null);
+
+      const preferred = (empRows ?? []).find((e) =>
+        ["supervisor", "manager", "executive", "team_lead", "lead"].includes(
+          String(e.job_level ?? "").toLowerCase()
+        )
+      );
+      panelistUserId = preferred?.profile_id ?? empRows?.[0]?.profile_id ?? null;
+    }
+
+    if (!panelistUserId) {
+      panelistUserId = user.id;
+    }
+
+    const durationMinutes = existingTechRows?.[0]?.duration_minutes ?? 60;
+    const tomorrowBase = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    tomorrowBase.setUTCHours(2, 0, 0, 0); // 10:00 AM PHT
+    const slot1Iso = tomorrowBase.toISOString();
+    const slot1EndIso = new Date(
+      tomorrowBase.getTime() + durationMinutes * 60_000
+    ).toISOString();
+    const slot2Date = new Date(tomorrowBase.getTime() + 4 * 60 * 60 * 1000); // 2:00 PM PHT
+    const slot2Iso = slot2Date.toISOString();
+    const slot2EndIso = new Date(
+      slot2Date.getTime() + durationMinutes * 60_000
+    ).toISOString();
+
+    let scheduleId = existingTechRows?.[0]?.id ?? null;
+
+    if (!scheduleId) {
+      const roomName = `kayod-tech-${applicationId.slice(0, 8)}-${crypto.randomUUID().slice(0, 8)}`;
+      const { data: insertedSched, error: insErr } = await admin
+        .from("interview_schedules")
+        .insert({
+          tenant_id: tenantId,
+          application_id: applicationId,
+          job_id: existingApp.job_id,
+          applicant_id: existingApp.applicant_id,
+          interviewer_id: panelistUserId,
+          panelist_user_id: panelistUserId,
+          assigned_by: user.id,
+          interview_type: "technical_interview",
+          modality,
+          duration_minutes: durationMinutes,
+          status: subStage === "confirmed" ? "scheduled" : "proposed",
+          negotiation_status:
+            subStage === "confirmed" ? "CONFIRMED" : "PROPOSED_TO_APPLICANT",
+          meeting_type: isStrictOnsite ? "in_person" : "online",
+          room_name: roomName,
+          proposed_slots: [],
+        })
+        .select("id")
+        .single();
+
+      if (insErr || !insertedSched) {
+        return jsonError(
+          insErr?.message ?? "Failed to create technical interview schedule.",
+          500
+        );
+      }
+      scheduleId = insertedSched.id;
+    }
+
+    if (subStage === "proposal") {
+      await admin
+        .from("interview_schedule_proposals")
+        .delete()
+        .eq("interview_schedule_id", scheduleId);
+
+      await admin.from("interview_schedule_proposals").insert({
+        tenant_id: tenantId,
+        interview_schedule_id: scheduleId,
+        round_number: 1,
+        proposed_by: "PANEL",
+        actor_user_id: panelistUserId,
+        proposed_slots: [slot1Iso, slot2Iso],
+        proposed_modality: modality,
+        note: "DevTools seeded proposal",
+        is_active: true,
+      });
+
+      await admin
+        .from("interview_schedules")
+        .update({
+          panelist_user_id: panelistUserId,
+          interviewer_id: panelistUserId,
+          modality,
+          negotiation_status: "PROPOSED_TO_APPLICANT",
+          status: "proposed",
+          scheduled_at: null,
+          confirmed_slot: null,
+          selected_slot: null,
+          reschedule_count: 0,
+          requires_recruiter_intervention: false,
+          proposed_slots: [
+            {
+              slot_id: "round_1_0",
+              start_time: slot1Iso,
+              end_time: slot1EndIso,
+              status: "proposed",
+            },
+            {
+              slot_id: "round_1_1",
+              start_time: slot2Iso,
+              end_time: slot2EndIso,
+              status: "proposed",
+            },
+          ],
+          updated_at: nowIso,
+        })
+        .eq("id", scheduleId);
+
+      return jsonSuccess(
+        "Technical Interview set to Proposal (awaiting applicant confirmation).",
+        {
+          application: data,
+          subStage: "proposal",
+        }
+      );
+    }
+
+    // subStage === "confirmed"
+    await admin
+      .from("interview_schedule_proposals")
+      .update({ is_active: false, accepted_slot: slot1Iso })
+      .eq("interview_schedule_id", scheduleId)
+      .eq("is_active", true);
+
+    const meetingLink = isStrictOnsite
+      ? null
+      : `/hr/interviews/${scheduleId}/room`;
+
+    await admin
+      .from("interview_schedules")
+      .update({
+        panelist_user_id: panelistUserId,
+        interviewer_id: panelistUserId,
+        modality,
+        negotiation_status: "CONFIRMED",
+        status: "scheduled",
+        scheduled_at: slot1Iso,
+        confirmed_slot: slot1Iso,
+        meeting_type: isStrictOnsite ? "in_person" : "online",
+        meeting_link: meetingLink,
+        reschedule_count: 0,
+        requires_recruiter_intervention: false,
+        selected_slot: {
+          slot_id: "confirmed_1",
+          start_time: slot1Iso,
+          end_time: slot1EndIso,
+          status: "selected",
+        },
+        proposed_slots: [
+          {
+            slot_id: "confirmed_1",
+            start_time: slot1Iso,
+            end_time: slot1EndIso,
+            status: "selected",
+          },
+        ],
+        updated_at: nowIso,
+      })
+      .eq("id", scheduleId);
+
+    return jsonSuccess("Technical Interview set to Confirmed Interview.", {
+      application: data,
+      subStage: "confirmed",
+    });
   }
 
   return jsonSuccess(

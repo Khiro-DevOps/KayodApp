@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/client";
 import { getStatusesForStage } from "@/lib/application-stages";
 import { getHrJobScope } from "@/lib/hr-job-scope";
 import NotificationBell from "@/components/notifications/notification-bell";
+import InterviewReminderListener from "@/components/notifications/interview-reminder-listener";
 import { AmbientCanvas } from "@/components/ui/option-b-surfaces";
 import {
   canHr,
@@ -208,7 +209,7 @@ export default function HrDashboardShell({
               .from("job_applications")
               .select("id", { count: "exact", head: true })
               .in("job_id", jobIds)
-              .eq("status", "applied");
+              .in("status", getStatusesForStage("new_screening"));
             if (isMounted) {
               setApplicantsBadge((count ?? 0) > 0 ? String(count) : null);
             }
@@ -290,9 +291,9 @@ export default function HrDashboardShell({
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F6F5FC] text-text-main">
+    <div className="h-screen h-dvh overflow-hidden flex flex-col bg-[#F6F5FC] text-text-main">
       {/* Top Navigation Header (Full Width) */}
-      <header className="h-[56px] w-full bg-[#1E1B4B] text-white flex items-center justify-between px-4 sm:px-6 z-30 shrink-0 no-shadow">
+      <header className="h-[56px] w-full bg-[#1C1A4E] text-white flex items-center justify-between px-4 sm:px-6 z-30 shrink-0 no-shadow">
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -315,6 +316,7 @@ export default function HrDashboardShell({
 
         {/* Right Navigation & Profile Area */}
         <div className="flex items-center gap-2">
+          <InterviewReminderListener />
           <NotificationBell />
           <button
             type="button"
@@ -401,7 +403,7 @@ export default function HrDashboardShell({
       </header>
 
       {/* Main Body Shell */}
-      <div className="relative flex flex-1 w-full lg:pl-[220px] overflow-hidden">
+      <div className="relative flex flex-1 min-h-0 w-full lg:pl-[220px] overflow-hidden">
         {/* Mobile Slide-Over Backdrop */}
         {isMobileDrawerOpen ? (
           <button
@@ -418,7 +420,7 @@ export default function HrDashboardShell({
             isMobileDrawerOpen ? "translate-x-0" : "-translate-x-full"
           }`}
         >
-          <nav className="flex-1 space-y-0.5 overflow-y-auto">
+          <nav className="flex-1 space-y-0.5 overflow-y-auto custom-scrollbar">
             {navGroups
               .map((group) => ({
                 ...group,
@@ -511,7 +513,7 @@ export default function HrDashboardShell({
         </aside>
 
         {/* Main Content Area */}
-        <main className="relative flex-1 w-full min-w-0 p-4 sm:p-6 lg:p-8 overflow-y-auto bg-[#F6F5FC]">
+        <main className="relative flex-1 w-full min-w-0 min-h-0 p-4 sm:p-6 lg:p-8 overflow-y-auto bg-[#F6F5FC]">
           <AmbientCanvas />
           <div className="relative z-10">{children}</div>
         </main>

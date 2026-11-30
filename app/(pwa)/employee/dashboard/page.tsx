@@ -15,6 +15,9 @@ import {
 } from "@/lib/work-arrangement";
 import PageContainer from "@/components/ui/page-container";
 import PwaHeroBanner from "@/components/pwa/PwaHeroBanner";
+import { formatPhtDate, formatPhtTime } from "@/lib/interview-date";
+import { isPastConfirmedInterview } from "@/lib/interview-guardrails";
+import { formatInterviewType, formatModality } from "@/lib/interview-labels";
 import type { LeaveBalance, LeaveRequest, Payslip, Profile, TimeLog } from "@/lib/types";
 import { LEAVE_STATUS_COLORS, PAYROLL_STATUS_COLORS } from "@/lib/types";
 
@@ -218,6 +221,74 @@ export default async function EmployeeDashboardPage({
   const latestTimeLog = recentTimeLogs[0] ?? null;
   const firstName = profile?.first_name || "there";
   const todayLabel = formatLongDate(new Date().toISOString());
+
+  const { data: rawUpcomingInterviews } = await admin
+    .from("interview_schedules")
+    .select(
+      `
+      id,
+      status,
+      interview_type,
+      modality,
+      meeting_type,
+      scheduled_at,
+      confirmed_slot,
+      negotiation_status,
+      application:job_applications!interview_schedules_application_id_fkey (
+        applicant:profiles!job_applications_applicant_id_fkey (
+          first_name,
+          last_name,
+          email
+        )
+      ),
+      job:job_postings!interview_schedules_job_id_fkey (
+        title
+      )
+    `
+    )
+    .or(`panelist_user_id.eq.${user.id},interviewer_id.eq.${user.id}`)
+    .in("status", [
+      "confirmed",
+      "scheduled",
+      "rescheduled",
+      "awaiting_panelist_schedule",
+      "counter_proposed_by_applicant",
+    ])
+    .order("scheduled_at", { ascending: true, nullsFirst: false });
+
+  const activeMeetingRows = (rawUpcomingInterviews ?? []).filter(
+    (row) => !isPastConfirmedInterview(row)
+  );
+  const nextConfirmedMeeting = activeMeetingRows.find((row) =>
+    ["confirmed", "scheduled", "rescheduled"].includes(String(row.status))
+  );
+  const nextPendingActionMeeting = activeMeetingRows.find((row) =>
+    ["awaiting_panelist_schedule", "counter_proposed_by_applicant"].includes(
+      String(row.status)
+    )
+  );
+  const featuredMeeting = nextConfirmedMeeting ?? nextPendingActionMeeting ?? null;
+  const featuredApp = featuredMeeting
+    ? Array.isArray(featuredMeeting.application)
+      ? featuredMeeting.application[0]
+      : featuredMeeting.application
+    : null;
+  const featuredApplicant = featuredApp
+    ? Array.isArray(featuredApp.applicant)
+      ? featuredApp.applicant[0]
+      : featuredApp.applicant
+    : null;
+  const featuredJob = featuredMeeting
+    ? Array.isArray(featuredMeeting.job)
+      ? featuredMeeting.job[0]
+      : featuredMeeting.job
+    : null;
+  const featuredCandidateName = featuredApplicant
+    ? `${featuredApplicant.first_name ?? ""} ${featuredApplicant.last_name ?? ""}`.trim() ||
+      featuredApplicant.email ||
+      "Candidate"
+    : "Candidate";
+  const featuredJobTitle = (featuredJob as { title?: string } | null)?.title ?? "Open Role";
 
   return (
     <PageContainer>
@@ -453,25 +524,86 @@ export default async function EmployeeDashboardPage({
 
             <SurfaceCard>
               <CardLabel>UPCOMING MEETING</CardLabel>
-              <div className="mt-4 space-y-3">
-                <div className="flex items-center gap-3 rounded-2xl border border-dashed border-[#e6e4f0] bg-[#fbfaff] px-4 py-4">
-                  <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#E9E5FF] text-[#2d2b68]">
-                    <span className="material-symbols-outlined text-[22px]">event</span>
-                  </span>
-                  <div>
-                    <p className="text-sm font-semibold text-text-primary">No meeting feed connected yet</p>
-                    <p className="text-sm text-text-secondary">Use Schedule for shifts and attendance updates while meeting data is unavailable.</p>
+              {nextConfirmedMeeting ? (
+                <div className="mt-4 space-y-3">
+                  <div className="rounded-2xl border border-indigo-100 bg-[#fbfaff] p-4 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-bold text-[#1C1A4E]">
+                        {formatInterviewType(nextConfirmedMeeting.interview_type)}
+                      </span>
+                      <span className="inline-flex rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+                        {formatModality(nextConfirmedMeeting.modality ?? nextConfirmedMeeting.meeting_type)}
+                      </span>
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold text-[#1C1A4E]">
+                        {featuredCandidateName}
+                      </p>
+                      <p className="text-xs font-medium text-slate-600">{featuredJobTitle}</p>
+                    </div>
+                    {(nextConfirmedMeeting.confirmed_slot ?? nextConfirmedMeeting.scheduled_at) ? (
+                      <p className="text-xs font-semibold text-slate-700">
+                        {formatPhtDate(nextConfirmedMeeting.confirmed_slot ?? nextConfirmedMeeting.scheduled_at)} •{" "}
+                        {formatPhtTime(nextConfirmedMeeting.confirmed_slot ?? nextConfirmedMeeting.scheduled_at)} PHT
+                      </p>
+                    ) : null}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(nextConfirmedMeeting.modality ?? "ONLINE").toUpperCase() !== "ONSITE" &&
+                    nextConfirmedMeeting.meeting_type !== "in_person" ? (
+                      <Link
+                        href={`/employee/team/interviews/${encodeURIComponent(nextConfirmedMeeting.id)}`}
+                        className="inline-flex items-center gap-2 rounded-xl bg-[#1C1A4E] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#15133D] shadow-xs"
+                      >
+                        Join Room
+                      </Link>
+                    ) : null}
+                    <Link
+                      href="/employee/team?tab=interviews"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#1C1A4E] transition-colors hover:bg-slate-50"
+                    >
+                      Team Interviews
+                    </Link>
                   </div>
                 </div>
+              ) : nextPendingActionMeeting ? (
+                <div className="mt-4 space-y-3">
+                  <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 space-y-1.5">
+                    <p className="text-xs font-bold uppercase tracking-wider text-amber-800">
+                      Action Needed: Schedule Technical Interview
+                    </p>
+                    <p className="text-sm font-bold text-[#1C1A4E]">{featuredCandidateName}</p>
+                    <p className="text-xs font-medium text-slate-600">{featuredJobTitle}</p>
+                  </div>
+                  <Link
+                    href="/employee/team?tab=interviews"
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#1C1A4E] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#15133D] shadow-xs"
+                  >
+                    Propose / Review Slot
+                  </Link>
+                </div>
+              ) : (
+                <div className="mt-4 space-y-3">
+                  <div className="flex items-center gap-3 rounded-2xl border border-dashed border-[#e6e4f0] bg-[#fbfaff] px-4 py-4">
+                    <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#E9E5FF] text-[#2d2b68]">
+                      <span className="material-symbols-outlined text-[22px]">event</span>
+                    </span>
+                    <div>
+                      <p className="text-sm font-semibold text-text-primary">No upcoming interviews scheduled</p>
+                      <p className="text-sm text-text-secondary">Use Schedule for shifts and attendance updates.</p>
+                    </div>
+                  </div>
 
-                <Link
-                  href="/employee/schedule"
-                  className="inline-flex items-center gap-2 rounded-full border border-[#e6e4f0] px-4 py-2.5 text-sm font-medium text-text-primary hover:bg-[#2A2375] hover:text-white transition-all shadow-sm active:scale-[0.98]"
-                >
-                  View schedule
-                  <span className="material-symbols-outlined text-[18px]">north_east</span>
-                </Link>
-              </div>
+                  <Link
+                    href="/employee/schedule"
+                    className="inline-flex items-center gap-2 rounded-full border border-[#e6e4f0] px-4 py-2.5 text-sm font-medium text-text-primary hover:bg-[#2A2375] hover:text-white transition-all shadow-sm active:scale-[0.98]"
+                  >
+                    View schedule
+                    <span className="material-symbols-outlined text-[18px]">north_east</span>
+                  </Link>
+                </div>
+              )}
             </SurfaceCard>
           </div>
         </section>

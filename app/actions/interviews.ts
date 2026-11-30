@@ -3,10 +3,12 @@
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { notifyJobCreator } from "@/lib/notifications";
+import { notifyJobCreator, sendNotification } from "@/lib/notifications";
+import { formatModality } from "@/lib/interview-labels";
 import { normalizeMeetingType, type MeetingType } from "@/lib/meeting-type";
 import { DEFAULT_DURATION_MINUTES } from "@/lib/interview-schedule-config";
 import { getDefaultVideoProvider } from "@/lib/video-provider";
+import { isPastConfirmedInterview, isProposalExpired, isSlotInFuture } from "@/lib/interview-guardrails";
 import {
   formatPhtConflictDate,
   formatPhtConflictTime,
@@ -51,9 +53,20 @@ export async function getOfficeBranches(): Promise<{ success: boolean; data?: Ar
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { success: false, error: "Unauthorized" };
-  const { data: profile } = await supabase.from("profiles").select("tenant_id").eq("id", user.id).single();
-  if (!profile?.tenant_id) return { success: false, error: "Tenant not found" };
-  const { data, error } = await supabase.from("office_branches").select("id, name, address").eq("tenant_id", profile.tenant_id).order("name");
+  const admin = getAdminClient();
+  const { data: profile, error: profileError } = await admin
+    .from("profiles")
+    .select("tenant_id")
+    .eq("id", user.id)
+    .single();
+  if (profileError || !profile?.tenant_id) {
+    return { success: false, error: profileError?.message || "Tenant not found" };
+  }
+  const { data, error } = await admin
+    .from("office_branches")
+    .select("id, name, address")
+    .eq("tenant_id", profile.tenant_id)
+    .order("name");
   return error ? { success: false, error: error.message } : { success: true, data: data ?? [] };
 }
 
@@ -246,16 +259,32 @@ export async function createInterviewInvite(
       branchDetails = `${branch.name}${branch.address ? `, ${branch.address}` : ""}`;
     }
 
-    // Check if an interview schedule already exists for this application
+    // Check if an active HR interview schedule already exists for this application
     const { data: existingInterview } = await admin
       .from("interview_schedules")
-      .select("id, status, reschedule_reason")
+      .select("id, status, negotiation_status, reschedule_count, negotiation_log, reschedule_reason, scheduled_at, proposed_slots")
       .eq("application_id", application_id)
+      .eq("interview_type", "hr_interview")
+      .not("status", "in", '("superseded","cancelled","completed")')
+      .order("created_at", { ascending: false })
+      .limit(1)
       .maybeSingle();
 
     if (existingInterview?.status === "completed") {
       return { success: false, error: "Completed interviews cannot be rescheduled." };
     }
+
+    const isCounterProposalAfterChangeRequest = Boolean(
+      existingInterview &&
+        (existingInterview.status === "counter_proposed_by_applicant" ||
+          existingInterview.negotiation_status === "CHANGE_REQUESTED")
+    );
+
+    const shouldSupersedeExisting =
+      Boolean(existingInterview) &&
+      (isCounterProposalAfterChangeRequest ||
+        isProposalExpired(existingInterview) ||
+        isPastConfirmedInterview(existingInterview));
 
     const durationMinutes =
       typeof data.duration_minutes === "number" && data.duration_minutes > 0
@@ -282,17 +311,27 @@ export async function createInterviewInvite(
       };
     });
 
-    const jobTenantId = (jobApp.job_postings as { tenant_id?: string } | null)?.tenant_id;
+    if (normalizedSlots.some((s) => !isSlotInFuture(s.start_time))) {
+      return { success: false, error: "Proposed date and time must be in the future." };
+    }
+
+    const postingObj = Array.isArray(jobApp.job_postings)
+      ? jobApp.job_postings[0]
+      : jobApp.job_postings;
+    const resolvedTenantId =
+      (postingObj as { tenant_id?: string | null } | null)?.tenant_id ??
+      profile.tenant_id ??
+      null;
 
     // Conflict checking for interviewer & candidate (excluding current interview if rescheduling)
     const conflictCheck = await checkInterviewConflicts(
-      supabase,
+      admin,
       interviewer_id,
       jobApp.applicant_id,
       application_id,
       normalizedSlots,
       existingInterview?.id,
-      jobTenantId
+      resolvedTenantId ?? undefined
     );
     if (conflictCheck.conflict) {
       return {
@@ -321,15 +360,38 @@ export async function createInterviewInvite(
     const videoProvider = isOnlineOrHybrid ? provider : null;
 
     let invite;
-    let isReschedule = false;
+    let isReschedule = Boolean(existingInterview);
+    const nowIso = new Date().toISOString();
+    const preservedRescheduleCount = isCounterProposalAfterChangeRequest
+      ? (existingInterview?.reschedule_count ?? 0)
+      : 0;
+    const priorLog = Array.isArray(existingInterview?.negotiation_log)
+      ? existingInterview.negotiation_log
+      : [];
+    const nextLogEntry = {
+      action: isCounterProposalAfterChangeRequest ? "panel_counter_proposed" : "panel_proposed",
+      reason: data.notes?.trim() || null,
+      slots: normalizedSlots.map((s) => s.start_time),
+      by: user.id,
+      at: nowIso,
+    };
+    const nextNegotiationLog = [...priorLog, nextLogEntry];
+    const proposalModality = meetingType === "in_person" ? "ONSITE" : "ONLINE";
 
-    if (existingInterview) {
+    if (existingInterview && !shouldSupersedeExisting) {
       isReschedule = true;
       const rescheduleReason = data.notes?.trim() || existingInterview.reschedule_reason || null;
+
+      await admin
+        .from("interview_schedule_proposals")
+        .update({ is_active: false })
+        .eq("interview_schedule_id", existingInterview.id)
+        .eq("is_active", true);
 
       const { data: updatedInvite, error: updateError } = await admin
         .from("interview_schedules")
         .update({
+          tenant_id: resolvedTenantId,
           interviewer_id,
           applicant_id: jobApp.applicant_id,
           proposed_slots: proposedSlots,
@@ -337,14 +399,19 @@ export async function createInterviewInvite(
           scheduled_at: null,
           duration_minutes: durationMinutes,
           job_id: jobApp.job_id,
-          status: "proposed",
+          status: "pending_applicant",
+          negotiation_status: "PROPOSED_TO_APPLICANT",
+          reminder_sent: false,
+          reminder_sent_at: null,
+          modality: proposalModality,
+          negotiation_log: nextNegotiationLog,
           reschedule_reason: rescheduleReason,
           room_name: roomName,
           meeting_link: dynamicMeetingLink,
           video_provider: videoProvider,
           meeting_type: meetingType,
           office_branch_id: meetingType === "in_person" || meetingType === "hybrid" ? office_branch_id : null,
-          updated_at: new Date().toISOString(),
+          updated_at: nowIso,
         })
         .eq("id", existingInterview.id)
         .select()
@@ -355,18 +422,60 @@ export async function createInterviewInvite(
         return { success: false, error: updateError.message || "Failed to update interview invitation." };
       }
       invite = updatedInvite;
+
+      const { data: latestRound } = await admin
+        .from("interview_schedule_proposals")
+        .select("round_number")
+        .eq("interview_schedule_id", invite.id)
+        .order("round_number", { ascending: false })
+        .limit(1)
+        .maybeSingle<{ round_number: number }>();
+      const nextRoundNumber = (latestRound?.round_number ?? 0) + 1;
+
+      const { error: propErr } = await admin.from("interview_schedule_proposals").insert({
+        tenant_id: resolvedTenantId,
+        interview_schedule_id: invite.id,
+        round_number: nextRoundNumber,
+        proposed_by: "PANEL",
+        actor_user_id: user.id,
+        proposed_slots: normalizedSlots.map((s) => s.start_time),
+        proposed_modality: proposalModality,
+        note: rescheduleReason,
+        is_active: true,
+      });
+      if (propErr) {
+        console.error("createInterviewInvite: failed to insert proposal round:", propErr.message);
+      }
     } else {
+      if (existingInterview) {
+        await admin
+          .from("interview_schedule_proposals")
+          .update({ is_active: false })
+          .eq("interview_schedule_id", existingInterview.id)
+          .eq("is_active", true);
+      }
+
       // Insert into interview_schedules
       const { data: insertedInvite, error: insertError } = await admin
         .from("interview_schedules")
         .insert({
+          tenant_id: resolvedTenantId,
           application_id,
           interviewer_id,
+          assigned_by: user.id,
           applicant_id: jobApp.applicant_id,
           proposed_slots: proposedSlots,
           duration_minutes: durationMinutes,
           job_id: jobApp.job_id,
-          status: "proposed",
+          status: "pending_applicant",
+          negotiation_status: "PROPOSED_TO_APPLICANT",
+          reminder_sent: false,
+          reminder_sent_at: null,
+          modality: proposalModality,
+          reschedule_count: preservedRescheduleCount,
+          requires_recruiter_intervention: preservedRescheduleCount >= 3,
+          negotiation_log: nextNegotiationLog,
+          reschedule_reason: data.notes?.trim() || null,
           room_name: roomName,
           meeting_link: dynamicMeetingLink,
           video_provider: videoProvider,
@@ -374,6 +483,7 @@ export async function createInterviewInvite(
           office_branch_id: meetingType === "in_person" || meetingType === "hybrid" ? office_branch_id : null,
           interview_notes: "",
           scorecard: {},
+          interview_type: "hr_interview",
         })
         .select()
         .single();
@@ -383,15 +493,57 @@ export async function createInterviewInvite(
         return { success: false, error: insertError.message || "Failed to create interview invitation." };
       }
       invite = insertedInvite;
+
+      await admin.from("interview_schedule_proposals").insert({
+        tenant_id: resolvedTenantId,
+        interview_schedule_id: invite.id,
+        round_number: 1,
+        proposed_by: "PANEL",
+        actor_user_id: user.id,
+        proposed_slots: normalizedSlots.map((s) => s.start_time),
+        proposed_modality: proposalModality,
+        note: data.notes?.trim() || null,
+        is_active: true,
+      });
+
+      await admin
+        .from("interview_schedules")
+        .update({
+          status: "superseded",
+          superseded_by_schedule_id: invite.id,
+          updated_at: nowIso,
+        })
+        .eq("application_id", application_id)
+        .eq("interview_type", "hr_interview")
+        .neq("id", invite.id)
+        .in("status", [
+          "awaiting_panelist_schedule",
+          "pending_applicant",
+          "counter_proposed_by_applicant",
+          "escalation_required",
+          "proposed",
+          "pending_selection",
+          "reschedule_requested",
+          "scheduled",
+          "confirmed",
+          "rescheduled",
+        ]);
     }
 
     // Insert notification ONLY AFTER DB write succeeds
+    const firstSlotPht = `${formatPhtDate(proposedSlots[0].start_time)} at ${formatPhtTime(proposedSlots[0].start_time)} PHT`;
     const { error: notificationError } = await admin.from("notifications").insert({
       recipient_id: jobApp.applicant_id,
       type: isReschedule ? "interview_rescheduled" : "interview_scheduled",
-      title: isReschedule ? "Interview Rescheduled" : "Interview Proposed",
-      body: `Interview ${isReschedule ? "rescheduled" : "proposed"} for ${new Date(proposedSlots[0].start_time).toLocaleString("en-PH", { timeZone: "Asia/Manila", dateStyle: "medium", timeStyle: "short" })}. Meeting type: ${meetingType === "in_person" ? "In-Person" : meetingType === "hybrid" ? "Hybrid" : "Online"}.${branchDetails ? ` Branch: ${branchDetails}.` : ""}`,
-      action_url: `/applicant/interviews?interview=${invite.id}`,
+      title: isCounterProposalAfterChangeRequest
+        ? "HR Interview: New Time Proposed"
+        : isReschedule
+          ? "HR Interview Rescheduled"
+          : "HR Interview Proposed",
+      body: isCounterProposalAfterChangeRequest
+        ? `The hiring team could not accommodate your requested time due to a schedule conflict and proposed new slot(s) starting ${firstSlotPht}. Please review and confirm.`
+        : `HR Interview ${isReschedule ? "rescheduled" : "proposed"} for ${firstSlotPht}. Meeting type: ${meetingType === "in_person" ? "In-Person" : meetingType === "hybrid" ? "Hybrid" : "Online"}.${branchDetails ? ` Branch: ${branchDetails}.` : ""}`,
+      action_url: `/applicant/applications/${application_id}#interview-section`,
       sender_id: user.id,
     });
     if (notificationError) {
@@ -401,11 +553,11 @@ export async function createInterviewInvite(
     // Update only the canonical application table.
     await admin
       .from("job_applications")
-      .update({ status: "interview", status_updated_at: new Date().toISOString() })
+      .update({ status: "interview", status_updated_at: nowIso })
       .eq("id", application_id);
 
     revalidatePath("/hr/applicants");
-
+    revalidatePath(`/applicant/applications/${application_id}`);
     revalidatePath("/hr/interviews");
     revalidatePath("/hr", "layout");
     revalidatePath("/applicant/interviews");
@@ -473,6 +625,13 @@ export async function selectInterviewSlot(
       return { success: false, error: "Selected time slot not found in proposed options." };
     }
 
+    if (!targetSlot.start_time || !isSlotInFuture(targetSlot.start_time)) {
+      return {
+        success: false,
+        error: "This proposed schedule has expired. Please propose a new date and time.",
+      };
+    }
+
     // Update slot statuses
     const updatedSlots: TimeSlot[] = proposedSlots.map((s) => ({
       ...s,
@@ -518,18 +677,70 @@ export async function selectInterviewSlot(
       return { success: false, error: updateError.message || "Failed to confirm slot." };
     }
 
-    if (schedule.job_id) {
-      await notifyJobCreator({
-        jobId: schedule.job_id,
-        type: "interview_scheduled",
-        title: "Interview Slot Confirmed",
-        body: `A candidate confirmed an interview slot for ${new Date(finalSelectedSlot.start_time).toLocaleString("en-PH", { timeZone: "Asia/Manila", dateStyle: "medium", timeStyle: "short" })}.`,
-        link: "/hr/interviews",
-        metadata: { interviewId, applicationId: schedule.application_id },
-        senderId: user.id,
-      });
+    const phtLabel = `${formatPhtDate(finalSelectedSlot.start_time)} at ${formatPhtTime(finalSelectedSlot.start_time)} PHT`;
+    const modalityLabel = formatModality(finalMeetingType);
+    const [{ data: applicantProfile }, { data: jobRow }] = await Promise.all([
+      admin.from("profiles").select("first_name, last_name, email").eq("id", user.id).maybeSingle(),
+      schedule.job_id
+        ? admin.from("job_postings").select("title, created_by").eq("id", schedule.job_id).maybeSingle()
+        : Promise.resolve({ data: null }),
+    ]);
+
+    const candidateName = applicantProfile
+      ? `${applicantProfile.first_name ?? ""} ${applicantProfile.last_name ?? ""}`.trim() ||
+        applicantProfile.email ||
+        "Candidate"
+      : "Candidate";
+    const jobTitle = jobRow?.title?.trim() || "the role";
+
+    if (schedule.interview_type === "technical_interview") {
+      const panelistId = schedule.panelist_user_id || schedule.interviewer_id;
+      const hrOwnerId = schedule.assigned_by || jobRow?.created_by || null;
+      if (panelistId) {
+        await sendNotification({
+          recipientId: panelistId,
+          senderId: user.id,
+          type: "interview_scheduled",
+          title: "Technical Interview Confirmed",
+          body: `${candidateName} accepted the Technical Interview schedule for ${jobTitle} on ${phtLabel} (${modalityLabel}).`,
+          actionUrl: "/employee/team?tab=interviews",
+          actionName: "selectInterviewSlot:panelist",
+        });
+      }
+      if (hrOwnerId && hrOwnerId !== panelistId) {
+        await sendNotification({
+          recipientId: hrOwnerId,
+          senderId: user.id,
+          type: "interview_scheduled",
+          title: "Technical Interview Confirmed",
+          body: `${candidateName} accepted the Technical Interview schedule for ${jobTitle} on ${phtLabel} (${modalityLabel}).`,
+          actionUrl: "/hr/applicants",
+          actionName: "selectInterviewSlot:hr",
+        });
+      }
     } else {
-      console.error(`selectInterviewSlot: interview ${interviewId} has no job_id; HR notification skipped`);
+      const hrRecipientId = schedule.interviewer_id || schedule.assigned_by || jobRow?.created_by || null;
+      if (hrRecipientId) {
+        await sendNotification({
+          recipientId: hrRecipientId,
+          senderId: user.id,
+          type: "interview_scheduled",
+          title: "HR Interview Confirmed",
+          body: `${candidateName} accepted the HR Interview schedule for ${jobTitle} on ${phtLabel} (${modalityLabel}).`,
+          actionUrl: "/hr/applicants",
+          actionName: "selectInterviewSlot:hrInitial",
+        });
+      } else if (schedule.job_id) {
+        await notifyJobCreator({
+          jobId: schedule.job_id,
+          type: "interview_scheduled",
+          title: "HR Interview Confirmed",
+          body: `${candidateName} accepted the HR Interview schedule for ${jobTitle} on ${phtLabel} (${modalityLabel}).`,
+          link: "/hr/applicants",
+          metadata: { interviewId, applicationId: schedule.application_id },
+          senderId: user.id,
+        });
+      }
     }
 
     revalidatePath("/applicant/interviews");
@@ -783,4 +994,138 @@ export async function getNextAvailableInterviewSlot(options: {
     applicantId,
     supabaseClient: admin,
   });
+}
+
+/**
+ * Fetches HR & technical interview schedules + panelist names for the given application IDs
+ * on /hr/applicants, scoped to the authenticated HR user's tenant.
+ */
+export async function getApplicationInterviewsForHub(applicationIds: string[]) {
+  if (!applicationIds.length) {
+    return { success: true as const, schedules: [], panelistNames: {} as Record<string, string> };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return { success: false as const, error: "Unauthorized", schedules: [], panelistNames: {} as Record<string, string> };
+  }
+
+  const admin = getAdminClient();
+  const { data: profile } = await admin
+    .from("profiles")
+    .select("role, tenant_id")
+    .eq("id", user.id)
+    .single();
+
+  const hrRoles = ["hr", "hr_manager", "admin"];
+  if (!profile || !hrRoles.includes(profile.role)) {
+    return { success: false as const, error: "Forbidden", schedules: [], panelistNames: {} as Record<string, string> };
+  }
+
+  const { data, error } = await admin
+    .from("interview_schedules")
+    .select(
+      "id, application_id, status, interview_type, panelist_user_id, scheduled_at, duration_minutes, meeting_type, meeting_link, proposed_slots, selected_slot, interview_notes, scorecard, ai_minutes, ai_transcript, modality, negotiation_status, reschedule_count, requires_recruiter_intervention, confirmed_slot, office_branches(name, address), job_postings!interview_schedules_job_id_fkey(tenant_id, is_strict_onsite)"
+    )
+    .in("application_id", applicationIds)
+    .order("created_at", { ascending: false });
+
+  if (error || !data) {
+    return {
+      success: false as const,
+      error: error?.message ?? "Failed to load interviews",
+      schedules: [],
+      panelistNames: {} as Record<string, string>,
+    };
+  }
+
+  const tenantScoped = data.filter((row: Record<string, unknown>) => {
+    if (!profile.tenant_id) return true;
+    const jp = Array.isArray(row.job_postings) ? row.job_postings[0] : row.job_postings;
+    const jobTenantId = (jp as { tenant_id?: string | null } | null)?.tenant_id ?? null;
+    return !jobTenantId || jobTenantId === profile.tenant_id;
+  });
+
+  const panelistIds = Array.from(
+    new Set(
+      tenantScoped
+        .map((r: Record<string, unknown>) => r.panelist_user_id)
+        .filter((v): v is string => typeof v === "string" && v.length > 0)
+    )
+  );
+
+  const panelistNames: Record<string, string> = {};
+  if (panelistIds.length > 0) {
+    const { data: profs } = await admin
+      .from("profiles")
+      .select("id, first_name, last_name, email")
+      .in("id", panelistIds);
+    for (const p of (profs ?? []) as Array<{ id: string; first_name?: string | null; last_name?: string | null; email?: string | null }>) {
+      panelistNames[p.id] = `${p.first_name ?? ""} ${p.last_name ?? ""}`.trim() || p.email || "Supervisor";
+    }
+  }
+
+  return {
+    success: true as const,
+    schedules: tenantScoped,
+    panelistNames,
+  };
+}
+
+/**
+ * Fetches authenticated applicant's dashboard counts and upcoming interviews
+ * safely via admin client scoped to auth.uid() to avoid RLS recursion cycles.
+ */
+export async function getApplicantDashboardData() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return { success: false as const, error: "Unauthorized" };
+  }
+
+  const admin = getAdminClient();
+  const [applicationsResult, interviewsResult, resumesResult] = await Promise.all([
+    admin
+      .from("job_applications")
+      .select("id, status")
+      .eq("applicant_id", user.id),
+    admin
+      .from("interview_schedules")
+      .select("id, application_id, interview_type, status, negotiation_status, scheduled_at, confirmed_slot, updated_at, duration_minutes, meeting_type, meeting_link, proposed_slots, selected_slot, proposal_expires_at, job:job_postings(title)")
+      .eq("applicant_id", user.id)
+      .in("status", [
+        "pending_applicant",
+        "awaiting_panelist_schedule",
+        "counter_proposed_by_applicant",
+        "proposed",
+        "pending_selection",
+        "scheduled",
+        "rescheduled",
+        "confirmed",
+        "completed",
+      ])
+      .order("created_at", { ascending: false }),
+    admin
+      .from("resumes")
+      .select("id", { count: "exact", head: true })
+      .eq("candidate_id", user.id),
+  ]);
+
+  const activeApplicationsCount = (
+    (applicationsResult.data ?? []) as Array<{ id: string; status?: string | null }>
+  ).filter(
+    (app) => !["rejected", "withdrawn", "draft"].includes(String(app.status ?? "").toLowerCase())
+  ).length;
+
+  return {
+    success: true as const,
+    activeApplicationsCount,
+    interviews: interviewsResult.data ?? [],
+    resumesCount: resumesResult.count ?? 0,
+  };
 }
