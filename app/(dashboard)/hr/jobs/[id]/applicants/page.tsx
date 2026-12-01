@@ -52,6 +52,15 @@ export default async function ApplicantsPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  redirect(`/hr/applicants?job=${encodeURIComponent(id)}&scope=all`);
+}
+
+async function _LegacyApplicantsPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
   const supabase = await createClient();
 
   const {

@@ -9,6 +9,13 @@ import JobForm, { type JobFormValues } from "@/components/job-form";
 import { parseCompensationPackage } from "@/lib/compensation-package";
 import { resolveLeavePolicyFromSources } from "@/lib/leave-policy";
 import {
+  buildSuggestedRolePolicies,
+  mergePolicyTagsIntoRolePolicies,
+  normalizeRolePolicies,
+} from "@/lib/job-offer-contract-pdf";
+import { normalizeWorkDays } from "@/lib/schedule-policy";
+import { getTenantCompanyPoliciesAction } from "@/app/actions/company-policies";
+import {
   fetchDepartmentsAndSupervisors,
   fetchOnlineHiredCountsByJob,
 } from "@/lib/job-headcount-server";
@@ -33,6 +40,7 @@ export default async function EditJobPage({
     { data: branchesData },
     { departments, supervisorCandidates },
     onlineHiredMap,
+    policiesResult,
   ] = await Promise.all([
     admin.from("job_postings").select("*").eq("id", jobId).maybeSingle(),
     admin
@@ -43,6 +51,7 @@ export default async function EditJobPage({
     admin.from("office_branches").select("*").order("name", { ascending: true }),
     fetchDepartmentsAndSupervisors(ctx.tenant_id),
     fetchOnlineHiredCountsByJob([jobId]),
+    getTenantCompanyPoliciesAction(),
   ]);
 
   if (!jobData) {
@@ -69,6 +78,45 @@ export default async function EditJobPage({
     job as unknown as Record<string, unknown>,
     settings
   );
+  const rawRolePolicies =
+    (job as { role_policies?: unknown }).role_policies ?? settings?.role_policies ?? null;
+  const rawPolicyTagIds =
+    (job as { policy_tag_ids?: string[] | null }).policy_tag_ids ??
+    (Array.isArray(settings?.policy_tag_ids)
+      ? (settings?.policy_tag_ids as string[])
+      : null);
+  const resolvedPolicyTagIds =
+    Array.isArray(rawPolicyTagIds) && rawPolicyTagIds.length > 0
+      ? rawPolicyTagIds
+      : buildSuggestedRolePolicies({
+          title: job.title,
+          department:
+            typeof settings?.department === "string"
+              ? settings.department
+              : job.job_category,
+          workSetup: job.work_mode ?? job.work_setup,
+          jobLevel: job.target_job_level,
+        }).suggestedTagIds;
+
+  const rolePolicies = mergePolicyTagsIntoRolePolicies({
+    tagIds: resolvedPolicyTagIds,
+    library: policiesResult.roleClauseLibrary,
+    baseRolePolicies: normalizeRolePolicies(rawRolePolicies),
+    title: job.title,
+    department:
+      typeof settings?.department === "string"
+        ? settings.department
+        : job.job_category,
+    workSetup: job.work_mode ?? job.work_setup,
+  });
+
+  const rawHrPolicyRequestNote =
+    (job as { hr_policy_request_note?: string | null }).hr_policy_request_note ??
+    (typeof settings?.hr_policy_request_note === "string"
+      ? settings.hr_policy_request_note
+      : "");
+
+  const normalizedJobWorkDays = normalizeWorkDays(job.work_days);
 
   const initialValues: JobFormValues = {
     title: job.title,
@@ -79,7 +127,7 @@ export default async function EditJobPage({
     workLocationId: job.work_location_id ?? job.location ?? undefined,
     shiftStart: job.shift_start ?? undefined,
     shiftEnd: job.shift_end ?? undefined,
-    workDays: job.work_days ?? undefined,
+    workDays: normalizedJobWorkDays.days,
     salaryRange:
       job.salary_min != null || job.salary_max != null
         ? `${job.salary_min ?? ""}-${job.salary_max ?? ""}`.replace(/^-|-$|--/g, "")
@@ -127,11 +175,9 @@ export default async function EditJobPage({
     scheduleType: job.schedule_type ?? undefined,
     restDaysType: job.rest_days_type ?? undefined,
     workDaysPerWeek:
-      typeof settings?.work_days_per_week === "number"
+      typeof settings?.work_days_per_week === "number" && settings.work_days_per_week > 1
         ? settings.work_days_per_week
-        : Array.isArray(job.work_days) && job.work_days.length > 0
-          ? job.work_days.length
-          : undefined,
+        : normalizedJobWorkDays.count,
     restDaysPolicy:
       typeof settings?.rest_days_policy === "string"
         ? settings.rest_days_policy
@@ -152,6 +198,12 @@ export default async function EditJobPage({
     sickLeaveDays: resolvedLeavePolicy.sick_leave_days,
     serviceIncentiveLeaveDays: resolvedLeavePolicy.service_incentive_leave_days,
     leaveEligibility: resolvedLeavePolicy.leave_eligibility,
+    roleProbationaryKpis: rolePolicies.role_probationary_kpis,
+    roleWorkAndEquipmentPolicy: rolePolicies.role_work_and_equipment_policy,
+    roleConfidentialityAndIp: rolePolicies.role_confidentiality_and_ip,
+    roleAdditionalClauses: rolePolicies.role_additional_clauses,
+    policyTagIds: resolvedPolicyTagIds,
+    hrPolicyRequestNote: rawHrPolicyRequestNote,
   };
 
   return (
@@ -168,6 +220,9 @@ export default async function EditJobPage({
       departments={departments}
       supervisorCandidates={supervisorCandidates}
       tenantId={ctx.tenant_id}
+      roleClauseLibrary={policiesResult.roleClauseLibrary}
+      hrRole={ctx.hr_role}
+      isTenantOwner={ctx.is_tenant_owner}
       showOfferLetterSettings
       showPublicationStatus
     />

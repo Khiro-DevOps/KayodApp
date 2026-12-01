@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import PageContainer from "@/components/ui/page-container";
 import type { Notification } from "@/lib/types";
+import { filterNotificationsForPortal } from "@/lib/notification-scope";
 import NotificationsClient from "./notifications-client";
 
 export default async function NotificationsPage() {
@@ -17,18 +18,9 @@ export default async function NotificationsPage() {
     .order("created_at", { ascending: false })
     .returns<Notification[]>();
 
-  const employeeOnlyTypes = new Set([
-    "welcome",
-    "hire_confirmed",
-    "leave_status_changed",
-    "payroll_processed",
-    "schedule_published",
-  ]);
-  const notifications = (rawNotifications ?? []).filter(
-    (n) =>
-      !employeeOnlyTypes.has(n.type) &&
-      !n.action_url?.startsWith("/employee") &&
-      !n.action_url?.startsWith("/hr"),
+  const notifications = filterNotificationsForPortal(
+    rawNotifications ?? [],
+    "applicant"
   );
 
   const unreadCount = notifications?.filter((n) => !n.is_read).length ?? 0;

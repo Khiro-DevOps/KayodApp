@@ -14,6 +14,12 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["./vitest.setup.ts"],
     globals: true,
-    exclude: ["**/node_modules/**", "**/.remediation/**", "**/kayod-repo-mirror.git/**", "**/Kayod/**"],
+    exclude: [
+      "**/node_modules/**",
+      "**/.remediation/**",
+      "**/kayod-repo-mirror.git/**",
+      "**/Kayod/**",
+      "**/.agents/**",
+    ],
   },
 });

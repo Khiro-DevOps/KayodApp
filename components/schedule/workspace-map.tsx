@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
+import type * as Leaflet from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { KAYOD_TILE_LAYER, createKayodMapPinIcon } from "@/lib/kayod-map-theme";
 
 // Dynamically import Leaflet Map to bypass SSR
 const MapContainer = dynamic(() => import("react-leaflet").then((m) => m.MapContainer), { ssr: false });
@@ -10,67 +12,16 @@ const TileLayer = dynamic(() => import("react-leaflet").then((m) => m.TileLayer)
 const Marker = dynamic(() => import("react-leaflet").then((m) => m.Marker), { ssr: false });
 const Popup = dynamic(() => import("react-leaflet").then((m) => m.Popup), { ssr: false });
 
-// Helper to create Leaflet custom icons in client side
 function useLeafletIcons() {
   const [icons, setIcons] = useState<{
-    officeIcon?: any;
-    userIcon?: any;
+    officeIcon?: Leaflet.DivIcon;
+    userIcon?: Leaflet.DivIcon;
   }>({});
 
   useEffect(() => {
-    import("leaflet").then((L) => {
-      const officeIcon = L.divIcon({
-        className: "custom-office-pin",
-        html: `
-          <div style="
-            background-color: #1e1b4b;
-            width: 36px;
-            height: 36px;
-            border-radius: 50%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            color: white;
-            box-shadow: 0 4px 10px rgba(30, 27, 75, 0.35);
-            border: 2px solid white;
-          ">
-            <span class="material-symbols-outlined" style="font-size: 20px;">location_on</span>
-          </div>
-        `,
-        iconSize: [36, 36],
-        iconAnchor: [18, 18],
-      });
-
-      const userIcon = L.divIcon({
-        className: "custom-user-dot",
-        html: `
-          <div style="position: relative; width: 24px; height: 24px;">
-            <div style="
-              position: absolute;
-              width: 100%;
-              height: 100%;
-              border-radius: 50%;
-              background-color: #3b82f6;
-              opacity: 0.4;
-              animation: ping 1.5s cubic-bezier(0, 0, 0.2, 1) infinite;
-            "></div>
-            <div style="
-              position: relative;
-              width: 16px;
-              height: 16px;
-              margin: 4px;
-              border-radius: 50%;
-              background-color: #2563eb;
-              border: 2px solid white;
-              box-shadow: 0 2px 6px rgba(37, 99, 235, 0.5);
-            "></div>
-          </div>
-        `,
-        iconSize: [24, 24],
-        iconAnchor: [12, 12],
-      });
-
-      setIcons({ officeIcon, userIcon });
+    setIcons({
+      officeIcon: createKayodMapPinIcon("branch"),
+      userIcon: createKayodMapPinIcon("employee"),
     });
   }, []);
 
@@ -92,7 +43,7 @@ export default function WorkspaceMap({ targetLocation, userLocation }: Workspace
 
   if (!mounted) {
     return (
-      <div className="flex h-full w-full items-center justify-center bg-gray-50 text-xs text-text-secondary">
+      <div className="flex h-full w-full items-center justify-center rounded-2xl bg-slate-100 text-xs text-slate-500">
         Loading Map Viewport...
       </div>
     );
@@ -101,41 +52,35 @@ export default function WorkspaceMap({ targetLocation, userLocation }: Workspace
   const mapCenter: [number, number] = [targetLocation.lat, targetLocation.lng];
 
   return (
-    <div className="h-full w-full relative">
-      <style jsx global>{`
-        @keyframes ping {
-          75%, 100% {
-            transform: scale(2);
-            opacity: 0;
-          }
-        }
-      `}</style>
+    <div className="relative h-full w-full">
       <MapContainer
         center={mapCenter}
         zoom={15}
         scrollWheelZoom={false}
-        className="h-full w-full z-0"
+        className="kayod-leaflet-map z-0 h-full w-full"
         style={{ height: "100%", width: "100%" }}
       >
         <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          attribution={KAYOD_TILE_LAYER.attribution}
+          url={KAYOD_TILE_LAYER.url}
+          subdomains={KAYOD_TILE_LAYER.subdomains}
+          maxZoom={KAYOD_TILE_LAYER.maxZoom}
         />
 
         {/* Workspace / Office Pin */}
         {officeIcon && (
           <Marker position={[targetLocation.lat, targetLocation.lng]} icon={officeIcon}>
             <Popup>
-              <div className="text-xs font-semibold">{targetLocation.label}</div>
+              <div className="text-xs font-semibold text-[#1E1B4B]">{targetLocation.label}</div>
             </Popup>
           </Marker>
         )}
 
-        {/* Current User Pulsing Blue Dot */}
+        {/* Current User Pin */}
         {userLocation && userIcon && (
           <Marker position={[userLocation.lat, userLocation.lng]} icon={userIcon}>
             <Popup>
-              <div className="text-xs font-semibold">Your Current Location</div>
+              <div className="text-xs font-semibold text-[#1E1B4B]">Your Current Location</div>
             </Popup>
           </Marker>
         )}

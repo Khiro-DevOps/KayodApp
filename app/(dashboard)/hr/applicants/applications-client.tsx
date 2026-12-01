@@ -233,6 +233,8 @@ export function ApplicationsHubClient({
   currentCompanyId,
   activeJobs,
   currentUserId,
+  currentHrRole = "recruiter",
+  hasHrSignatureOnFile = false,
   initialScope = "mine",
   initialJobId = "",
 }: {
@@ -240,6 +242,8 @@ export function ApplicationsHubClient({
   currentCompanyId: string;
   activeJobs: ActiveJobPosting[];
   currentUserId?: string;
+  currentHrRole?: string;
+  hasHrSignatureOnFile?: boolean;
   initialScope?: "mine" | "all";
   initialJobId?: string;
 }) {
@@ -513,6 +517,8 @@ export function ApplicationsHubClient({
         <ApplicationsKanbanBoard
           applications={selectedApplications}
           currentCompanyId={currentCompanyId}
+          currentHrRole={currentHrRole}
+          hasHrSignatureOnFile={hasHrSignatureOnFile}
           tenantJobIds={activeJobs.map((job) => job.id)}
           showJobSubtitle={effectiveSelectedJobId === "all"}
         />

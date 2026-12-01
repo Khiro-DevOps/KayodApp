@@ -109,6 +109,12 @@ const navGroups: NavGroup[] = [
         requiredPermission: "workforce:view",
       },
       {
+        label: "Policies & Clauses",
+        href: "/hr/policies",
+        icon: "policy",
+        requiredPermission: "jobs:view",
+      },
+      {
         label: "Payslips",
         href: "/hr/payslips",
         icon: "payments",
@@ -370,13 +376,22 @@ export default function HrDashboardShell({
                       My Profile
                     </Link>
                     {canHr(effectiveHrRole, "settings:view", isTenantOwner) ? (
-                      <Link
-                        href="/hr/settings/branches"
-                        className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-medium rounded-lg hover:bg-surface-bg text-text-main transition-colors text-left"
-                      >
-                        <span className="material-symbols-outlined text-[18px] text-text-muted">storefront</span>
-                        Office Branches
-                      </Link>
+                      <>
+                        <Link
+                          href="/hr/policies"
+                          className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-medium rounded-lg hover:bg-surface-bg text-text-main transition-colors text-left"
+                        >
+                          <span className="material-symbols-outlined text-[18px] text-text-muted">policy</span>
+                          Policies & Clauses
+                        </Link>
+                        <Link
+                          href="/hr/settings/branches"
+                          className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-medium rounded-lg hover:bg-surface-bg text-text-main transition-colors text-left"
+                        >
+                          <span className="material-symbols-outlined text-[18px] text-text-muted">storefront</span>
+                          Office Branches
+                        </Link>
+                      </>
                     ) : null}
                     <Link
                       href="/hr/profile"

@@ -126,11 +126,34 @@ export function clampWorkDaysPerWeek(value: unknown, fallback = 5): number {
 }
 
 export function normalizeShortWorkDays(days: unknown): string[] {
-  if (!Array.isArray(days)) return [];
+  let rawItems: unknown[] = [];
+  if (Array.isArray(days)) {
+    for (const item of days) {
+      if (typeof item === "string" && /[,;/|]/.test(item)) {
+        rawItems.push(...item.split(/[,;/|]+/));
+      } else {
+        rawItems.push(item);
+      }
+    }
+  } else if (typeof days === "string") {
+    rawItems = days.split(/[,;/|\s]+/);
+  } else {
+    return [];
+  }
+
   const seen = new Set<string>();
   const ordered: string[] = [];
-  for (const d of days) {
-    const mapped = SHORT_DAY_LOOKUP[String(d ?? "").trim().toLowerCase()];
+  for (const d of rawItems) {
+    const token = String(d ?? "")
+      .trim()
+      .replace(/[.]/g, "")
+      .toLowerCase();
+    if (!token) continue;
+    if (token === "weekdays" || token === "mon-fri" || token === "m-f") {
+      for (const wd of ["Mon", "Tue", "Wed", "Thu", "Fri"]) seen.add(wd);
+      continue;
+    }
+    const mapped = SHORT_DAY_LOOKUP[token];
     if (mapped && !seen.has(mapped)) {
       seen.add(mapped);
     }
@@ -139,6 +162,21 @@ export function normalizeShortWorkDays(days: unknown): string[] {
     if (seen.has(day)) ordered.push(day);
   }
   return ordered;
+}
+
+export function normalizeWorkDays(input: unknown): {
+  days: string[];
+  count: number;
+  summaryLabel: string;
+} {
+  const days = normalizeShortWorkDays(input);
+  const resolved =
+    days.length > 0 ? days : ["Mon", "Tue", "Wed", "Thu", "Fri"];
+  return {
+    days: resolved,
+    count: resolved.length,
+    summaryLabel: `${resolved.join(", ")} (${resolved.length} Work Days/Week)`,
+  };
 }
 
 export function resolveDefaultWorkDaysForCount(count: number): string[] {
@@ -190,9 +228,13 @@ export function buildWorkScheduleSummary(input: {
   const shiftStart = formatScheduleTime12h(input.shiftStart ?? "08:00");
   const shiftEnd = formatScheduleTime12h(input.shiftEnd ?? "17:00");
   const shortDays = normalizeShortWorkDays(input.workDays);
+  const explicitCount = Number(input.workDaysPerWeek);
+  const resolvedFallbackCount = shortDays.length > 0 ? shortDays.length : 5;
   const workDaysPerWeek = clampWorkDaysPerWeek(
-    input.workDaysPerWeek,
-    shortDays.length > 0 ? shortDays.length : 5,
+    shortDays.length > 1 && explicitCount === 1
+      ? shortDays.length
+      : input.workDaysPerWeek,
+    resolvedFallbackCount,
   );
   const restDaysPolicy = normalizeRestDaysPolicy(
     input.restDaysPolicy,

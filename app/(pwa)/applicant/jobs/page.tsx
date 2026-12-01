@@ -18,6 +18,8 @@ import { JOB_INDUSTRIES } from "@/lib/constants";
 import ApplicantJobsClient from "./jobs-client";
 import JobsFilterBar from "./jobs-filter-bar";
 import PwaHeroBanner from "@/components/pwa/PwaHeroBanner";
+import { resolveUserRoutingContext } from "@/lib/offboarding-server";
+import { buildAppliedJobsState } from "@/lib/applicant-jobs";
 
 interface Props {
   searchParams: Promise<{ resume_id?: string; payMin?: string; payMax?: string; location?: string; work_setup?: string; q?: string }>;
@@ -230,20 +232,12 @@ export default async function JobsPage({ searchParams }: Props) {
   // Fetch candidate application statuses for all jobs shown from canonical table
   const { data: userApplications } = await supabase
     .from("job_applications")
-    .select("job_id, match_score")
-    .eq("applicant_id", user.id);
+    .select("id, job_id, status, match_score")
+    .eq("applicant_id", user.id)
+    .neq("status", "withdrawn");
 
-  const applicationsMap: Record<string, { hasApplied: boolean; matchScore: number | null }> = {};
-  if (userApplications) {
-    for (const app of userApplications) {
-      if (app.job_id) {
-        applicationsMap[app.job_id] = {
-          hasApplied: true,
-          matchScore: app.match_score as number | null,
-        };
-      }
-    }
-  }
+  const { appliedJobIds, applicationsMap } =
+    buildAppliedJobsState(userApplications);
 
   const scoredJobs: Array<{ job: JobPosting; score: number; matchResult: CanonicalMatchResult }> = selectedResume
     ? filteredJobs.map((job) => {
@@ -317,7 +311,8 @@ export default async function JobsPage({ searchParams }: Props) {
 
   const rawMetadata = ((user as { raw_user_meta_data?: Record<string, unknown> }).raw_user_meta_data ?? {}) as Record<string, unknown>;
   const authRole = (user.user_metadata?.role ?? rawMetadata.role) as string | undefined;
-  const isCandidate = (profile?.role ?? authRole ?? "candidate") === "candidate";
+  const routing = await resolveUserRoutingContext(user.id, authRole);
+  const isCandidate = routing.role === "candidate";
 
   const hasResume = (resumes?.length ?? 0) > 0;
 
@@ -395,6 +390,7 @@ export default async function JobsPage({ searchParams }: Props) {
           allJobs={allJobs}
           jobScoresMap={jobScoresMap}
           selectedResumeTitle={selectedResume?.title ?? undefined}
+          appliedJobIds={appliedJobIds}
           applicationsMap={applicationsMap}
           isCandidate={isCandidate}
         />

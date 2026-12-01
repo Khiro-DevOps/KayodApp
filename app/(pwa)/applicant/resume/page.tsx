@@ -6,7 +6,8 @@ import type { Resume, Profile } from "@/lib/types";
 import ResumeListClient from "./resume-list-client";
 import ResumeUploadClient from "./resume-upload-client";
 import ResumeBuilderModal, { type ResumePrefill } from "./resume-builder-modal";
-import { effectiveRole, isCandidateRole } from "@/lib/roles";
+import { isCandidateRole } from "@/lib/roles";
+import { resolveUserRoutingContext } from "@/lib/offboarding-server";
 import { PH_CITIES, PH_PROVINCES } from "@/lib/ph-locations";
 
 function getAuthPhone(user: { user_metadata?: unknown; raw_user_meta_data?: unknown }) {
@@ -180,7 +181,8 @@ export default async function ResumePage() {
     location: resolvedLocation,
   };
 
-  const role = effectiveRole(normalizedProfile?.role, authRole);
+  const routing = await resolveUserRoutingContext(user.id, authRole);
+  const role = routing.role;
   if (!isCandidateRole(role)) {
     redirect(role === "employee" ? "/employee/dashboard" : "/hr");
   }

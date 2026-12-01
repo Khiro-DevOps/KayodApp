@@ -7,7 +7,11 @@ import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { canHr } from "@/lib/rbac/permissions";
 import { getHrSessionContext } from "@/lib/rbac/server";
-import { sendNotification } from "@/lib/notifications";
+import {
+  resolveHrNotificationRecipients,
+  sendNotification,
+} from "@/lib/notifications";
+import { syncSeparatedUserAuthAndMembership } from "@/lib/offboarding-server";
 import {
   DEFAULT_CLEARANCE_ITEMS,
   calculateDoleFinalPayDueDate,
@@ -105,32 +109,33 @@ const computeFinalPaySchema = z.object({
 });
 
 async function notifyTenantHr(
-  admin: ReturnType<typeof getAdminClient>,
+  _admin: ReturnType<typeof getAdminClient>,
   tenantId: string,
   senderId: string,
   title: string,
   body: string,
   actionUrl: string
 ) {
-  const { data: hrUsers } = await admin
-    .from("profiles")
-    .select("id, hr_role, is_tenant_owner")
-    .eq("tenant_id", tenantId)
-    .in("role", ["hr", "hr_manager", "admin", "payroll_officer"]);
+  const recipientIds = await resolveHrNotificationRecipients({
+    tenantId,
+    domain: "offboarding",
+    excludeUserId: senderId,
+  });
 
-  for (const hr of hrUsers ?? []) {
-    const row = hr as { id: string; hr_role?: string | null; is_tenant_owner?: boolean | null };
-    if (row.id === senderId) continue;
-    await sendNotification({
-      recipientId: row.id,
-      senderId,
-      type: "general",
-      title,
-      body,
-      actionUrl,
-      actionName: "notifyTenantHrOffboarding",
-    });
-  }
+  await Promise.all(
+    recipientIds.map((recipientId) =>
+      sendNotification({
+        recipientId,
+        senderId,
+        type: "general",
+        portalScope: "hr",
+        title,
+        body,
+        actionUrl,
+        actionName: "notifyTenantHrOffboarding",
+      })
+    )
+  );
 }
 
 async function ensureBucketExists(admin: ReturnType<typeof getAdminClient>) {
@@ -1181,7 +1186,7 @@ export async function finalizeOffboardingAction(
   const admin = getAdminClient();
   const { data: offboardingCase } = await admin
     .from("offboarding_cases")
-    .select("id, tenant_id, employee_id, user_id, last_working_day, final_pay_pdf_path, final_pay_breakdown")
+    .select("id, tenant_id, employee_id, user_id, separation_type, resignation_reason, last_working_day, final_pay_pdf_path, final_pay_breakdown")
     .eq("id", caseId)
     .eq("tenant_id", ctx.tenant_id)
     .maybeSingle<{
@@ -1189,6 +1194,8 @@ export async function finalizeOffboardingAction(
       tenant_id: string;
       employee_id: string;
       user_id: string;
+      separation_type: string | null;
+      resignation_reason: string | null;
       last_working_day: string;
       final_pay_pdf_path: string | null;
       final_pay_breakdown: unknown;
@@ -1262,6 +1269,20 @@ export async function finalizeOffboardingAction(
         "Failed to finalize offboarding.",
     };
   }
+
+  await syncSeparatedUserAuthAndMembership(
+    admin,
+    offboardingCase.user_id,
+    nowIso,
+    {
+      caseId: offboardingCase.id,
+      employeeId: offboardingCase.employee_id,
+      tenantId: offboardingCase.tenant_id,
+      separationType: offboardingCase.separation_type,
+      reason: offboardingCase.resignation_reason,
+      lastWorkingDay: offboardingCase.last_working_day,
+    }
+  );
 
   await sendNotification({
     recipientId: offboardingCase.user_id,

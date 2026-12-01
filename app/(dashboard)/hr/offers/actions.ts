@@ -1,7 +1,5 @@
 "use server";
 
-import { resolveCompanyLogoUrlForUser } from "@/lib/company-logos";
-import { createDocusealSubmission } from "@/lib/docuseal";
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import { sendNotification } from "@/lib/notifications";
@@ -45,10 +43,6 @@ export async function createJobOffer(
       return { success: false, error: "Unauthorized" };
     }
 
-    if (!job.docuseal_template_id) {
-      return { success: false, error: "DocuSeal template not found for this job" };
-    }
-
     const expiresAt = new Date();
     expiresAt.setDate(expiresAt.getDate() + expiryDays);
 
@@ -65,7 +59,7 @@ export async function createJobOffer(
     const basePayload = {
       applicant_id: application.candidate_id,
       hr_id: user.id,
-      template_id: job.docuseal_template_id,
+      template_id: job.docuseal_template_id || "native-ph-contract",
       terms,
       expires_at: expiresAt.toISOString(),
       status: "pending",
@@ -570,53 +564,32 @@ export async function acceptOffer(offerId: string): Promise<{
     }
 
     const candidateName = [candidate.first_name, candidate.last_name].filter(Boolean).join(" ");
+    const signedAtIso = new Date().toISOString();
 
-    const companyLogoUrl = await resolveCompanyLogoUrlForUser(offer.hr_id);
-    const submission = await createDocusealSubmission({
-      templateId: offer.template_id,
-      submitterName: candidateName,
-      submitterEmail: candidate.email,
-      externalId: offerId,
-      sendEmail: true,
-      redirectUrl: `${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/job-offer/${offerId}`,
-      companyLogoUrl,
-    });
-
-    if (!submission.viewerUrl || !submission.embedSrc) {
-      return {
-        success: false,
-        error: "DocuSeal did not return a valid submission",
-      };
-    }
-
-    // Update offer with submission ID (but don't mark as accepted yet - wait for webhook)
     const { error: updateError } = await supabase
       .from("job_offer_applications")
-      .update({ submission_id: (submission.submitterId ?? submission.slug) as string | null })
+      .update({
+        status: "accepted",
+        accepted_at: signedAtIso,
+        submission_id: `native-ph-${offerId}`,
+      })
       .eq("id", offerId);
 
     if (updateError) {
       return {
         success: false,
-        error: `Failed to save submission: ${updateError.message}`,
+        error: `Failed to save acceptance: ${updateError.message}`,
       };
     }
 
     const jobTitle = (offer.applications as any)?.job_postings?.title || "this position";
 
-    // Notify HR that signing has started
-    const { data: hr } = await supabase
-      .from("profiles")
-      .select("first_name, last_name")
-      .eq("id", offer.hr_id)
-      .single();
-
     await sendNotification({
       supabase,
       recipientId: offer.hr_id,
       type: "offer_accepted",
-      title: "✍️ Candidate Started Signing",
-      body: `${candidateName} has started the signing process for the ${jobTitle} offer.`,
+      title: "✍️ Candidate Accepted Offer",
+      body: `${candidateName} has accepted the ${jobTitle} offer.`,
       actionUrl: `/job-offer/${offerId}`,
       senderId: user.id,
     });
@@ -625,8 +598,8 @@ export async function acceptOffer(offerId: string): Promise<{
 
     return {
       success: true,
-      submissionUrl: submission.viewerUrl,
-      embedSrc: submission.embedSrc,
+      submissionUrl: `/applicant/offer/${offer.application_id ?? offerId}/sign`,
+      embedSrc: `/applicant/offer/${offer.application_id ?? offerId}/sign`,
     };
   } catch (error) {
     console.error("Error accepting offer:", error);

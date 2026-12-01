@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import PageContainer from "@/components/ui/page-container";
 import type { Notification } from "@/lib/types";
+import { filterNotificationsForPortal } from "@/lib/notification-scope";
 import NotificationsClient from "@/app/(pwa)/applicant/notifications/notifications-client";
 import { effectiveRole, isHRRole } from "@/lib/roles";
 
@@ -25,12 +26,32 @@ export default async function HRNotificationsPage() {
     redirect("/dashboard");
   }
 
-  const { data: notifications } = await supabase
+  let { data: rawNotifications, error: notifError } = await supabase
     .from("notifications")
     .select("*")
     .eq("recipient_id", user.id)
+    .eq("portal_scope", "hr")
     .order("created_at", { ascending: false })
     .returns<Notification[]>();
+
+  if (
+    notifError &&
+    (notifError.message?.includes("portal_scope") ||
+      notifError.message?.includes("schema cache"))
+  ) {
+    const fallback = await supabase
+      .from("notifications")
+      .select("*")
+      .eq("recipient_id", user.id)
+      .order("created_at", { ascending: false })
+      .returns<Notification[]>();
+    rawNotifications = fallback.data;
+  }
+
+  const notifications = filterNotificationsForPortal(
+    rawNotifications ?? [],
+    "hr"
+  );
 
   const unreadCount = notifications?.filter((n) => !n.is_read).length ?? 0;
 

@@ -146,14 +146,41 @@ export async function cascadeCloseSecondaryApplicationsOnHire(params: {
     } catch {
       // Non-blocking
     }
+  }
 
-    // 5. Insert a single informational notification for the hired employee
+  // 5. Purge previous applicant-portal notifications on hire so the new employee starts clean
+  try {
+    const { error: purgeErr } = await admin
+      .from("notifications")
+      .delete()
+      .eq("recipient_id", applicantId)
+      .eq("portal_scope", "applicant");
+
+    if (purgeErr) {
+      await admin
+        .from("notifications")
+        .delete()
+        .eq("recipient_id", applicantId)
+        .like("action_url", "/applicant%");
+      await admin
+        .from("notifications")
+        .delete()
+        .eq("recipient_id", applicantId)
+        .like("action_url", "/job-offer%");
+    }
+  } catch (purgeEx) {
+    console.warn("[cascadeCloseSecondaryApplicationsOnHire] Notification purge warning:", purgeEx);
+  }
+
+  if (allSecondaryIds.length > 0) {
+    // 6. Insert a single informational employee-scoped notification for the hired employee
     await sendNotification({
       recipientId: applicantId,
       type: "general",
+      portalScope: "employee",
       title: "Other Applications Automatically Closed",
       body: `Congratulations on your onboarding for ${jobTitle}! Your ${allSecondaryIds.length} other open application${allSecondaryIds.length === 1 ? " was" : "s were"} automatically withdrawn.`,
-      actionUrl: "/applicant/applications",
+      actionUrl: "/employee/dashboard",
       actionName: "cascadeCloseOnHire",
     });
   }

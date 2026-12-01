@@ -451,6 +451,8 @@ export interface Notification {
   recipient_id: string;
   sender_id: string | null;
   type: NotificationType;
+  portal_scope?: "applicant" | "employee" | "hr" | null;
+  metadata?: Record<string, unknown> | null;
   title: string;
   body: string;
   action_url: string | null;

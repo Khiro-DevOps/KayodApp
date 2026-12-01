@@ -2,14 +2,13 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Building2, Calendar, CheckCircle2, MapPin, Wallet, Briefcase, Laptop, X } from "lucide-react";
 import type { JobPosting, Resume } from "@/lib/types";
 import {
   computeCompensationTotals,
   parseCompensationPackage,
 } from "@/lib/compensation-package";
-import ApplyFormClient from "@/app/(dashboard)/jobs/[id]/apply/apply-form-client";
 import { submitApplication } from "@/app/(dashboard)/hr/applicants/actions";
 import { createClient } from "@/lib/supabase/client";
 import { MatchScorePill } from "@/components/ui/match-score-pill";
@@ -57,6 +56,7 @@ interface JobDetailContentProps {
   matchScore: number | null;
   isCandidate: boolean;
   onClose?: () => void;
+  onApplicationSubmitted?: (jobId: string) => void;
 }
 
 export default function JobDetailContent({
@@ -65,54 +65,72 @@ export default function JobDetailContent({
   matchScore,
   isCandidate,
   onClose,
+  onApplicationSubmitted,
 }: JobDetailContentProps) {
-  const [view, setView] = useState<"details" | "resume_required" | "apply_form">("details");
-  const [resumes, setResumes] = useState<Resume[]>([]);
-  const [isLoadingResumes, setIsLoadingResumes] = useState(false);
-  const [hasApplied, setHasApplied] = useState(initialHasApplied);
+  const [view, setView] = useState<"details" | "resume_required">("details");
+  const [isApplying, setIsApplying] = useState(false);
+  const [applyError, setApplyError] = useState<string | null>(null);
+  const [justAppliedJobId, setJustAppliedJobId] = useState<string | null>(null);
+  const hasApplied = initialHasApplied || justAppliedJobId === job.id;
 
+  const router = useRouter();
   const searchParams = useSearchParams();
   const urlResumeId = searchParams.get("resume_id") ?? undefined;
 
   const deptName = (job.departments as unknown as { name: string } | null)?.name ?? "General";
 
   const handleApplyClick = async () => {
-    setIsLoadingResumes(true);
+    if (isApplying || hasApplied) return;
+    setIsApplying(true);
+    setApplyError(null);
+
     try {
       const supabase = createClient();
       const { data: { user } } = await supabase.auth.getUser();
-      
+
       if (!user) {
         window.location.href = "/login";
         return;
       }
-      
+
       const { data } = await supabase
         .from("resumes")
-        .select("*")
+        .select("id")
         .eq("candidate_id", user.id)
         .order("created_at", { ascending: false });
-        
-      if (data && data.length > 0) {
-        setResumes(data as Resume[]);
-        setView("apply_form");
-      } else {
+
+      const resumesList = (data ?? []) as Array<Pick<Resume, "id">>;
+      if (resumesList.length === 0) {
         setView("resume_required");
+        return;
+      }
+
+      const chosenResumeId =
+        urlResumeId && resumesList.some((r) => r.id === urlResumeId)
+          ? urlResumeId
+          : resumesList[0].id;
+
+      const formData = new FormData();
+      formData.set("job_id", job.id);
+      formData.set("resume_id", chosenResumeId);
+
+      const result = await submitApplication(formData);
+      if (result.success || result.alreadyApplied) {
+        setJustAppliedJobId(job.id);
+        onApplicationSubmitted?.(job.id);
+        router.refresh();
+      } else {
+        setApplyError(result.error || "Failed to submit application.");
       }
     } catch (err) {
-      console.error("Error fetching resumes", err);
-      // Fallback
-      window.location.href = `/applicant/jobs/${job.id}/apply`;
+      console.error("Error submitting application", err);
+      setApplyError("An unexpected error occurred while submitting.");
     } finally {
-      setIsLoadingResumes(false);
+      setIsApplying(false);
     }
   };
 
   const handleBackToDetails = () => setView("details");
-
-  const handleApplicationSuccess = () => {
-    setHasApplied(true);
-  };
 
   if (view === "resume_required") {
     return (
@@ -156,46 +174,6 @@ export default function JobDetailContent({
     );
   }
 
-  if (view === "apply_form") {
-    return (
-      <div className="flex flex-col h-full max-h-[85vh] md:max-h-[90vh]">
-        <div className="flex items-center justify-between p-4 md:p-6 border-b shrink-0 bg-white">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              onClick={handleBackToDetails}
-              type="button"
-              className="p-2 rounded-full hover:bg-gray-100 transition-colors text-text-muted hover:text-text-main"
-              aria-label="Back to details"
-            >
-              <span className="material-symbols-outlined text-[20px]">arrow_back</span>
-            </button>
-            <h1 className="text-xl font-bold text-text-main truncate">Apply for {job.title}</h1>
-          </div>
-        </div>
-        
-        <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-4">
-          <div className="rounded-xl border border-border bg-surface-container-low p-4 mb-4">
-            <p className="text-sm font-semibold text-text-main">{job.title}</p>
-            {deptName !== "General" && (
-              <p className="mt-0.5 text-xs text-text-muted">{deptName}</p>
-            )}
-            {job.location && (
-              <p className="mt-0.5 text-xs text-text-muted">{job.location}</p>
-            )}
-          </div>
-          
-          <ApplyFormClient
-            jobId={job.id}
-            resumes={resumes}
-            submitAction={submitApplication}
-            selectedResumeId={urlResumeId}
-            onSuccess={handleApplicationSuccess}
-          />
-        </div>
-      </div>
-    );
-  }
-
   const companyName = resolveCompanyName(job);
   const salaryLabel =
     job.salary_min && job.salary_max
@@ -208,7 +186,7 @@ export default function JobDetailContent({
 
   return (
     <div className="flex flex-col flex-1 min-h-0 max-h-[90dvh] relative bg-white">
-      {isLoadingResumes && (
+      {isApplying && (
         <div className="absolute inset-0 z-20 flex items-center justify-center bg-white/70 backdrop-blur-xs">
           <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#1F195E] border-t-transparent"></div>
         </div>
@@ -352,34 +330,46 @@ export default function JobDetailContent({
 
       {/* Sticky Footer */}
       {isCandidate && (
-        <div className="px-6 py-4 pb-6 sm:pb-4 border-t border-slate-100 bg-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shrink-0">
-          {hasApplied ? (
-            <>
-              <span className="inline-flex items-center gap-1.5 self-start rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-xs font-semibold text-emerald-700">
-                <CheckCircle2 className="h-4 w-4" />
-                Already Applied
-              </span>
-              <Link
-                href="/applicant/applications"
-                className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
-              >
-                View Application
-              </Link>
-            </>
-          ) : (
-            <>
-              <p className="text-xs text-slate-500">
-                Submit your application directly with your selected resume.
-              </p>
-              <button
-                type="button"
-                onClick={handleApplyClick}
-                className="w-full sm:w-auto rounded-xl bg-[#1F195E] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#2a2376] transition-colors shadow-xs"
-              >
-                Apply with Selected Resume
-              </button>
-            </>
+        <div className="px-6 py-4 pb-6 sm:pb-4 border-t border-slate-100 bg-white flex flex-col gap-2 shrink-0">
+          {applyError && (
+            <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+              {applyError}
+            </p>
           )}
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            {hasApplied ? (
+              <>
+                <button
+                  type="button"
+                  disabled
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-700 cursor-not-allowed"
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  Already Applied
+                </button>
+                <Link
+                  href="/applicant/applications"
+                  className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+                >
+                  View Application
+                </Link>
+              </>
+            ) : (
+              <>
+                <p className="text-xs text-slate-500">
+                  Submit your application directly with your selected resume.
+                </p>
+                <button
+                  type="button"
+                  disabled={isApplying}
+                  onClick={handleApplyClick}
+                  className="w-full sm:w-auto rounded-xl bg-[#1F195E] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#2a2376] disabled:opacity-60 disabled:cursor-not-allowed transition-colors shadow-xs"
+                >
+                  {isApplying ? "Submitting..." : "Apply with Selected Resume"}
+                </button>
+              </>
+            )}
+          </div>
         </div>
       )}
     </div>

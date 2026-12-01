@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Briefcase, Building2, Laptop, Sparkles, Wallet } from "lucide-react";
+import { Briefcase, Building2, CheckCircle2, Laptop, Sparkles, Wallet } from "lucide-react";
 import type { JobPosting } from "@/lib/types";
 import type { JobFitAnalysisOutput } from "@/lib/gemini";
 import { getDisplayMatchScore } from "@/lib/match-scoring";
+import { formatApplicationStageLabel, type AppliedJobInfo } from "@/lib/applicant-jobs";
 import JobDetailModal from "@/components/jobs/job-detail-modal";
 import { MatchScorePill } from "@/components/ui/match-score-pill";
 
@@ -14,7 +16,8 @@ interface ApplicantJobsClientProps {
   allJobs: JobPosting[];
   jobScoresMap?: Record<string, number>;
   selectedResumeTitle?: string;
-  applicationsMap: Record<string, { hasApplied: boolean; matchScore: number | null }>;
+  appliedJobIds?: string[];
+  applicationsMap: Record<string, AppliedJobInfo>;
   isCandidate: boolean;
 }
 
@@ -124,6 +127,7 @@ export default function ApplicantJobsClient({
   allJobs,
   jobScoresMap = {},
   selectedResumeTitle,
+  appliedJobIds = [],
   applicationsMap,
   isCandidate,
 }: ApplicantJobsClientProps) {
@@ -132,6 +136,20 @@ export default function ApplicantJobsClient({
   const [closedJobId, setClosedJobId] = useState<string | null>(null);
   const [jobsForYouPage, setJobsForYouPage] = useState(1);
   const [allJobsPage, setAllJobsPage] = useState(1);
+  const [optimisticAppliedIds, setOptimisticAppliedIds] = useState<string[]>([]);
+
+  const appliedJobIdSet = useMemo(() => {
+    const set = new Set<string>(appliedJobIds);
+    for (const [jobId, info] of Object.entries(applicationsMap)) {
+      if (info?.hasApplied) {
+        set.add(jobId);
+      }
+    }
+    for (const jobId of optimisticAppliedIds) {
+      set.add(jobId);
+    }
+    return set;
+  }, [appliedJobIds, applicationsMap, optimisticAppliedIds]);
 
   const sortedRecommendedJobs = useMemo(() => {
     return [...recommendedJobs]
@@ -258,8 +276,9 @@ export default function ApplicantJobsClient({
                 const companyName = resolveCompanyName(job);
                 const salaryRange = formatSalaryRange(job);
                 const appliedInfo = applicationsMap[job.id];
+                const hasApplied = appliedJobIdSet.has(job.id);
                 const displayScore = getDisplayMatchScore({
-                  applied: Boolean(appliedInfo?.hasApplied),
+                  applied: hasApplied,
                   stored: appliedInfo?.matchScore ?? null,
                   estimate: jobScoresMap[job.id] ?? (fit.is_fallback ? null : fit.fit_score),
                 });
@@ -282,7 +301,15 @@ export default function ApplicantJobsClient({
                             {job.location ? <span className="truncate text-slate-500">• {job.location}</span> : null}
                           </p>
                         </div>
-                        <MatchScorePill score={displayScore.value} emptyLabel="Recommended" />
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <MatchScorePill score={displayScore.value} emptyLabel="Recommended" />
+                          {hasApplied ? (
+                            <span className="inline-flex items-center gap-1 shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
+                              <CheckCircle2 className="h-3 w-3" />
+                              {formatApplicationStageLabel(appliedInfo?.status)}
+                            </span>
+                          ) : null}
+                        </div>
                       </div>
 
                       {/* Middle Row */}
@@ -311,16 +338,26 @@ export default function ApplicantJobsClient({
                     {/* Bottom Row */}
                     <div className="flex items-center justify-between gap-3 border-t border-[#F0ECFF] pt-3">
                       <span className="text-xs text-slate-500">{formatPostedRelative(job.created_at)}</span>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openJobModal(job);
-                        }}
-                        className="rounded-lg bg-[#1F195E] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#2a2376] transition-colors"
-                      >
-                        {appliedInfo?.hasApplied ? "View Details" : "Quick Apply"}
-                      </button>
+                      {hasApplied ? (
+                        <Link
+                          href="/applicant/applications"
+                          onClick={(e) => e.stopPropagation()}
+                          className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition-colors"
+                        >
+                          View Application
+                        </Link>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openJobModal(job);
+                          }}
+                          className="rounded-lg bg-[#1F195E] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#2a2376] transition-colors"
+                        >
+                          Quick Apply
+                        </button>
+                      )}
                     </div>
                   </article>
                 );
@@ -352,8 +389,9 @@ export default function ApplicantJobsClient({
             const companyName = resolveCompanyName(job);
             const salaryRange = formatSalaryRange(job);
             const appliedInfo = applicationsMap[job.id];
+            const hasApplied = appliedJobIdSet.has(job.id);
             const displayScore = getDisplayMatchScore({
-              applied: Boolean(appliedInfo?.hasApplied),
+              applied: hasApplied,
               stored: appliedInfo?.matchScore ?? null,
               estimate: jobScoresMap[job.id] ?? null,
             });
@@ -380,9 +418,10 @@ export default function ApplicantJobsClient({
                       {displayScore.value !== null ? (
                         <MatchScorePill score={displayScore.value} />
                       ) : null}
-                      {appliedInfo?.hasApplied ? (
-                        <span className="shrink-0 rounded-full bg-[#F0ECFF] text-[#1F195E] border border-[#E0D9FC] px-2.5 py-0.5 text-xs font-semibold">
-                          Applied
+                      {hasApplied ? (
+                        <span className="inline-flex items-center gap-1 shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
+                          <CheckCircle2 className="h-3 w-3" />
+                          {formatApplicationStageLabel(appliedInfo?.status)}
                         </span>
                       ) : null}
                     </div>
@@ -414,16 +453,26 @@ export default function ApplicantJobsClient({
                 {/* Bottom Row */}
                 <div className="flex items-center justify-between gap-3 border-t border-[#F0ECFF] pt-3">
                   <span className="text-xs text-slate-500">{formatPostedRelative(job.created_at)}</span>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      openJobModal(job);
-                    }}
-                    className="rounded-lg border border-[#E0D9FC] bg-[#F0ECFF] px-3.5 py-1.5 text-xs font-semibold text-[#1F195E] hover:bg-[#1F195E] hover:text-white transition-colors"
-                  >
-                    View Details
-                  </button>
+                  {hasApplied ? (
+                    <Link
+                      href="/applicant/applications"
+                      onClick={(e) => e.stopPropagation()}
+                      className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition-colors"
+                    >
+                      View Application
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openJobModal(job);
+                      }}
+                      className="rounded-lg border border-[#E0D9FC] bg-[#F0ECFF] px-3.5 py-1.5 text-xs font-semibold text-[#1F195E] hover:bg-[#1F195E] hover:text-white transition-colors"
+                    >
+                      View Details
+                    </button>
+                  )}
                 </div>
               </article>
             );
@@ -440,9 +489,15 @@ export default function ApplicantJobsClient({
       <JobDetailModal
         job={selectedJob}
         onClose={closeJobModal}
+        appliedJobIds={Array.from(appliedJobIdSet)}
         applicationsMap={applicationsMap}
         estimatedMatchScore={selectedJob ? (estimatedScoresMap.get(selectedJob.id) ?? null) : null}
         isCandidate={isCandidate}
+        onApplicationSubmitted={(jobId) =>
+          setOptimisticAppliedIds((prev) =>
+            prev.includes(jobId) ? prev : [...prev, jobId]
+          )
+        }
       />
     </>
   );

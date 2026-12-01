@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { redirect, notFound } from "next/navigation";
 import Link from "next/link";
 import type { JobPosting, Resume } from "@/lib/types";
+import { isCandidateRole } from "@/lib/roles";
 import { submitApplication } from "@/app/(dashboard)/hr/applicants/actions";
 import ApplyFormClient from "@/app/(dashboard)/jobs/[id]/apply/apply-form-client";
 
@@ -24,7 +25,7 @@ export default async function ApplicantApplyPage({
     .eq("id", user.id)
     .single();
 
-  if (profile?.role !== "candidate") redirect("/applicant/dashboard");
+  if (!isCandidateRole(profile?.role)) redirect("/applicant/dashboard");
 
   const { data: job } = await supabase
     .from("job_postings")

@@ -1119,7 +1119,10 @@ export async function getApplicantDashboardData() {
   const activeApplicationsCount = (
     (applicationsResult.data ?? []) as Array<{ id: string; status?: string | null }>
   ).filter(
-    (app) => !["rejected", "withdrawn", "draft"].includes(String(app.status ?? "").toLowerCase())
+    (app) =>
+      !["hired", "withdrawn", "rejected", "declined", "cancelled", "draft"].includes(
+        String(app.status ?? "").toLowerCase()
+      )
   ).length;
 
   return {

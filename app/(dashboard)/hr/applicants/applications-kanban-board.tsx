@@ -9,6 +9,18 @@ import { getDisplayMatchScore } from "@/lib/match-scoring";
 import { MatchScorePill } from "@/components/ui/match-score-pill";
 import { updateApplicationStatus as updateApplicationStatusAction } from "./hr-applications-actions";
 import {
+  countersignAndConfirmHireAction,
+  extendOrReissueOfferAction,
+  sendBulkZeroTouchOffersAction,
+  sendZeroTouchStandardOfferAction,
+  withdrawExpiredOfferAction,
+} from "@/app/actions/offers";
+import { formatOfferExpirationPht } from "@/lib/offer-expiration";
+import {
+  getCanonicalOfferMeta,
+  resolveCanonicalOfferStage,
+} from "@/lib/offer-status";
+import {
   getStageForStatus,
   getNextDbStatus,
   ACTIVE_STAGES,
@@ -72,7 +84,11 @@ export type ApplicationHubCard = {
   rejection_reason?: string | null;
   submitted_at: string;
   updated_at: string;
+  offer_id?: string | null;
   offer_status?: string | null;
+  offer_expires_at?: string | null;
+  offer_candidate_signed_at?: string | null;
+  offer_hr_countersigned_at?: string | null;
   // Supabase .select('*, candidate:profiles(*), job:job_postings(*)')
   candidate?: CandidateProfile | CandidateProfile[] | null;
   job?: JobPostingSummary | JobPostingSummary[] | null;
@@ -84,6 +100,8 @@ export type ApplicationHubCard = {
 type ApplicationsKanbanBoardProps = {
   applications: ApplicationHubCard[];
   currentCompanyId: string;
+  currentHrRole?: string;
+  hasHrSignatureOnFile?: boolean;
   tenantJobIds: string[];
   showJobSubtitle?: boolean;
 };
@@ -239,14 +257,46 @@ function getStageLabel(stageKey: UiStageKey): string {
   return UI_STAGES.find((stage) => stage.key === stageKey)?.label ?? "New";
 }
 
+function getCardCanonicalOfferMeta(application: ApplicationHubCard) {
+  return getCanonicalOfferMeta({
+    status: application.offer_status,
+    candidate_signed_at: application.offer_candidate_signed_at,
+    hr_countersigned_at: application.offer_hr_countersigned_at,
+    expires_at: application.offer_expires_at,
+  });
+}
+
 function isOfferSignedOrAccepted(application: ApplicationHubCard): boolean {
-  const appStatus = String(application.status ?? "").trim().toLowerCase();
-  const offerStatus = String(application.offer_status ?? "").trim().toLowerCase();
+  const stage = resolveCanonicalOfferStage({
+    status: application.offer_status,
+    candidate_signed_at: application.offer_candidate_signed_at,
+    hr_countersigned_at: application.offer_hr_countersigned_at,
+    expires_at: application.offer_expires_at,
+  });
+  return stage === "CANDIDATE_SIGNED";
+}
+
+function isOfferExpired(application: ApplicationHubCard): boolean {
+  const stage = resolveCanonicalOfferStage({
+    status: application.offer_status,
+    candidate_signed_at: application.offer_candidate_signed_at,
+    hr_countersigned_at: application.offer_hr_countersigned_at,
+    expires_at: application.offer_expires_at,
+  });
+  return stage === "EXPIRED";
+}
+
+function isOfferAlreadySent(application: ApplicationHubCard): boolean {
+  const stage = resolveCanonicalOfferStage({
+    status: application.offer_status,
+    candidate_signed_at: application.offer_candidate_signed_at,
+    hr_countersigned_at: application.offer_hr_countersigned_at,
+    expires_at: application.offer_expires_at,
+  });
   return (
-    appStatus === "offer_accepted" ||
-    appStatus === "pre_employment" ||
-    offerStatus === "signed" ||
-    offerStatus === "accepted"
+    stage === "SENT" ||
+    stage === "PENDING_APPROVAL" ||
+    stage === "NEGOTIATION"
   );
 }
 
@@ -259,7 +309,7 @@ function getPrimaryActionLabel(stageKey: UiStageKey, application: ApplicationHub
     case "technical_interview":
       return "Review Technical";
     case "offer":
-      return isOfferSignedOrAccepted(application) ? "Confirm Hire" : "Send Offer";
+      return isOfferSignedOrAccepted(application) ? "Countersign & Confirm Hire" : "Send Offer";
     case "hired":
       return "View Employee";
     case "closed":
@@ -283,30 +333,48 @@ type ExtendedInterviewScheduleItem = InterviewScheduleItem & {
 function ApplicationCard({
   application,
   showJobSubtitle = false,
+  currentHrRole = "recruiter",
   interviewSchedule,
   technicalInterview,
   technicalScorecard,
   panelistName,
+  isSendingOffer = false,
   onSelect,
   onPrimaryAction,
   onSchedule,
   onOverrideTechnical,
+  onCustomizeOffer,
+  onCountersignHire,
+  onExtendOffer,
+  onWithdrawOffer,
 }: {
   application: ApplicationHubCard;
   showJobSubtitle?: boolean;
+  currentHrRole?: string;
   interviewSchedule?: ExtendedInterviewScheduleItem | null;
   technicalInterview?: ExtendedInterviewScheduleItem | null;
   technicalScorecard?: TechnicalScorecardRecord | null;
   panelistName?: string | null;
+  isSendingOffer?: boolean;
   onSelect: (applicationId: string) => void;
   onPrimaryAction: (application: ApplicationHubCard) => void;
   onSchedule: (application: ApplicationHubCard) => void;
   onOverrideTechnical: (application: ApplicationHubCard, interview?: ExtendedInterviewScheduleItem | null) => void;
+  onCustomizeOffer?: (application: ApplicationHubCard) => void;
+  onCountersignHire?: (application: ApplicationHubCard) => void;
+  onExtendOffer?: (application: ApplicationHubCard) => void;
+  onWithdrawOffer?: (application: ApplicationHubCard) => void;
 }) {
   const profile = resolveProfile(application);
   const stageKey = getStageForStatus(application.status);
   const actionLabel = getPrimaryActionLabel(stageKey, application);
+  const isHrAdmin = currentHrRole === "hr_admin";
   const isConfirmHireCta = stageKey === "offer" && isOfferSignedOrAccepted(application);
+  const isExpiredOfferCard = stageKey === "offer" && !isConfirmHireCta && isOfferExpired(application);
+  const isSentOfferCard =
+    stageKey === "offer" && !isConfirmHireCta && !isExpiredOfferCard && isOfferAlreadySent(application);
+  const isQuickSendOfferCard =
+    stageKey === "offer" && !isConfirmHireCta && !isExpiredOfferCard && !isSentOfferCard;
   const scoreDisplay = formatMatchScore(application.match_score);
 
   return (
@@ -490,6 +558,134 @@ function ApplicationCard({
             </div>
           );
         })()
+      ) : isConfirmHireCta ? (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                getCardCanonicalOfferMeta(application).badgeClassName
+              }`}
+            >
+              {getCardCanonicalOfferMeta(application).label}
+            </span>
+          </div>
+          {isHrAdmin ? (
+            <button
+              type="button"
+              disabled={isSendingOffer}
+              onClick={(event) => {
+                event.stopPropagation();
+                onCountersignHire?.(application);
+              }}
+              className="w-full rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60 shadow-xs"
+            >
+              {isSendingOffer ? "Countersigning..." : "Countersign & Confirm Hire"}
+            </button>
+          ) : (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-center text-[11px] font-semibold text-amber-800">
+              Awaiting HR Admin Countersignature
+            </div>
+          )}
+        </div>
+      ) : isExpiredOfferCard ? (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[11px] font-semibold text-rose-700">
+              Offer Expired
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={isSendingOffer}
+              onClick={(event) => {
+                event.stopPropagation();
+                onExtendOffer?.(application);
+              }}
+              className="flex-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-indigo-700 disabled:opacity-60"
+            >
+              Extend / Re-Issue (+5d)
+            </button>
+            <button
+              type="button"
+              disabled={isSendingOffer}
+              onClick={(event) => {
+                event.stopPropagation();
+                onWithdrawOffer?.(application);
+              }}
+              className="shrink-0 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700 transition-colors hover:bg-rose-100 disabled:opacity-60"
+            >
+              Release Slot
+            </button>
+          </div>
+        </div>
+      ) : isSentOfferCard ? (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                getCardCanonicalOfferMeta(application).badgeClassName
+              }`}
+            >
+              {application.offer_expires_at
+                ? `Offer Sent — Expires ${formatOfferExpirationPht(application.offer_expires_at)}`
+                : getCardCanonicalOfferMeta(application).label}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onCustomizeOffer?.(application);
+            }}
+            className="w-full rounded-lg border border-border bg-white px-3 py-2 text-xs font-semibold text-text-main transition-colors hover:bg-surface-bg"
+          >
+            Customize / View Offer
+          </button>
+        </div>
+      ) : isQuickSendOfferCard ? (
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={isSendingOffer}
+            onClick={(event) => {
+              event.stopPropagation();
+              onPrimaryAction(application);
+            }}
+            className="flex-1 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-primary-hover disabled:opacity-60 shadow-xs"
+          >
+            {isSendingOffer ? "Sending..." : "Send Offer"}
+          </button>
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onCustomizeOffer?.(application);
+            }}
+            title="Customize salary or contract clauses"
+            className="shrink-0 rounded-lg border border-border bg-white px-2.5 py-2 text-xs font-semibold text-text-main transition-colors hover:bg-surface-bg"
+          >
+            Customize
+          </button>
+        </div>
+      ) : stageKey === "hired" ? (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+              Dual-Signed &amp; Hired
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onPrimaryAction(application);
+            }}
+            className="w-full rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-primary-hover shadow-xs"
+          >
+            {actionLabel}
+          </button>
+        </div>
       ) : (
         <button
           type="button"
@@ -497,11 +693,7 @@ function ApplicationCard({
             event.stopPropagation();
             onPrimaryAction(application);
           }}
-          className={`w-full rounded-lg px-3 py-2 text-xs font-semibold text-white transition-colors shadow-xs ${
-            isConfirmHireCta
-              ? "bg-emerald-600 hover:bg-emerald-700"
-              : "bg-primary hover:bg-primary-hover"
-          }`}
+          className="w-full rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-primary-hover shadow-xs"
         >
           {actionLabel}
         </button>
@@ -514,30 +706,54 @@ function PipelineColumn({
   stage,
   applications,
   showJobSubtitle = false,
+  currentHrRole = "recruiter",
   interviewMap,
   technicalInterviewMap,
   scorecardMap,
   panelistNameMap,
+  sendingOfferIds,
+  bulkSendingOffers = false,
   onSelect,
   onPrimaryAction,
   onSchedule,
   onOverrideTechnical,
+  onCustomizeOffer,
+  onBulkSendOffers,
+  onCountersignHire,
+  onExtendOffer,
+  onWithdrawOffer,
 }: {
   stage: UiStage;
   applications: ApplicationHubCard[];
   showJobSubtitle?: boolean;
+  currentHrRole?: string;
   interviewMap: Record<string, ExtendedInterviewScheduleItem>;
   technicalInterviewMap: Record<string, ExtendedInterviewScheduleItem>;
   scorecardMap: Record<string, TechnicalScorecardRecord>;
   panelistNameMap: Record<string, string>;
+  sendingOfferIds: Set<string>;
+  bulkSendingOffers?: boolean;
   onSelect: (applicationId: string) => void;
   onPrimaryAction: (application: ApplicationHubCard) => void;
   onSchedule: (application: ApplicationHubCard) => void;
   onOverrideTechnical: (application: ApplicationHubCard, interview?: ExtendedInterviewScheduleItem | null) => void;
+  onCustomizeOffer: (application: ApplicationHubCard) => void;
+  onBulkSendOffers: (applicationIds: string[]) => Promise<void>;
+  onCountersignHire: (application: ApplicationHubCard) => void;
+  onExtendOffer: (application: ApplicationHubCard) => void;
+  onWithdrawOffer: (application: ApplicationHubCard) => void;
 }) {
+  const [confirmBatchOpen, setConfirmBatchOpen] = useState(false);
+  const unofferedApps =
+    stage.key === "offer"
+      ? applications.filter(
+          (app) => !isOfferSignedOrAccepted(app) && !isOfferExpired(app) && !isOfferAlreadySent(app)
+        )
+      : [];
+
   return (
     <section className="flex min-h-0 max-h-[calc(100vh-280px)] flex-col rounded-xl border border-border bg-card-bg p-4 min-w-[310px] max-w-[310px] shrink-0 shadow-xs">
-      <div className="mb-3 flex items-center justify-between px-1">
+      <div className="mb-3 flex items-center justify-between gap-2 px-1 relative">
         <div className="flex items-center gap-2">
           <span className="text-sm font-bold text-text-main">{stage.label}</span>
           <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${stage.badgeClassName}`}>
@@ -545,9 +761,54 @@ function PipelineColumn({
           </span>
         </div>
 
-        <button type="button" className="text-text-muted transition-colors hover:text-text-main" aria-label={`${stage.label} options`}>
-          <span className="material-symbols-outlined text-[18px]">more_horiz</span>
-        </button>
+        {stage.key === "offer" && unofferedApps.length > 0 ? (
+          <div className="relative">
+            <button
+              type="button"
+              disabled={bulkSendingOffers}
+              onClick={() => setConfirmBatchOpen((v) => !v)}
+              className="rounded-lg bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary hover:bg-primary/20 transition-colors disabled:opacity-50"
+            >
+              {bulkSendingOffers
+                ? "Sending..."
+                : `Send All Standard Offers (${unofferedApps.length})`}
+            </button>
+
+            {confirmBatchOpen && (
+              <div className="absolute right-0 top-8 z-30 w-64 rounded-xl border border-border bg-white p-3 shadow-lg space-y-2.5">
+                <p className="text-xs font-semibold text-text-main">
+                  Send standard pre-approved offers &amp; contracts to{" "}
+                  <span className="text-primary">{unofferedApps.length}</span>{" "}
+                  candidate{unofferedApps.length === 1 ? "" : "s"}?
+                </p>
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmBatchOpen(false)}
+                    className="rounded-lg border border-border px-2.5 py-1 text-[11px] font-semibold text-text-secondary hover:bg-surface-bg"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={bulkSendingOffers}
+                    onClick={async () => {
+                      setConfirmBatchOpen(false);
+                      await onBulkSendOffers(unofferedApps.map((a) => a.id));
+                    }}
+                    className="rounded-lg bg-primary px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-primary-hover disabled:opacity-50"
+                  >
+                    Confirm Send ({unofferedApps.length})
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+          <button type="button" className="text-text-muted transition-colors hover:text-text-main" aria-label={`${stage.label} options`}>
+            <span className="material-symbols-outlined text-[18px]">more_horiz</span>
+          </button>
+        )}
       </div>
 
       <p className="mb-3 px-1 text-xs text-text-muted">{stage.description}</p>
@@ -568,14 +829,20 @@ function PipelineColumn({
                 key={application.id}
                 application={application}
                 showJobSubtitle={showJobSubtitle}
+                currentHrRole={currentHrRole}
                 interviewSchedule={interviewMap[application.id]}
                 technicalInterview={techIv}
                 technicalScorecard={scorecardMap[application.id]}
                 panelistName={panelistName}
+                isSendingOffer={sendingOfferIds.has(application.id)}
                 onSelect={onSelect}
                 onPrimaryAction={onPrimaryAction}
                 onSchedule={onSchedule}
                 onOverrideTechnical={onOverrideTechnical}
+                onCustomizeOffer={onCustomizeOffer}
+                onCountersignHire={onCountersignHire}
+                onExtendOffer={onExtendOffer}
+                onWithdrawOffer={onWithdrawOffer}
               />
             );
           })
@@ -689,6 +956,8 @@ function ApplicationDrawer({
   technicalInterview,
   technicalScorecard,
   panelistName,
+  currentHrRole = "recruiter",
+  hasHrSignatureOnFile = false,
   isOpen,
   onClose,
   onReject,
@@ -705,6 +974,8 @@ function ApplicationDrawer({
   technicalInterview?: ExtendedInterviewScheduleItem | null;
   technicalScorecard?: TechnicalScorecardRecord | null;
   panelistName?: string | null;
+  currentHrRole?: string;
+  hasHrSignatureOnFile?: boolean;
   isOpen: boolean;
   onClose: () => void;
   onReject: (applicationId: string) => void;
@@ -763,6 +1034,8 @@ function ApplicationDrawer({
         return (
           <OfferStageBody
             application={app}
+            currentHrRole={currentHrRole}
+            hasHrSignatureOnFile={hasHrSignatureOnFile}
             interview={interview}
             technicalInterview={technicalInterview}
             scoreDisplay={scoreDisplay}
@@ -836,6 +1109,8 @@ function ApplicationDrawer({
 export default function ApplicationsKanbanBoard({
   applications: initialApplications,
   currentCompanyId,
+  currentHrRole = "recruiter",
+  hasHrSignatureOnFile = false,
   tenantJobIds,
   showJobSubtitle = false,
 }: ApplicationsKanbanBoardProps) {
@@ -1163,6 +1438,86 @@ export default function ApplicationsKanbanBoard({
     setSelectedApplicationId(applicationId);
   };
 
+  const [sendingOfferIds, setSendingOfferIds] = useState<Set<string>>(() => new Set());
+  const [bulkSendingOffers, setBulkSendingOffers] = useState(false);
+
+  const handleCustomizeOffer = (application: ApplicationHubCard) => {
+    router.push(`/hr/offers/${encodeURIComponent(application.id)}`);
+  };
+
+  const handleQuickSendOffer = async (application: ApplicationHubCard) => {
+    setSendingOfferIds((prev) => new Set(prev).add(application.id));
+    try {
+      const res = await sendZeroTouchStandardOfferAction(application.id);
+      if (!res.success) {
+        toast.error(res.error ?? "Failed to send standard offer.");
+        return;
+      }
+      const nextOfferStatus =
+        res.status === "pending_approval" ? "pending_approval" : "sent";
+      setApplications((prev) =>
+        prev.map((a) =>
+          a.id === application.id ? { ...a, offer_status: nextOfferStatus } : a
+        )
+      );
+      const name = res.candidateName ?? getApplicantName(resolveProfile(application));
+      const salaryText =
+        typeof res.baseSalary === "number" && res.baseSalary > 0
+          ? ` (₱${res.baseSalary.toLocaleString()}/mo)`
+          : "";
+      toast.success(`Standard offer & contract sent to ${name}${salaryText}`);
+      router.refresh();
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to send standard offer."
+      );
+    } finally {
+      setSendingOfferIds((prev) => {
+        const next = new Set(prev);
+        next.delete(application.id);
+        return next;
+      });
+    }
+  };
+
+  const handleBulkSendOffers = async (applicationIds: string[]) => {
+    if (applicationIds.length === 0) return;
+    setBulkSendingOffers(true);
+    try {
+      const res = await sendBulkZeroTouchOffersAction(applicationIds);
+      const failedSet = new Set(res.failed.map((f) => f.applicationId));
+      const sentIds = applicationIds.filter((id) => !failedSet.has(id));
+      if (sentIds.length > 0) {
+        const sentSet = new Set(sentIds);
+        setApplications((prev) =>
+          prev.map((a) =>
+            sentSet.has(a.id) ? { ...a, offer_status: "sent" } : a
+          )
+        );
+      }
+      if (res.sentCount > 0 && res.failed.length === 0) {
+        toast.success(
+          `Sent ${res.sentCount} standard offer${res.sentCount === 1 ? "" : "s"} & contract${res.sentCount === 1 ? "" : "s"}.`
+        );
+      } else if (res.sentCount > 0) {
+        toast.warning(
+          `Sent ${res.sentCount} offer(s); ${res.failed.length} failed (${res.failed[0]?.reason ?? "check salary configuration"}).`
+        );
+      } else {
+        toast.error(
+          res.failed[0]?.reason ?? "Failed to send standard offers."
+        );
+      }
+      router.refresh();
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Batch offer send failed."
+      );
+    } finally {
+      setBulkSendingOffers(false);
+    }
+  };
+
   const handleViewEmployee = (application: ApplicationHubCard) => {
     const profileId = application.applicant_id ?? application.candidate_id ?? resolveProfile(application)?.id;
     const employeeId =
@@ -1190,8 +1545,10 @@ export default function ApplicationsKanbanBoard({
     if (stageKey === "offer") {
       if (isOfferSignedOrAccepted(application)) {
         setSelectedApplicationId(application.id);
+      } else if (isOfferAlreadySent(application)) {
+        router.push(`/hr/offers/${encodeURIComponent(application.id)}`);
       } else {
-        router.push(`/job-offer/${encodeURIComponent(application.id)}`);
+        await handleQuickSendOffer(application);
       }
       return;
     }
@@ -1270,6 +1627,103 @@ export default function ApplicationsKanbanBoard({
     await updateApplicationStatus(applicationId, "rejected", { closeDrawer: true });
   };
 
+  const handleCountersignHire = async (application: ApplicationHubCard) => {
+    if (!application.offer_id) {
+      router.push(`/hr/offers/${encodeURIComponent(application.id)}`);
+      return;
+    }
+    setSendingOfferIds((prev) => new Set(prev).add(application.id));
+    try {
+      const res = await countersignAndConfirmHireAction(application.offer_id);
+      if (!res.success) {
+        toast.error(res.error || "Failed to countersign and confirm hire.");
+        return;
+      }
+      setApplications((prev) =>
+        sortApplications(
+          prev.map((item) =>
+            item.id === application.id
+              ? { ...item, status: "hired", offer_status: "FULLY_SIGNED" }
+              : item
+          )
+        )
+      );
+      toast.success("Contract dual-signed and candidate moved to Hired!");
+      router.refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to countersign contract.");
+    } finally {
+      setSendingOfferIds((prev) => {
+        const next = new Set(prev);
+        next.delete(application.id);
+        return next;
+      });
+    }
+  };
+
+  const handleExtendOffer = async (application: ApplicationHubCard) => {
+    if (!application.offer_id) {
+      router.push(`/hr/offers/${encodeURIComponent(application.id)}`);
+      return;
+    }
+    setSendingOfferIds((prev) => new Set(prev).add(application.id));
+    try {
+      const res = await extendOrReissueOfferAction(application.offer_id, 5);
+      if (!res.success) {
+        toast.error(res.error || "Failed to extend offer.");
+        return;
+      }
+      setApplications((prev) =>
+        prev.map((item) =>
+          item.id === application.id
+            ? { ...item, offer_status: "SENT", offer_expires_at: res.expiresAt ?? null }
+            : item
+        )
+      );
+      toast.success("Offer extended & re-issued (+5 days).");
+      router.refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to extend offer.");
+    } finally {
+      setSendingOfferIds((prev) => {
+        const next = new Set(prev);
+        next.delete(application.id);
+        return next;
+      });
+    }
+  };
+
+  const handleWithdrawOffer = async (application: ApplicationHubCard) => {
+    if (!application.offer_id) return;
+    setSendingOfferIds((prev) => new Set(prev).add(application.id));
+    try {
+      const res = await withdrawExpiredOfferAction(application.offer_id);
+      if (!res.success) {
+        toast.error(res.error || "Failed to release slot.");
+        return;
+      }
+      setApplications((prev) =>
+        sortApplications(
+          prev.map((item) =>
+            item.id === application.id
+              ? { ...item, status: "rejected", offer_status: "WITHDRAWN" }
+              : item
+          )
+        )
+      );
+      toast.success("Expired offer withdrawn and slot released.");
+      router.refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to withdraw offer.");
+    } finally {
+      setSendingOfferIds((prev) => {
+        const next = new Set(prev);
+        next.delete(application.id);
+        return next;
+      });
+    }
+  };
+
   const handleAdvanceApplication = async (applicationId: string) => {
     const application = applications.find((item) => item.id === applicationId);
     if (!application) {
@@ -1308,14 +1762,22 @@ export default function ApplicationsKanbanBoard({
                 stage={stage}
                 applications={stageColumns[stage.key]}
                 showJobSubtitle={showJobSubtitle}
+                currentHrRole={currentHrRole}
                 interviewMap={interviewMap}
                 technicalInterviewMap={technicalInterviewMap}
                 scorecardMap={scorecardMap}
                 panelistNameMap={panelistNameMap}
+                sendingOfferIds={sendingOfferIds}
+                bulkSendingOffers={bulkSendingOffers}
                 onSelect={handleSelectApplication}
                 onPrimaryAction={handlePrimaryAction}
                 onSchedule={handleScheduleInterview}
                 onOverrideTechnical={handleOpenOverrideTechnical}
+                onCustomizeOffer={handleCustomizeOffer}
+                onBulkSendOffers={handleBulkSendOffers}
+                onCountersignHire={handleCountersignHire}
+                onExtendOffer={handleExtendOffer}
+                onWithdrawOffer={handleWithdrawOffer}
               />
             ))}
           </div>
@@ -1338,6 +1800,8 @@ export default function ApplicationsKanbanBoard({
             ? panelistNameMap[technicalInterviewMap[selectedApplication.id].panelist_user_id!] ?? null
             : null
         }
+        currentHrRole={currentHrRole}
+        hasHrSignatureOnFile={hasHrSignatureOnFile}
         isOpen={Boolean(selectedApplication)}
         onClose={() => setSelectedApplicationId(null)}
         onReject={handleRejectApplication}

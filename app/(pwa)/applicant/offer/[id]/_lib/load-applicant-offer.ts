@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { getOrCreateDocusealEmbedSrc } from "@/lib/docuseal-actions";
 import { effectiveRole, isHRRole } from "@/lib/roles";
 import type { OfferNegotiationRow } from "@/app/actions/offer-negotiation";
 import {
@@ -17,6 +16,22 @@ import {
   formatLeaveCreditsDisplay,
   resolveLeavePolicyFromSources,
 } from "@/lib/leave-policy";
+import {
+  computeCompensationTotals,
+  parseCompensationPackage,
+} from "@/lib/compensation-package";
+import {
+  normalizeCompanyPolicies,
+  normalizeRolePolicies,
+  type CompanyPoliciesConfig,
+  type ContractAllowanceItem,
+  type RolePoliciesConfig,
+} from "@/lib/job-offer-contract-pdf";
+import {
+  enforceOfferExpirationIfLapsed,
+  resolveHumanReadableOfficeBranch,
+} from "@/app/actions/offers";
+import { resolveOfferExpiresAt } from "@/lib/offer-expiration";
 
 export interface LoadedApplicantOffer {
   applicationId: string;
@@ -27,18 +42,29 @@ export interface LoadedApplicantOffer {
   isHR: boolean;
   companyName: string;
   candidateFirstName: string;
+  candidateFullName: string;
   candidateEmail: string;
   jobTitle: string;
   location: string | null;
+  branchName: string | null;
+  branchAddress: string | null;
   employmentType: string | null;
+  probationDays: number;
   workSetup: string | null;
   department: string | null;
   startDate: string | null;
   expiresAt: string | null;
   salaryMin: number | null;
   salaryMax: number | null;
+  jobSalaryMax?: number | null;
   currency: string;
   hrEmail: string | null;
+  hrSignerName: string | null;
+  hrSignedAt: string | null;
+  candidateSignedAt: string | null;
+  candidateSignerIp: string | null;
+  contractSha256: string | null;
+  signedContractSha256: string | null;
   signingUrl: string | null;
   embedSrc: string | null;
   docusealEmbedError: string | null;
@@ -55,6 +81,13 @@ export interface LoadedApplicantOffer {
   reportsTo: string | null;
   leaveCreditsSummary: string | null;
   hmoCoverageSummary: string | null;
+  allowances: ContractAllowanceItem[];
+  monthlyAllowanceTotal: number;
+  attendanceIncentive: number;
+  performanceBonus: number;
+  companyPolicies: CompanyPoliciesConfig;
+  rolePolicies: RolePoliciesConfig;
+  offerNotes: string | null;
 }
 
 function normalizeText(value: unknown): string {
@@ -122,11 +155,13 @@ export async function loadApplicantOffer(
       sick_leave_days,
       service_incentive_leave_days,
       leave_eligibility,
+      role_policies,
       offer_letter_settings,
       profiles!job_postings_created_by_fkey (
         email,
         tenants (
-          name
+          name,
+          company_policies
         )
       )
     )
@@ -173,31 +208,32 @@ export async function loadApplicantOffer(
     redirect("/applicant/applications");
   }
 
-  const jobOfferColumns =
-    "id, status, salary, start_date, work_setup, work_mode, work_location_id, department, shift_start, shift_end, work_days, leave_policy_type, vacation_leave_days, sick_leave_days, service_incentive_leave_days, leave_eligibility, latest_docuseal_url, job_metadata, metadata, is_active, version_id, updated_at";
-
   const { data: activeOfferRow } = await admin
     .from("job_offers")
-    .select(jobOfferColumns)
+    .select("*")
     .eq("application_id", rawApplication.id)
     .eq("is_active", true)
     .order("version_id", { ascending: false, nullsFirst: false })
     .order("updated_at", { ascending: false })
     .limit(1)
-    .maybeSingle();
+    .maybeSingle<Record<string, unknown>>();
 
   const { data: fallbackOfferRow } = activeOfferRow
     ? { data: null }
     : await admin
         .from("job_offers")
-        .select(jobOfferColumns)
+        .select("*")
         .eq("application_id", rawApplication.id)
         .order("version_id", { ascending: false, nullsFirst: false })
         .order("updated_at", { ascending: false })
         .limit(1)
-        .maybeSingle();
+        .maybeSingle<Record<string, unknown>>();
 
   const activeOffer = activeOfferRow ?? fallbackOfferRow;
+
+  if (activeOffer) {
+    await enforceOfferExpirationIfLapsed(activeOffer, admin);
+  }
 
   const signedDocSelect = "id, status, docuseal_submission_url, signed_at, pdf_file_path";
   const { data: signedDocById } = rawApplication.contract_offer_id
@@ -276,64 +312,40 @@ export async function loadApplicantOffer(
     string,
     unknown
   > | null;
-  const rawPostingLocation = jobPosting?.location?.trim() ?? "";
-  const isUuidLocation = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-    rawPostingLocation
+  const workSetup = String(
+    activeOffer?.work_setup ?? activeOffer?.work_mode ?? jobPosting?.work_setup ?? "onsite"
   );
-  const branchIdToResolve =
-    activeOffer?.work_location_id ??
-    jobPosting?.work_location_id ??
-    (typeof jobSettingsEarly?.work_location_id === "string"
-      ? jobSettingsEarly.work_location_id
-      : null) ??
-    (isUuidLocation ? rawPostingLocation : null);
-  let resolvedLocation: string | null =
-    rawPostingLocation && !isUuidLocation ? rawPostingLocation : null;
-  if (branchIdToResolve) {
-    const { data: branchRow } = await admin
-      .from("office_branches")
-      .select("name, address")
-      .eq("id", branchIdToResolve)
-      .maybeSingle();
-    if (branchRow) {
-      resolvedLocation = branchRow.address
-        ? `${branchRow.name} — ${branchRow.address}`
-        : branchRow.name;
-    }
-  }
-  if (!resolvedLocation) {
-    const setupNorm = String(
-      activeOffer?.work_setup ?? activeOffer?.work_mode ?? jobPosting?.work_setup ?? ""
-    )
-      .trim()
-      .toLowerCase();
-    if (setupNorm === "remote" || setupNorm === "wfh") {
-      resolvedLocation = "Remote";
-    } else if (jobPosting?.tenant_id) {
-      const { data: primaryBranch } = await admin
-        .from("office_branches")
-        .select("name, address")
-        .eq("tenant_id", jobPosting.tenant_id)
-        .order("is_primary", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      if (primaryBranch) {
-        resolvedLocation = primaryBranch.address
-          ? `${primaryBranch.name} — ${primaryBranch.address}`
-          : primaryBranch.name;
-      }
-    }
-  }
+
+  const resolvedBranch = await resolveHumanReadableOfficeBranch({
+    admin,
+    branchId:
+      (activeOffer?.work_location_id as string | null) ??
+      jobPosting?.work_location_id ??
+      (typeof jobSettingsEarly?.work_location_id === "string"
+        ? jobSettingsEarly.work_location_id
+        : null),
+    fallbackLocationText:
+      (typeof offerMeta.resolved_location_label === "string"
+        ? offerMeta.resolved_location_label
+        : null) ??
+      jobPosting?.location ??
+      null,
+    tenantId: jobPosting?.tenant_id ?? null,
+    workSetup,
+  });
+  const resolvedLocation = resolvedBranch.displayLabel;
 
   const rawOfferStatus = String(
     activeOffer?.status ?? signedDocument?.status ?? "sent"
   ).toLowerCase();
   const isAlreadySigned =
-    ["signed", "accepted", "hired"].includes(rawOfferStatus) ||
+    ["signed", "accepted", "hired", "hire_confirmed"].includes(rawOfferStatus) ||
+    Boolean(activeOffer?.candidate_signed_at) ||
+    Boolean(offerMeta.candidate_signed_at) ||
     Boolean(signedDocument?.signed_at);
 
-  let embedSrc: string | null = null;
-  let docusealEmbedError: string | null = null;
+  const embedSrc: string | null = null;
+  const docusealEmbedError: string | null = null;
   let negotiations: OfferNegotiationRow[] = [];
 
   if (options?.includeSigningData) {
@@ -347,18 +359,6 @@ export async function loadApplicantOffer(
       .order("created_at", { ascending: true });
 
     negotiations = (negotiationRows ?? []) as OfferNegotiationRow[];
-
-    const metaEmbedSrc = normalizeText(offerMeta.docuseal_embed_src);
-    if (metaEmbedSrc) {
-      embedSrc = metaEmbedSrc;
-    } else if (activeOffer && !isAlreadySigned && rawOfferStatus !== "negotiating") {
-      try {
-        embedSrc = await getOrCreateDocusealEmbedSrc(activeOffer.id);
-      } catch (err) {
-        docusealEmbedError =
-          err instanceof Error ? err.message : "Failed to load DocuSeal signing form";
-      }
-    }
   }
 
   const salaryValue =
@@ -435,10 +435,10 @@ export async function loadApplicantOffer(
     jobSettings?.compensation_package ??
     null) as { hmo_coverage?: { enabled?: boolean; timing?: string } } | null;
   const hmoProviderText =
-    (typeof offerMeta.hmo_provider === "string" && offerMeta.hmo_provider.trim()) ||
-    (typeof offerMeta.phHmoProvider === "string" && offerMeta.phHmoProvider.trim()) ||
-    (typeof jobSettings?.hmo_provider === "string" && jobSettings.hmo_provider.trim()) ||
-    (typeof jobSettings?.phHmoProvider === "string" && jobSettings.phHmoProvider.trim()) ||
+    (typeof offerMeta.hmo_provider === "string" ? offerMeta.hmo_provider.trim() : "") ||
+    (typeof offerMeta.phHmoProvider === "string" ? offerMeta.phHmoProvider.trim() : "") ||
+    (typeof jobSettings?.hmo_provider === "string" ? jobSettings.hmo_provider.trim() : "") ||
+    (typeof jobSettings?.phHmoProvider === "string" ? jobSettings.phHmoProvider.trim() : "") ||
     null;
   const hmoCoverageSummary =
     hmoProviderText ||
@@ -448,40 +448,137 @@ export async function loadApplicantOffer(
         : "Company HMO (Upon Regularization)"
       : "Per Company Policy");
 
+  const offerFinancial: Record<string, unknown> =
+    activeOffer?.financial_package &&
+    typeof activeOffer.financial_package === "object"
+      ? (activeOffer.financial_package as Record<string, unknown>)
+      : {};
+  const compPkg = parseCompensationPackage(
+    offerFinancial.compensation_package ??
+      offerMeta.compensation_package ??
+      jobSettings?.compensation_package,
+    { ...(jobSettings ?? {}), ...offerMeta, ...offerFinancial }
+  );
+  const compTotals = computeCompensationTotals(
+    compPkg,
+    salaryValue ?? jobPosting?.salary_min ?? 0
+  );
+  const allowances: ContractAllowanceItem[] =
+    compTotals.itemizedAllowances.map((item) => ({
+      label: item.label,
+      amount: item.amount,
+      cadence: "per month (BIR De Minimis)",
+    }));
+
+  const companyPolicies = normalizeCompanyPolicies(
+    activeOffer?.company_policies_snapshot ??
+      offerMeta.company_policies_snapshot ??
+      (creatorTenant as { company_policies?: unknown } | null)?.company_policies
+  );
+  const rolePolicies = normalizeRolePolicies(
+    activeOffer?.role_policies_snapshot ??
+      offerMeta.role_policies_snapshot ??
+      (jobPosting as { role_policies?: unknown } | null)?.role_policies ??
+      jobSettings?.role_policies
+  );
+
+  const candidateFirstName =
+    normalizeText(candidateProfile?.first_name) ||
+    normalizeText(user.user_metadata?.first_name) ||
+    "Candidate";
+  const candidateLastName =
+    normalizeText(candidateProfile?.last_name) ||
+    normalizeText(user.user_metadata?.last_name) ||
+    "";
+  const candidateFullName =
+    [candidateFirstName, candidateLastName].filter(Boolean).join(" ").trim() ||
+    candidateFirstName;
+
+  const probationDays = Math.min(
+    180,
+    Math.max(
+      0,
+      Number(
+        activeOffer?.probation_days ??
+          jobSettings?.probation_days ??
+          jobSettings?.phProbationPeriodDays ??
+          180
+      ) || 180
+    )
+  );
+
   return {
     applicationId: rawApplication.id,
     applicationStatus: rawApplication.status ?? null,
-    offerToken: activeOffer?.id ?? signedDocument!.id,
+    offerToken: String(activeOffer?.id ?? signedDocument!.id),
     offerStatus: rawOfferStatus,
     isAlreadySigned,
     isHR,
     companyName,
-    candidateFirstName:
-      normalizeText(candidateProfile?.first_name) ||
-      normalizeText(user.user_metadata?.first_name) ||
-      "Candidate",
+    candidateFirstName,
+    candidateFullName,
     candidateEmail:
       normalizeText(candidateProfile?.email) || normalizeText(user.email),
     jobTitle: jobPosting?.title ?? "Job Offer",
     location: resolvedLocation,
+    branchName: resolvedBranch.branchName,
+    branchAddress: resolvedBranch.branchAddress,
     employmentType: jobPosting?.employment_type ?? null,
-    workSetup: activeOffer?.work_setup ?? activeOffer?.work_mode ?? jobPosting?.work_setup ?? null,
-    department: activeOffer?.department ?? null,
-    startDate: activeOffer?.start_date ?? null,
-    expiresAt: null,
+    probationDays,
+    workSetup:
+      (activeOffer?.work_setup as string | null) ??
+      (activeOffer?.work_mode as string | null) ??
+      jobPosting?.work_setup ??
+      null,
+    department: (activeOffer?.department as string | null) ?? null,
+    startDate: (activeOffer?.start_date as string | null) ?? null,
+    expiresAt: activeOffer
+      ? resolveOfferExpiresAt({
+          expires_at:
+            typeof activeOffer.expires_at === "string"
+              ? activeOffer.expires_at
+              : null,
+          job_metadata: offerMeta,
+        })
+      : null,
     salaryMin: salaryValue ?? jobPosting?.salary_min ?? null,
     salaryMax: salaryValue ?? jobPosting?.salary_max ?? null,
+    jobSalaryMax: jobPosting?.salary_max ?? null,
     currency: jobPosting?.currency ?? "PHP",
     hrEmail: normalizeText(creatorProfile?.email) || null,
-    signingUrl:
-      activeOffer?.latest_docuseal_url ?? signedDocument?.docuseal_submission_url ?? null,
-    embedSrc:
-      embedSrc ??
-      activeOffer?.latest_docuseal_url ??
-      signedDocument?.docuseal_submission_url ??
+    hrSignerName:
+      normalizeText(activeOffer?.hr_signer_name) ||
+      normalizeText(offerMeta.hr_signer_name) ||
+      `${companyName} Human Resources`,
+    hrSignedAt:
+      normalizeText(activeOffer?.hr_signed_at) ||
+      normalizeText(offerMeta.hr_signed_at) ||
+      normalizeText(activeOffer?.created_at) ||
       null,
+    candidateSignedAt:
+      normalizeText(activeOffer?.candidate_signed_at) ||
+      normalizeText(offerMeta.candidate_signed_at) ||
+      normalizeText(signedDocument?.signed_at) ||
+      null,
+    candidateSignerIp:
+      normalizeText(activeOffer?.candidate_signer_ip) ||
+      normalizeText(offerMeta.candidate_signer_ip) ||
+      null,
+    contractSha256:
+      normalizeText(activeOffer?.contract_sha256) ||
+      normalizeText(offerMeta.contract_sha256) ||
+      null,
+    signedContractSha256:
+      normalizeText(activeOffer?.signed_contract_sha256) ||
+      normalizeText(offerMeta.signed_contract_sha256) ||
+      null,
+    signingUrl: null,
+    embedSrc,
     docusealEmbedError,
-    signedPdfUrl: signedDocument?.pdf_file_path ?? null,
+    signedPdfUrl:
+      (activeOffer?.signed_contract_pdf_path as string | null) ??
+      signedDocument?.pdf_file_path ??
+      null,
     negotiations,
     scheduleType: resolvedScheduleType,
     workDaysPerWeek,
@@ -494,5 +591,15 @@ export async function loadApplicantOffer(
     reportsTo,
     leaveCreditsSummary,
     hmoCoverageSummary,
+    allowances,
+    monthlyAllowanceTotal: compTotals.monthlyAllowancesTotal,
+    attendanceIncentive: compTotals.attendanceIncentiveAmount,
+    performanceBonus: compTotals.performanceBonusAmount,
+    companyPolicies,
+    rolePolicies,
+    offerNotes:
+      normalizeText(offerMeta.offer_notes) ||
+      normalizeText(jobSettings?.offerNotes) ||
+      null,
   };
 }

@@ -4,8 +4,17 @@ import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { createJobOfferTemplate, type OfferLetterSettings } from "@/lib/docuseal";
+import { type OfferLetterSettings } from "@/lib/docuseal";
+import {
+  buildSuggestedRolePolicies,
+  mergePolicyTagsIntoRolePolicies,
+  normalizeRoleClauseLibrary,
+  normalizeRolePolicies,
+  validateProbationaryPeriodCap,
+  type RolePoliciesConfig,
+} from "@/lib/job-offer-contract-pdf";
 import { canHr } from "@/lib/rbac/permissions";
+import { getTenantCompanyPoliciesAction } from "@/app/actions/company-policies";
 import { getHrSessionContext, requireHrPermission } from "@/lib/rbac/server";
 import { saveJobRequiredDocuments } from "@/lib/pre-employment-actions";
 import { computeJobHeadcount } from "@/lib/job-headcount";
@@ -104,6 +113,61 @@ export async function createJob(formData: FormData) {
   const ph_vacation_leave_days = formData.get("ph_vacation_leave_days") as string;
   const ph_sick_leave_days = formData.get("ph_sick_leave_days") as string;
   const ph_hmo_provider = formData.get("ph_hmo_provider") as string;
+
+  // Phase 4C Tier 2 Role-Specific Contract Policies & Clauses + Policy Tags
+  let parsedPolicyTagIds: string[] = [];
+  const rawPolicyTagIdsJson = formData.get("policy_tag_ids_json");
+  if (typeof rawPolicyTagIdsJson === "string" && rawPolicyTagIdsJson.trim()) {
+    try {
+      const parsed = JSON.parse(rawPolicyTagIdsJson);
+      if (Array.isArray(parsed)) {
+        parsedPolicyTagIds = parsed
+          .map((id) => String(id).trim())
+          .filter(Boolean);
+      }
+    } catch {
+      parsedPolicyTagIds = [];
+    }
+  }
+  if (parsedPolicyTagIds.length === 0) {
+    parsedPolicyTagIds = buildSuggestedRolePolicies({
+      title,
+      department: ph_department || job_category,
+      workSetup: work_mode,
+      jobLevel: target_job_level,
+    }).suggestedTagIds;
+  }
+
+  const hrPolicyRequestNote =
+    typeof formData.get("hr_policy_request_note") === "string"
+      ? String(formData.get("hr_policy_request_note")).trim()
+      : "";
+
+  const tenantPolicies = await getTenantCompanyPoliciesAction();
+  const rawSubmittedRolePolicies = normalizeRolePolicies({
+    role_probationary_kpis: formData.get("role_probationary_kpis"),
+    role_work_and_equipment_policy: formData.get("role_work_and_equipment_policy"),
+    role_confidentiality_and_ip: formData.get("role_confidentiality_and_ip"),
+    role_additional_clauses: formData.get("role_additional_clauses"),
+  });
+
+  const rolePolicies: RolePoliciesConfig = mergePolicyTagsIntoRolePolicies({
+    tagIds: parsedPolicyTagIds,
+    library: tenantPolicies.roleClauseLibrary,
+    baseRolePolicies: rawSubmittedRolePolicies,
+    title,
+    department: ph_department || job_category,
+    workSetup: work_mode,
+  });
+
+  // Enforce Art. 296 [281] <= 6 months (180 calendar days) probationary cap
+  const probCheck = validateProbationaryPeriodCap({
+    employmentStatus: ph_employment_status,
+    probationDays: ph_probation_period_days,
+  });
+  if (!probCheck.valid) {
+    redirect(`/hr/jobs/new?error=${encodeURIComponent(probCheck.error ?? "Invalid probation period")}`);
+  }
 
   // Phase 2 structured leave policy fields
   const leavePolicy = normalizeLeavePolicyConfig({
@@ -220,6 +284,7 @@ export async function createJob(formData: FormData) {
     counterOfferAllowed: counterOfferAllowed ? true : undefined,
     offerNotes: offerNotes || undefined,
     requirementsToProceed: requirementsToProceed || undefined,
+    role_policies: rolePolicies,
   };
 
   const adminClient = getAdminClient();
@@ -285,6 +350,9 @@ export async function createJob(formData: FormData) {
       sick_leave_days: leavePolicy.sick_leave_days,
       service_incentive_leave_days: leavePolicy.service_incentive_leave_days,
       leave_eligibility: leavePolicy.leave_eligibility,
+      role_policies: rolePolicies,
+      policy_tag_ids: parsedPolicyTagIds,
+      hr_policy_request_note: hrPolicyRequestNote || null,
       offer_letter_settings: Object.keys(offerLetterSettings).length > 0 ? offerLetterSettings : null,
     })
     .select("id")
@@ -297,70 +365,8 @@ export async function createJob(formData: FormData) {
   if (error) redirect(`/hr/jobs/new?error=${encodeURIComponent(error.message)}`);
   if (!jobData?.id) redirect(`/hr/jobs/new?error=${encodeURIComponent("Failed to create job")}`);
 
-  // Create DocuSeal template after job is published
-  if (!process.env.DOCUSEAL_API_KEY) {
-    console.warn("[Job Creation] DOCUSEAL_API_KEY not set - template will be created on first offer send");
-  } else {
-    try {
-      const tenantRel = Array.isArray(creatorProfile?.tenants)
-        ? creatorProfile?.tenants[0]
-        : creatorProfile?.tenants;
-      let tenantName = tenantRel?.name?.trim() || "";
-      if (!tenantName && creatorProfile?.tenant_id) {
-        const { data: tenantRow } = await adminClient
-          .from("tenants")
-          .select("name")
-          .eq("id", creatorProfile.tenant_id)
-          .maybeSingle<{ name?: string | null }>();
-        tenantName = tenantRow?.name?.trim() || "";
-      }
-      if (!tenantName) {
-        throw new Error("Company name is missing on tenant record.");
-      }
-
-      console.log(`[Job Creation] Creating DocuSeal template for job: ${title}`);
-      const templateId = await createJobOfferTemplate(
-        {
-          jobTitle: title,
-          department: ph_department || job_category || undefined,
-          employmentType: employment_type || "full_time",
-          location: work_location_id || undefined,
-          jobDescription: description,
-          salary_min: salaryMin || undefined,
-          salary_max: salaryMax || undefined,
-          currency: "PHP",
-        },
-        {
-          name: tenantName,
-          email: creatorProfile?.email ?? user.email ?? undefined,
-        },
-        Object.keys(offerLetterSettings).length > 0 ? offerLetterSettings : undefined
-      );
-
-      if (!templateId) {
-        console.error("[Job Creation] Template creation returned no ID");
-      } else {
-        console.log(`[Job Creation] Saving template ID to job: ${templateId}`);
-        // Save the template ID to the job
-        const { error: updateError } = await adminClient
-          .from("job_postings")
-          .update({ docuseal_template_id: templateId })
-          .eq("id", jobData.id);
-
-        if (updateError) {
-          console.error("[Job Creation] Failed to save template ID:", updateError);
-        } else {
-          console.log(`[Job Creation] Template ID saved successfully`);
-        }
-      }
-    } catch (templateError) {
-      // Log error but don't block job creation
-      const errorMessage = templateError instanceof Error ? templateError.message : String(templateError);
-      console.error("[Job Creation] DocuSeal template creation failed:", { errorMessage, templateError });
-    }
-  }
-
   revalidatePath("/jobs");
+  revalidatePath("/hr/jobs");
   redirect("/hr/jobs");
 }
 
@@ -430,6 +436,65 @@ export async function updateJob(formData: FormData) {
   const ph_probation_period_days = formData.get("ph_probation_period_days") as string;
   const ph_start_date = formData.get("ph_start_date") as string;
   const ph_monthly_basic_salary = formData.get("ph_monthly_basic_salary") as string;
+
+  // Phase 4C Tier 2 Role-Specific Contract Policies & Clauses + Policy Tags
+  let parsedPolicyTagIds: string[] = [];
+  const rawPolicyTagIdsJson = formData.get("policy_tag_ids_json");
+  if (typeof rawPolicyTagIdsJson === "string" && rawPolicyTagIdsJson.trim()) {
+    try {
+      const parsed = JSON.parse(rawPolicyTagIdsJson);
+      if (Array.isArray(parsed)) {
+        parsedPolicyTagIds = parsed
+          .map((id) => String(id).trim())
+          .filter(Boolean);
+      }
+    } catch {
+      parsedPolicyTagIds = [];
+    }
+  }
+  if (parsedPolicyTagIds.length === 0) {
+    parsedPolicyTagIds = buildSuggestedRolePolicies({
+      title,
+      department: ph_department || job_category,
+      workSetup: work_mode,
+      jobLevel: target_job_level,
+    }).suggestedTagIds;
+  }
+
+  const hrPolicyRequestNote =
+    typeof formData.get("hr_policy_request_note") === "string"
+      ? String(formData.get("hr_policy_request_note")).trim()
+      : "";
+
+  const tenantPolicies = await getTenantCompanyPoliciesAction();
+  const rawSubmittedRolePolicies = normalizeRolePolicies({
+    role_probationary_kpis: formData.get("role_probationary_kpis"),
+    role_work_and_equipment_policy: formData.get("role_work_and_equipment_policy"),
+    role_confidentiality_and_ip: formData.get("role_confidentiality_and_ip"),
+    role_additional_clauses: formData.get("role_additional_clauses"),
+  });
+
+  const rolePolicies: RolePoliciesConfig = mergePolicyTagsIntoRolePolicies({
+    tagIds: parsedPolicyTagIds,
+    library: tenantPolicies.roleClauseLibrary,
+    baseRolePolicies: rawSubmittedRolePolicies,
+    title,
+    department: ph_department || job_category,
+    workSetup: work_mode,
+  });
+
+  // Enforce Art. 296 [281] <= 6 months (180 calendar days) probationary cap
+  const probCheck = validateProbationaryPeriodCap({
+    employmentStatus: ph_employment_status,
+    probationDays: ph_probation_period_days,
+  });
+  if (!probCheck.valid) {
+    redirect(
+      `/hr/jobs/${jobId}/edit?error=${encodeURIComponent(
+        probCheck.error ?? "Invalid probation period"
+      )}`
+    );
+  }
 
   const leavePolicy = normalizeLeavePolicyConfig({
     leave_policy_type: formData.get("leave_policy_type"),
@@ -536,6 +601,7 @@ export async function updateJob(formData: FormData) {
     phVacationLeaveDays: leavePolicy.vacation_leave_days,
     phSickLeaveDays: leavePolicy.sick_leave_days,
     phServiceIncentiveLeave: leavePolicy.service_incentive_leave_days,
+    role_policies: rolePolicies,
   };
 
   const { data: updatedBranch } =
@@ -585,6 +651,9 @@ export async function updateJob(formData: FormData) {
       sick_leave_days: leavePolicy.sick_leave_days,
       service_incentive_leave_days: leavePolicy.service_incentive_leave_days,
       leave_eligibility: leavePolicy.leave_eligibility,
+      role_policies: rolePolicies,
+      policy_tag_ids: parsedPolicyTagIds,
+      hr_policy_request_note: hrPolicyRequestNote || null,
       offer_letter_settings: updatedOfferLetterSettings,
       updated_at: new Date().toISOString(),
     })
@@ -592,14 +661,15 @@ export async function updateJob(formData: FormData) {
 
   if (error) {
     console.error("Update job error:", error);
-    redirect(`/hr/jobs/${jobId}?error=${encodeURIComponent(error.message)}`);
+    redirect(`/hr/jobs/${jobId}/edit?error=${encodeURIComponent(error.message)}`);
   }
 
   await saveJobRequiredDocuments(jobId, requiredDocumentsJson);
 
   revalidatePath("/jobs");
+  revalidatePath("/hr/jobs");
   revalidatePath(`/hr/jobs/${jobId}`);
-  redirect(`/hr/jobs/${jobId}`);
+  redirect("/hr/jobs");
 }
 
 export async function deleteJob(formData: FormData) {
@@ -622,7 +692,7 @@ export async function deleteJob(formData: FormData) {
 
   if (error) {
     console.error("Delete job error:", error);
-    redirect(`/hr/jobs/${jobId}?error=${encodeURIComponent(error.message)}`);
+    redirect(`/hr/jobs/${jobId}/edit?error=${encodeURIComponent(error.message)}`);
   }
 
   revalidatePath("/jobs");

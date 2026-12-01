@@ -11,8 +11,9 @@ import {
   type CanonicalJobInput,
   type CanonicalResumeInput,
 } from "@/lib/match-scoring";
-import { notifyJobCreator } from "@/lib/notifications";
+import { notifyJobApplicationSubmitted } from "@/lib/notifications";
 import { getHrJobScope } from "@/lib/hr-job-scope";
+import { isBlockedFromJobApplication } from "@/lib/auth-routing";
 
 export async function recalculateMatchScores() {
   const supabase = await createClient();
@@ -67,30 +68,36 @@ export async function submitApplication(formData: FormData) {
     return { success: false, error: "Missing required fields" };
   }
 
-  const [{ data: applicantProfile }, { data: activeEmployee }] = await Promise.all([
+  const [{ data: applicantProfile }, { data: employeeRows }] = await Promise.all([
     supabase
       .from("profiles")
-      .select("role")
+      .select("role, first_name, last_name")
       .eq("id", user.id)
-      .maybeSingle<{ role?: string | null }>(),
+      .maybeSingle<{
+        role?: string | null;
+        first_name?: string | null;
+        last_name?: string | null;
+      }>(),
     supabase
       .from("employees")
-      .select("id")
-      .eq("profile_id", user.id)
-      .eq("employment_status", "active")
-      .limit(1)
-      .maybeSingle<{ id: string }>(),
+      .select("id, employment_status")
+      .eq("profile_id", user.id),
   ]);
 
-  if (applicantProfile?.role === "employee" || Boolean(activeEmployee)) {
+  if (
+    isBlockedFromJobApplication({
+      profileRole: applicantProfile?.role,
+      employeeRows: employeeRows as Array<{ employment_status?: string | null }> | null,
+    })
+  ) {
     return { success: false, error: "You are already onboarded as an active employee." };
   }
 
   const { data: job } = await supabase
     .from("job_postings")
-    .select("id, tenant_id, is_published, closes_at, title, description, requirements, required_skills, industry, job_category, work_setup, location, city_id, province_id, min_experience, employment_type")
+    .select("id, tenant_id, is_published, closes_at, created_by, title, description, requirements, required_skills, industry, job_category, work_setup, location, city_id, province_id, min_experience, employment_type")
     .eq("id", jobId)
-    .single<CanonicalJobInput & { id: string; tenant_id: string | null; is_published: boolean; closes_at: string | null; title: string }>();
+    .single<CanonicalJobInput & { id: string; tenant_id: string | null; is_published: boolean; closes_at: string | null; created_by: string | null; title: string }>();
 
   if (!job) {
     return { success: false, error: "Job not found" };
@@ -178,19 +185,29 @@ export async function submitApplication(formData: FormData) {
     console.warn("Match score computation failed:", recomputeError);
   }
 
-  await notifyJobCreator({
+  const applicantFullName = [
+    applicantProfile?.first_name,
+    applicantProfile?.last_name,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .trim();
+
+  await notifyJobApplicationSubmitted({
     jobId: job.id,
-    type: "application_submitted",
-    title: "New Job Application 📄",
-    body: `A new candidate has applied for ${job.title || "your job posting"}.`,
-    link: `/hr/applicants?job=${job.id}&scope=all`,
-    metadata: { applicationId: createdJA.id },
-    senderId: user.id,
+    jobTitle: job.title,
+    tenantId: job.tenant_id,
+    jobCreatorId: job.created_by,
+    applicantId: user.id,
+    applicantName: applicantFullName || user.email || null,
+    applicationId: createdJA.id,
+    matchScore: canonicalMatch?.score ?? null,
   });
 
-  revalidatePath("/applicant/applications");
-  revalidatePath("/hr/applicants");
   revalidatePath("/applicant/jobs");
+  revalidatePath("/applicant/applications");
+  revalidatePath("/applicant/dashboard");
+  revalidatePath("/hr/applicants");
 
   return { success: true };
 }

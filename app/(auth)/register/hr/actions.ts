@@ -225,12 +225,21 @@ export async function acceptHrInviteAtomic(input: {
   firstName: string;
   lastName: string;
   phone?: string | null;
+  dateOfBirth?: string | null;
+  address?: string | null;
+  city?: string | null;
+  country?: string | null;
   password: string;
 }): Promise<HrOnboardingActionResult> {
   const rawToken = input.inviteToken.trim();
   const firstName = input.firstName.trim();
   const lastName = input.lastName.trim();
+  const fullName = `${firstName} ${lastName}`.trim();
   const phone = (input.phone ?? "").trim();
+  const dateOfBirth = (input.dateOfBirth ?? "").trim() || null;
+  const address = (input.address ?? "").trim() || null;
+  const city = (input.city ?? "").trim() || null;
+  const country = (input.country ?? "").trim() || "Philippines";
   const password = input.password;
 
   if (!rawToken) {
@@ -258,11 +267,16 @@ export async function acceptHrInviteAtomic(input: {
       password,
       email_confirm: true,
       user_metadata: {
-        full_name: `${firstName} ${lastName}`.trim(),
+        full_name: fullName,
         first_name: firstName,
         last_name: lastName,
         phone,
+        date_of_birth: dateOfBirth,
+        address,
+        city,
+        country,
         role: "hr_manager",
+        hr_role: validation.invitedHrRole,
         tenant_id: validation.tenantId,
         company_name: validation.tenantName,
         tenant_name: validation.tenantName,
@@ -291,9 +305,40 @@ export async function acceptHrInviteAtomic(input: {
       throw new Error(rpcError?.message || EXPIRED_INVITE_MESSAGE);
     }
 
+    const resolvedTenantId = String(tenantId);
+    const nowIso = new Date().toISOString();
+    const profilePayload: Record<string, unknown> = {
+      id: createdUserId,
+      email: validation.invitedEmail,
+      tenant_id: resolvedTenantId,
+      role: "hr_manager",
+      hr_role: validation.invitedHrRole,
+      first_name: firstName,
+      last_name: lastName,
+      full_name: fullName,
+      phone: phone || null,
+      date_of_birth: dateOfBirth,
+      address,
+      city,
+      country,
+      updated_at: nowIso,
+    };
+
+    const { error: profileUpsertErr } = await admin
+      .from("profiles")
+      .upsert(profilePayload, { onConflict: "id" });
+
+    if (profileUpsertErr && profileUpsertErr.message?.includes("full_name")) {
+      const { full_name: _fn, ...withoutFullName } = profilePayload;
+      void _fn;
+      await admin
+        .from("profiles")
+        .upsert(withoutFullName, { onConflict: "id" });
+    }
+
     return {
       success: true,
-      tenantId: String(tenantId),
+      tenantId: resolvedTenantId,
       tenantName: validation.tenantName,
       email: validation.invitedEmail,
       firstName,

@@ -71,7 +71,7 @@ export default function BranchMapPicker({ branch, onClose }: Props) {
         </div>
         
         {/* Map Area */}
-        <div className="relative h-[40vh] min-h-[250px] shrink-0 bg-surface-bg">
+        <div className="relative h-[40vh] min-h-[250px] shrink-0 bg-slate-100">
           <Map 
             latitude={latitude} 
             longitude={longitude} 
@@ -91,7 +91,7 @@ export default function BranchMapPicker({ branch, onClose }: Props) {
                 value={search} 
                 onChange={(e) => setSearch(e.target.value)} 
                 placeholder="Search Philippine address" 
-                className="min-w-0 flex-1 rounded-lg border border-border bg-white px-3 py-2 text-sm shadow focus:outline-none focus:ring-2 focus:ring-primary/50" 
+                className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white/95 px-3 py-2 text-sm text-[#1E1B4B] shadow-sm backdrop-blur-md placeholder:text-slate-400 focus:border-[#4338CA] focus:outline-none focus:ring-2 focus:ring-[#4338CA]/20" 
               />
               <button 
                 type="button" 
@@ -101,13 +101,13 @@ export default function BranchMapPicker({ branch, onClose }: Props) {
                   setLatitude(next[0]); 
                   setLongitude(next[1]); 
                 }, () => setError("Location permission was denied."))} 
-                className="rounded-lg bg-white px-3 py-2 text-xs font-semibold shadow hover:bg-surface-bg transition-colors"
+                className="shrink-0 rounded-xl border border-slate-200 bg-white/95 px-3 py-2 text-xs font-semibold text-[#1E1B4B] shadow-sm backdrop-blur-md transition-colors hover:bg-indigo-50/90 hover:text-[#4338CA]"
               >
                 Use my location
               </button>
             </div>
             {results.length > 0 && (
-              <div className="mt-1 max-h-48 overflow-y-auto rounded-lg border border-border bg-white shadow">
+              <div className="mt-1.5 max-h-48 overflow-y-auto rounded-xl border border-slate-200 bg-white/95 shadow-sm backdrop-blur-md">
                 {results.map((result) => (
                   <button 
                     key={`${result.lat}-${result.lon}`} 
@@ -121,13 +121,16 @@ export default function BranchMapPicker({ branch, onClose }: Props) {
                       setResults([]); 
                       setSearch(""); 
                     }} 
-                    className="block w-full border-b border-border px-3 py-2 text-left text-xs last:border-0 hover:bg-surface-bg transition-colors"
+                    className="block w-full border-b border-slate-100 px-3 py-2 text-left text-xs text-[#1E1B4B] last:border-0 hover:bg-indigo-50/70 transition-colors"
                   >
                     {result.display_name}
                   </button>
                 ))}
               </div>
             )}
+          </div>
+          <div className="pointer-events-none absolute bottom-3 left-3 z-[1000] rounded-xl border border-slate-200 bg-white/95 px-2.5 py-1 text-[11px] font-semibold text-[#1E1B4B] shadow-sm backdrop-blur-md">
+            Radius: {radius}m
           </div>
         </div>
         

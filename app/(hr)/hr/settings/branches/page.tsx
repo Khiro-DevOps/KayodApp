@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { requireHrPermission } from "@/lib/rbac/server";
 import PageContainer from "@/components/ui/page-container";
@@ -7,14 +8,34 @@ import { canHr } from "@/lib/rbac/permissions";
 import { PageHeroHeader } from "@/components/ui/option-b-surfaces";
 import TeamHrInvitesCard from "@/components/hr/TeamHrInvitesCard";
 import HrTeamMembersCard from "@/components/hr/HrTeamMembersCard";
+import HrSettingsTabsClient, {
+  type HrSettingsTabKey,
+} from "@/components/hr/HrSettingsTabsClient";
 import {
   listHrTeamMembersAction,
   listPendingHrInvitesAction,
 } from "@/app/(hr)/hr/profile/invite-actions";
 
-export default async function BranchesSettingsPage() {
+export default async function BranchesSettingsPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ tab?: string }>;
+}) {
+  const resolvedParams = searchParams ? await searchParams : {};
+  const rawTab = resolvedParams?.tab;
+
+  if (
+    rawTab === "company_policies" ||
+    rawTab === "policies" ||
+    rawTab === "clauses"
+  ) {
+    redirect("/hr/policies");
+  }
+
   const ctx = await requireHrPermission("settings:view");
   const supabase = await createClient();
+  const initialTab: HrSettingsTabKey =
+    rawTab === "team" ? "team" : "branches";
 
   const canManageRoles = canHr(
     ctx.hr_role,
@@ -42,18 +63,25 @@ export default async function BranchesSettingsPage() {
       <div className="space-y-6">
         <PageHeroHeader
           eyebrow="Workspace Settings"
-          title="Office Branches"
-          subtitle="Manage your company's physical office locations for attendance tracking."
+          title="Office Branches & HR Team"
+          subtitle="Manage designated office branches with geofence coordinates and HR team access."
         />
-        {canManageRoles ? (
-          <TeamHrInvitesCard initialInvites={pendingInvites} />
-        ) : null}
-        <HrTeamMembersCard
-          initialMembers={teamMembers}
-          currentUserId={ctx.id}
-          canManageRoles={canManageRoles}
+        <HrSettingsTabsClient
+          initialTab={initialTab}
+          branchesSlot={<BranchManager initialBranches={branches || []} />}
+          teamSlot={
+            <div className="space-y-6">
+              {canManageRoles ? (
+                <TeamHrInvitesCard initialInvites={pendingInvites} />
+              ) : null}
+              <HrTeamMembersCard
+                initialMembers={teamMembers}
+                currentUserId={ctx.id}
+                canManageRoles={canManageRoles}
+              />
+            </div>
+          }
         />
-        <BranchManager initialBranches={branches || []} />
       </div>
     </PageContainer>
   );

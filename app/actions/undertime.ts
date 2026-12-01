@@ -6,6 +6,10 @@ import { getAdminClient } from "@/lib/supabase/admin";
 import { canHr } from "@/lib/rbac/permissions";
 import { getHrSessionContext } from "@/lib/rbac/server";
 import {
+  resolveHrNotificationRecipients,
+  sendNotification,
+} from "@/lib/notifications";
+import {
   computeLeaveOffsetDays,
   computeUndertimeWindow,
   formatUndertimeTypeLabel,
@@ -341,24 +345,26 @@ export async function submitUndertimeRequestAction(
         });
       }
     } else {
-      const { data: hrProfiles } = await admin
-        .from("profiles")
-        .select("id")
-        .eq("tenant_id", employee.tenant_id)
-        .in("role", ["hr_manager", "hr", "admin"]);
+      const recipientIds = await resolveHrNotificationRecipients({
+        tenantId: employee.tenant_id,
+        domain: "attendance",
+        excludeUserId: user.id,
+      });
 
-      if (hrProfiles && hrProfiles.length > 0) {
-        await admin.from("notifications").insert(
-          hrProfiles.map((hr) => ({
-            recipient_id: hr.id,
-            sender_id: user.id,
+      await Promise.all(
+        recipientIds.map((recipientId) =>
+          sendNotification({
+            recipientId,
+            senderId: user.id,
             type: "general",
+            portalScope: "hr",
             title: `${typeLabel} Request Pending HR Verification`,
             body: `${employeeName} requested ${typeLabel} on ${workDate} (${calc.undertimeMinutes}m, window ${calc.effectiveIn}–${calc.effectiveOut}).`,
-            action_url: "/hr/attendance",
-          }))
-        );
-      }
+            actionUrl: "/hr/attendance",
+            actionName: "submitUndertimeRequestAction",
+          })
+        )
+      );
     }
   } catch (notifErr) {
     console.error("submitUndertimeRequestAction notification warning:", notifErr);
@@ -542,24 +548,26 @@ export async function supervisorReviewUndertimeAction(payload: {
     }
 
     if (payload.decision === "approve") {
-      const { data: hrProfiles } = await admin
-        .from("profiles")
-        .select("id")
-        .eq("tenant_id", reqRow.tenant_id)
-        .in("role", ["hr_manager", "hr", "admin"]);
+      const recipientIds = await resolveHrNotificationRecipients({
+        tenantId: reqRow.tenant_id,
+        domain: "attendance",
+        excludeUserId: user.id,
+      });
 
-      if (hrProfiles && hrProfiles.length > 0) {
-        await admin.from("notifications").insert(
-          hrProfiles.map((hr) => ({
-            recipient_id: hr.id,
-            sender_id: user.id,
+      await Promise.all(
+        recipientIds.map((recipientId) =>
+          sendNotification({
+            recipientId,
+            senderId: user.id,
             type: "general",
+            portalScope: "hr",
             title: `${typeLabel} Ready for HR Verification`,
             body: `Supervisor approved ${reqRow.undertime_minutes}m (${typeLabel}) on ${reqRow.work_date}. Ready for HR verification.`,
-            action_url: "/hr/attendance",
-          }))
-        );
-      }
+            actionUrl: "/hr/attendance",
+            actionName: "supervisorReviewUndertimeAction",
+          })
+        )
+      );
     }
   } catch (notifErr) {
     console.error("supervisorReviewUndertimeAction notification warning:", notifErr);

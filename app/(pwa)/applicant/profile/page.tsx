@@ -5,7 +5,8 @@ import PageContainer from "@/components/ui/page-container";
 import { PwaSignOutButton } from "@/components/layout/pwa-shell";
 import type { Profile } from "@/lib/types";
 import Link from "next/link";
-import { effectiveRole, roleLabel, isCandidateRole } from "@/lib/roles";
+import { roleLabel, isCandidateRole } from "@/lib/roles";
+import { resolveUserRoutingContext } from "@/lib/offboarding-server";
 import ProfileDetailsForm from "./profile-details-form";
 import { SolidSurfaceCard } from "@/components/ui/option-b-surfaces";
 import PwaHeroBanner from "@/components/pwa/PwaHeroBanner";
@@ -102,8 +103,12 @@ export default async function ProfilePage() {
   const displayName = profileName || metadataName || displayEmail.split("@")[0] || "Unknown User";
   const displayPhone = resolvedProfile?.phone || authPhone || "No phone number";
 
-  const effective = effectiveRole(resolvedProfile?.role, authRole);
+  const routing = await resolveUserRoutingContext(user.id, authRole);
+  const effective = routing.role;
 
+  if (effective === "employee") {
+    redirect("/employee/dashboard");
+  }
   if (!isCandidateRole(effective)) {
     redirect("/hr");
   }

@@ -304,6 +304,9 @@ export interface OfferLetterSettings {
   compensation_package?: PhilippineCompensationPackage;
   monthly_allowance?: number;
   attendance_incentive?: number;
+  role_policies?: unknown;
+  policy_tag_ids?: string[];
+  hr_policy_request_note?: string;
   // Work schedule & shift rotation policy
   schedule_type?: string;
   work_days_per_week?: number;

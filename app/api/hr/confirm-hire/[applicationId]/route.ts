@@ -1,7 +1,6 @@
 import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 
-import { getDocusealBaseUrl } from "@/lib/docuseal";
 import { cascadeCloseSecondaryApplicationsOnHire } from "@/lib/hire-cascade";
 import { sendNotification } from "@/lib/notifications";
 import { resolveOfferCompensation } from "@/lib/offer-salary";
@@ -112,32 +111,8 @@ function normalizePayFrequency(value: unknown) {
   return "monthly";
 }
 
-async function checkDocusealSlugCompleted(latestUrl: string | null): Promise<boolean> {
-  try {
-    const slug = latestUrl?.match(/\/(?:embed\/)?s\/([^/?#]+)/i)?.[1];
-    const apiKey = process.env.DOCUSEAL_API_KEY?.trim();
-    if (!slug || !apiKey) return false;
-
-    const dsRes = await fetch(
-      `${getDocusealBaseUrl()}/submitters?slug=${encodeURIComponent(slug)}`,
-      {
-        headers: { "X-Auth-Token": apiKey },
-        cache: "no-store",
-      },
-    );
-    if (!dsRes.ok) return false;
-
-    const dsData = await dsRes.json();
-    const submitter = Array.isArray(dsData?.data)
-      ? dsData.data[0]
-      : Array.isArray(dsData)
-        ? dsData[0]
-        : dsData;
-
-    return submitter?.status === "completed" || Boolean(submitter?.completed_at);
-  } catch {
-    return false;
-  }
+async function checkDocusealSlugCompleted(_latestUrl: string | null): Promise<boolean> {
+  return false;
 }
 
 export async function POST(_request: NextRequest, ctx: unknown) {

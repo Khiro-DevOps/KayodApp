@@ -4,6 +4,7 @@ import JobForm from "@/components/job-form";
 import { createJob } from "@/app/(dashboard)/hr/jobs/actions";
 import { DEFAULT_REQUIRED_DOCUMENTS } from "@/lib/pre-employment-defaults";
 import { fetchDepartmentsAndSupervisors } from "@/lib/job-headcount-server";
+import { getTenantCompanyPoliciesAction } from "@/app/actions/company-policies";
 
 export default async function NewJobPage({
   searchParams,
@@ -14,11 +15,21 @@ export default async function NewJobPage({
   const supabase = await createClient();
   const resolvedSearchParams = searchParams ? await searchParams : {};
   const error =
-    typeof resolvedSearchParams?.error === "string" ? resolvedSearchParams.error : null;
+    typeof resolvedSearchParams?.error === "string"
+      ? resolvedSearchParams.error
+      : null;
 
-  const [{ data: workLocations }, { departments, supervisorCandidates }] = await Promise.all([
-    supabase.from("office_branches").select("*").order("name", { ascending: true }),
+  const [
+    { data: workLocations },
+    { departments, supervisorCandidates },
+    policiesResult,
+  ] = await Promise.all([
+    supabase
+      .from("office_branches")
+      .select("*")
+      .order("name", { ascending: true }),
     fetchDepartmentsAndSupervisors(ctx.tenant_id),
+    getTenantCompanyPoliciesAction(),
   ]);
 
   return (
@@ -34,6 +45,9 @@ export default async function NewJobPage({
       departments={departments}
       supervisorCandidates={supervisorCandidates}
       tenantId={ctx.tenant_id}
+      roleClauseLibrary={policiesResult.roleClauseLibrary}
+      hrRole={ctx.hr_role}
+      isTenantOwner={ctx.is_tenant_owner}
     />
   );
 }

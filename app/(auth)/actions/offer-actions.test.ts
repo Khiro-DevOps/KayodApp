@@ -289,18 +289,16 @@ describe("sendHydratedOffer", () => {
     mockRevalidatePath.mockClear();
   });
 
-  it("creates the offer, signed document, and application update successfully", async () => {
+  it("creates the offer, generates native contract, and updates application successfully", async () => {
     const result = await sendHydratedOffer("job-1", "app-1");
 
     expect(result).toEqual({
       success: true,
       offerId: "offer-1",
-      signedDocId: "signed-doc-1",
-      docusealUrl: "https://docuseal.test/submission/abc",
+      pendingApproval: false,
     });
 
     const offerRecord = await mockDatabase.query("job_offers").select().eq("id", "offer-1").single();
-    const signedDocumentRecord = await mockDatabase.query("signed_documents").select().eq("id", "signed-doc-1").single();
     const applicationRecord = await mockDatabase.query("applications").select().eq("id", "app-1").single();
 
     expect(offerRecord.data).toMatchObject({
@@ -311,24 +309,16 @@ describe("sendHydratedOffer", () => {
       is_active: true,
       created_by: "user-1",
     });
-    expect(signedDocumentRecord.data).toMatchObject({
-      id: "signed-doc-1",
-      application_id: "app-1",
-      status: "sent",
-      docuseal_submission_url: "https://docuseal.test/submission/abc",
-      metadata: { job_offer_id: "offer-1" },
-    });
     expect(applicationRecord.data).toMatchObject({
       id: "app-1",
       status: "offer_sent",
-      contract_offer_id: "signed-doc-1",
     });
   });
 
-  it("rolls back the job offer when signed_documents insertion fails", async () => {
-    mockDatabase.setFailure("signed_documents", "insert", {
+  it("rolls back the job offer when job_offers update fails during contract issuance", async () => {
+    mockDatabase.setFailure("job_offers", "update", {
       kind: "error-object",
-      message: "signed_documents insert failed",
+      message: "job_offers update failed",
     });
 
     const result = await callSendHydratedOffer("job-1", "app-1");
@@ -336,10 +326,7 @@ describe("sendHydratedOffer", () => {
     expect(result).toEqual({ success: false });
 
     const offerRecord = await mockDatabase.query("job_offers").select().eq("application_id", "app-1").maybeSingle();
-    const signedDocumentRecord = await mockDatabase.query("signed_documents").select().eq("application_id", "app-1").maybeSingle();
-
     expect(offerRecord.data).toBeNull();
-    expect(signedDocumentRecord.data).toBeNull();
   });
 
   it("rolls back both writes when the application status update fails", async () => {

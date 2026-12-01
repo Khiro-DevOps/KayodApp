@@ -3,7 +3,7 @@ import { getAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { Briefcase, Layers, Send } from "lucide-react";
-import { effectiveRole } from "@/lib/roles";
+import { resolveUserRoutingContext } from "@/lib/offboarding-server";
 import {
   ApplicationTrackerCard,
 } from "./_components/ApplicationTrackerCard";
@@ -139,13 +139,8 @@ export default async function ApplicantApplicationsPage() {
 
   const authRole = user.user_metadata?.role as string | undefined;
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .single();
-
-  const role = effectiveRole(profile?.role, authRole);
+  const routing = await resolveUserRoutingContext(user.id, authRole);
+  const role = routing.role;
 
   if (role === "employee") {
     redirect("/employee/dashboard");

@@ -1,6 +1,5 @@
 import "server-only";
 
-import { getDocusealBaseUrl } from "@/lib/docuseal";
 import {
   notifyJobCreator,
   notifyTenantOfferDecisionMakers,
@@ -171,42 +170,13 @@ async function resolveOfferAndApplication(
 }
 
 /**
- * Verifies with DocuSeal API whether a submission is completed.
+ * Phase 4C: Native in-app e-signature cutover.
+ * Legacy DocuSeal external verification stubbed to false so no external API calls are made.
  */
 export async function verifyDocusealSubmissionCompleted(
-  submissionId: string | number | null | undefined,
+  _submissionId: string | number | null | undefined,
 ): Promise<boolean> {
-  if (!submissionId) {
-    return false;
-  }
-
-  const apiKey = process.env.DOCUSEAL_API_KEY?.trim() ?? "";
-  if (!apiKey) {
-    return false;
-  }
-
-  try {
-    const res = await fetch(
-      `${getDocusealBaseUrl()}/submissions/${encodeURIComponent(String(submissionId))}`,
-      {
-        headers: {
-          "X-Auth-Token": apiKey,
-        },
-        cache: "no-store",
-      },
-    );
-
-    if (!res.ok) {
-      return false;
-    }
-
-    const data = await res.json();
-    const status = typeof data?.status === "string" ? data.status.toLowerCase() : "";
-    return status === "completed" || Boolean(data?.completed_at);
-  } catch (err) {
-    console.error("[offer-lifecycle] verifyDocusealSubmissionCompleted failed:", err);
-    return false;
-  }
+  return false;
 }
 
 /**

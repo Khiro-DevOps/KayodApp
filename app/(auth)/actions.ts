@@ -6,7 +6,9 @@ import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { getResumeBucketName } from "@/lib/supabase/storage";
 import { isSubscriptionPlan, type SubscriptionPlan } from "@/lib/subscription-tiers";
-import { effectiveRole } from "@/lib/roles";
+import { effectiveRole, isHRRole } from "@/lib/roles";
+import { getDefaultHrLandingPath } from "@/lib/rbac/permissions";
+import { resolveUserRoutingContext } from "@/lib/offboarding-server";
 import { safeNext } from "@/lib/safe-redirect";
 import { acceptHrInviteAtomic, registerHrWorkspaceAtomic } from "@/app/(auth)/register/hr/actions";
 
@@ -39,14 +41,11 @@ export async function login(
     .raw_user_meta_data ?? {}) as Record<string, unknown>;
   const authRole = (data.user.user_metadata?.role ?? rawMetadata.role) as string | undefined;
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", data.user.id)
-    .maybeSingle<{ role?: string | null }>();
-
-  const role = effectiveRole(profile?.role, authRole);
-  redirect(safeNext(next, role));
+  const routing = await resolveUserRoutingContext(data.user.id, authRole);
+  if (isHRRole(routing.role) && (!next || !next.trim())) {
+    redirect(getDefaultHrLandingPath(routing.hrRole, routing.isTenantOwner));
+  }
+  redirect(safeNext(next, routing.role));
 }
 
 function getStringField(formData: FormData, key: string): string {
@@ -189,6 +188,10 @@ export async function register(
         firstName,
         lastName,
         phone,
+        dateOfBirth: dob || null,
+        address: address || null,
+        city: city || null,
+        country: country || "Philippines",
         password,
       });
       if (!inviteRes.success) {

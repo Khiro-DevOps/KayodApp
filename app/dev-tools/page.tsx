@@ -222,13 +222,6 @@ export default function DevToolsPage() {
   const handleResetOfferTest = () => {
     clearMessages();
 
-    if (!isValidUuid) {
-      const message = "Enter a valid application UUID first.";
-      setErrorMsg(message);
-      toast.error(message);
-      return;
-    }
-
     startTransition(async () => {
       try {
         const response = await fetch("/api/dev/reset-application", {
@@ -237,7 +230,7 @@ export default function DevToolsPage() {
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            applicationId: trimmedAppId,
+            applicationId: isValidUuid ? trimmedAppId : undefined,
           }),
         });
 
@@ -427,11 +420,11 @@ export default function DevToolsPage() {
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <button
               type="button"
-              disabled={controlsDisabled}
+              disabled={isPending}
               onClick={handleResetOfferTest}
               className="rounded-lg border border-amber-500/40 bg-amber-950/60 px-4 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-900/70 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              Reset offer test
+              Reset Offer Stage (Clean Default)
             </button>
           </div>
 

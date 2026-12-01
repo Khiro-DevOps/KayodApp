@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { effectiveRole } from "@/lib/roles";
+import { resolveUserRoutingContext } from "@/lib/offboarding-server";
 import { safeNext } from "@/lib/safe-redirect";
 
 export async function GET(request: Request) {
@@ -18,12 +18,8 @@ export async function GET(request: Request) {
         const rawMetadata = ((user as { raw_user_meta_data?: Record<string, unknown> })
           .raw_user_meta_data ?? {}) as Record<string, unknown>;
         const authRole = (user.user_metadata?.role ?? rawMetadata.role) as string | undefined;
-        const { data: profile } = await supabase
-          .from("profiles")
-          .select("role")
-          .eq("id", user.id)
-          .maybeSingle<{ role?: string | null }>();
-        role = effectiveRole(profile?.role, authRole);
+        const routing = await resolveUserRoutingContext(user.id, authRole);
+        role = routing.role;
       }
 
       const destination = safeNext(nextParam, role);

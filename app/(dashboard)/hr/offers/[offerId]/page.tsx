@@ -20,17 +20,26 @@ import JobOfferTermsPanel from "@/components/job-offer/job-offer-terms-panel";
 import JobOfferPdfPanel from "@/components/job-offer/job-offer-pdf-panel";
 import ApplicantActionPanel from "@/components/job-offer/applicant-action-panel";
 import HRActionPanel from "@/components/job-offer/hr-action-panel";
-import { getDocusealBaseUrl } from "@/lib/docuseal";
-import { getOrCreateDocusealEmbedSrc } from "@/lib/docuseal-actions";
-import {
-  markOfferSigned,
-  verifyDocusealSubmissionCompleted,
-} from "@/lib/offer-lifecycle";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { canHr } from "@/lib/rbac/permissions";
 import { getContractBucketName } from "@/lib/supabase/storage";
+import { enforceOfferExpirationIfLapsed } from "@/app/actions/offers";
 import { createClient } from "@/lib/supabase/server";
 import type { JobOffer, Profile } from "@/lib/types";
+import {
+  computeCompensationTotals,
+  parseCompensationPackage,
+} from "@/lib/compensation-package";
+import {
+  normalizeCompanyPolicies,
+  normalizeRolePolicies,
+  type ContractAllowanceItem,
+} from "@/lib/job-offer-contract-pdf";
+import {
+  refreshDraftOfferFromJobPostingAction,
+  resolveHumanReadableOfficeBranch,
+} from "@/app/actions/offers";
+import { createHydratedOfferDraft } from "@/app/(auth)/actions/offer-actions";
 
 type OfferPageParams = {
   params: Promise<Record<string, string | undefined>>;
@@ -300,28 +309,7 @@ export default async function JobOfferPage({ params }: OfferPageParams) {
   let application: ApplicationRow | null = null;
 
   // Step 1: Resolve modern job_offers first so the newest active offer always renders.
-  const jobOfferSelect = `
-      id,
-      application_id,
-      job_id,
-      salary,
-      start_date,
-      work_setup,
-      work_mode,
-      work_location_id,
-      department,
-      probation_days,
-      shift_start,
-      shift_end,
-      work_days,
-      status,
-      docuseal_submission_id,
-      latest_docuseal_url,
-      job_metadata,
-      metadata,
-      created_at,
-      updated_at
-    `;
+  const jobOfferSelect = "*";
 
   let jobOfferRow: {
     id: string;
@@ -340,6 +328,17 @@ export default async function JobOfferPage({ params }: OfferPageParams) {
     status: string;
     docuseal_submission_id?: string | null;
     latest_docuseal_url?: string | null;
+    contract_pdf_path?: string | null;
+    signed_contract_pdf_path?: string | null;
+    contract_sha256?: string | null;
+    signed_contract_sha256?: string | null;
+    hr_signed_at?: string | null;
+    hr_signer_name?: string | null;
+    candidate_signed_at?: string | null;
+    candidate_signer_ip?: string | null;
+    company_policies_snapshot?: unknown;
+    role_policies_snapshot?: unknown;
+    financial_package?: Record<string, unknown> | null;
     job_metadata?: Record<string, unknown> | null;
     metadata?: Record<string, unknown> | null;
     created_at: string;
@@ -670,6 +669,29 @@ export default async function JobOfferPage({ params }: OfferPageParams) {
         .order("name")
       : { data: null };
 
+    let resolvedDraftOffer =
+      jobOfferRow && jobOfferRow.status?.toUpperCase() === "DRAFT"
+        ? jobOfferRow
+        : null;
+
+    if (!offer && !resolvedDraftOffer && application.job_id) {
+      const draftResult = await createHydratedOfferDraft(
+        application.job_id,
+        application.id
+      );
+      if (draftResult.success && "offer" in draftResult && draftResult.offer) {
+        resolvedDraftOffer = draftResult.offer;
+      }
+    } else if (resolvedDraftOffer) {
+      const syncRes = await refreshDraftOfferFromJobPostingAction({
+        offerIdOrApplicationId: resolvedDraftOffer.id,
+        force: false,
+      });
+      if (syncRes.success && syncRes.synced && syncRes.offer) {
+        resolvedDraftOffer = syncRes.offer as typeof resolvedDraftOffer;
+      }
+    }
+
     return (
       <PageContainer>
         <OfferDraftForm
@@ -677,7 +699,7 @@ export default async function JobOfferPage({ params }: OfferPageParams) {
           jobId={jobOfferRow?.job_id ?? application.job_id}
           candidateName={displayName(application.profiles)}
           jobTitle={application.job_postings?.title ?? "Job Offer"}
-          initialOffer={jobOfferRow && jobOfferRow.status?.toUpperCase() === "DRAFT" ? jobOfferRow : null}
+          initialOffer={resolvedDraftOffer}
           branches={branchRows ?? []}
         />
       </PageContainer>
@@ -857,11 +879,12 @@ export default async function JobOfferPage({ params }: OfferPageParams) {
   const { data: jobPostingMeta } = application.job_id
     ? await admin
         .from("job_postings")
-        .select("tenant_id, work_location_id, offer_letter_settings")
+        .select("tenant_id, work_location_id, role_policies, offer_letter_settings")
         .eq("id", application.job_id)
         .maybeSingle<{
           tenant_id?: string | null;
           work_location_id?: string | null;
+          role_policies?: unknown;
           offer_letter_settings?: Record<string, unknown> | null;
         }>()
     : { data: null };
@@ -871,50 +894,66 @@ export default async function JobOfferPage({ params }: OfferPageParams) {
     unknown
   > | null;
 
-  const rawPostingLocation = application.job_postings?.location?.trim() ?? "";
-  const isUuidLocation = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-    rawPostingLocation
+  const resolvedBranch = await resolveHumanReadableOfficeBranch({
+    admin,
+    branchId:
+      jobOfferRow?.work_location_id ??
+      jobPostingMeta?.work_location_id ??
+      (typeof jobOfferSettings?.work_location_id === "string"
+        ? jobOfferSettings.work_location_id
+        : null),
+    fallbackLocationText:
+      (typeof metadata.resolved_location_label === "string"
+        ? metadata.resolved_location_label
+        : null) ??
+      application.job_postings?.location ??
+      null,
+    tenantId: jobPostingMeta?.tenant_id ?? null,
+    workSetup,
+  });
+  const location = resolvedBranch.displayLabel;
+
+  let tenantPoliciesRaw: unknown = null;
+  let tenantHrSignaturePath: string | null = null;
+  if (jobPostingMeta?.tenant_id) {
+    const { data: tenantPolicyRow } = await admin
+      .from("tenants")
+      .select("company_policies, default_hr_signatory_signature_path")
+      .eq("id", jobPostingMeta.tenant_id)
+      .maybeSingle<{
+        company_policies?: unknown;
+        default_hr_signatory_signature_path?: string | null;
+      }>();
+    tenantPoliciesRaw = tenantPolicyRow?.company_policies ?? null;
+    tenantHrSignaturePath =
+      tenantPolicyRow?.default_hr_signatory_signature_path ?? null;
+  }
+
+  const companyPolicies = normalizeCompanyPolicies(
+    jobOfferRow?.company_policies_snapshot ??
+      metadata.company_policies_snapshot ??
+      tenantPoliciesRaw
   );
-  const branchIdToResolve =
-    jobOfferRow?.work_location_id ??
-    jobPostingMeta?.work_location_id ??
-    (typeof jobOfferSettings?.work_location_id === "string"
-      ? jobOfferSettings.work_location_id
-      : null) ??
-    (isUuidLocation ? rawPostingLocation : null);
-  let location: string | null =
-    rawPostingLocation && !isUuidLocation ? rawPostingLocation : null;
-  if (branchIdToResolve) {
-    const { data: branchRow } = await admin
-      .from("office_branches")
-      .select("name, address")
-      .eq("id", branchIdToResolve)
-      .maybeSingle<{ name: string; address?: string | null }>();
-    if (branchRow) {
-      location = branchRow.address
-        ? `${branchRow.name} — ${branchRow.address}`
-        : branchRow.name;
-    }
-  }
-  if (!location) {
-    const setupNorm = String(workSetup ?? "").trim().toLowerCase();
-    if (setupNorm === "remote" || setupNorm === "wfh") {
-      location = "Remote";
-    } else if (jobPostingMeta?.tenant_id) {
-      const { data: primaryBranch } = await admin
-        .from("office_branches")
-        .select("name, address")
-        .eq("tenant_id", jobPostingMeta.tenant_id)
-        .order("is_primary", { ascending: false })
-        .limit(1)
-        .maybeSingle<{ name: string; address?: string | null }>();
-      if (primaryBranch) {
-        location = primaryBranch.address
-          ? `${primaryBranch.name} — ${primaryBranch.address}`
-          : primaryBranch.name;
-      }
-    }
-  }
+  const rolePolicies = normalizeRolePolicies(
+    jobOfferRow?.role_policies_snapshot ??
+      metadata.role_policies_snapshot ??
+      jobPostingMeta?.role_policies ??
+      jobOfferSettings?.role_policies
+  );
+
+  const offerFinancial = (jobOfferRow?.financial_package ?? {}) as Record<string, unknown>;
+  const compPkg = parseCompensationPackage(
+    offerFinancial.compensation_package ??
+      metadata.compensation_package ??
+      jobOfferSettings?.compensation_package,
+    { ...(jobOfferSettings ?? {}), ...metadata, ...offerFinancial }
+  );
+  const compTotals = computeCompensationTotals(compPkg, Number(salaryMin ?? 0) || 0);
+  const allowances: ContractAllowanceItem[] = compTotals.itemizedAllowances.map((item) => ({
+    label: item.label,
+    amount: item.amount,
+    cadence: "per month (BIR De Minimis)",
+  }));
 
   const silDays =
     Number(
@@ -971,31 +1010,29 @@ export default async function JobOfferPage({ params }: OfferPageParams) {
     (typeof metadata.start_date === "string" && metadata.start_date.trim()) ||
     (typeof metadata.startDate === "string" && metadata.startDate.trim()) ||
     null;
-  const expiresAt = typeof metadata.expires_at === "string" ? metadata.expires_at : typeof metadata.expiresAt === "string" ? metadata.expiresAt : null;
-  const signingUrl = offer.docuseal_submission_url ?? (offer as SignedDocumentRow).latest_docuseal_url ?? null;
-  let isAlreadySigned = ["signed", "accepted", "hired"].includes(offer.status.toLowerCase());
-  let completedSignedDocument: SignedDocumentRow | null = null;
-  let resolvedEmbedSrc = embedSrc;
-  let docusealEmbedError: string | null = null;
-
-  const needsEmbedSrc =
-    !!jobOfferRow &&
-    !!jobOfferRow.latest_docuseal_url &&
-    !resolvedEmbedSrc &&
-    !["signed", "declined", "expired", "hired", "accepted"].includes(jobOfferRow.status?.toLowerCase?.() ?? "");
-
-  if (needsEmbedSrc && jobOfferRow) {
-    const activeJobOfferRow = jobOfferRow;
-    try {
-      resolvedEmbedSrc = await getOrCreateDocusealEmbedSrc(activeJobOfferRow.id);
-    } catch (error) {
-      docusealEmbedError = error instanceof Error ? error.message : "Unable to load signing form. Please try refreshing the page.";
-      console.error("[Job Offer Page] Failed to resolve DocuSeal embed source", {
-        jobOfferId: activeJobOfferRow.id,
-        error,
-      });
-    }
+  if (jobOfferRow) {
+    await enforceOfferExpirationIfLapsed(
+      jobOfferRow as unknown as Record<string, unknown>,
+      admin
+    );
+    offer.status = String(jobOfferRow.status ?? offer.status);
   }
+  const expiresAt =
+    (typeof (jobOfferRow as { expires_at?: string | null } | null)?.expires_at ===
+      "string" &&
+      (jobOfferRow as { expires_at?: string | null }).expires_at) ||
+    (typeof metadata.expires_at === "string" ? metadata.expires_at : null) ||
+    (typeof metadata.expiresAt === "string" ? metadata.expiresAt : null);
+  const signingUrl = null;
+  let isAlreadySigned =
+    ["candidate_signed", "fully_signed", "signed", "accepted", "hired"].includes(
+      offer.status.toLowerCase()
+    ) ||
+    Boolean(jobOfferRow?.candidate_signed_at) ||
+    Boolean(metadata.candidate_signed_at);
+  let completedSignedDocument: SignedDocumentRow | null = null;
+  const resolvedEmbedSrc: string | null = null;
+  const docusealEmbedError: string | null = null;
 
   const docusealStatus = typeof jobOfferRow?.job_metadata?.docuseal_status === "string"
     ? jobOfferRow.job_metadata.docuseal_status
@@ -1003,63 +1040,6 @@ export default async function JobOfferPage({ params }: OfferPageParams) {
 
   if (docusealStatus && ["completed", "signed"].includes(docusealStatus.toLowerCase())) {
     isAlreadySigned = true;
-  }
-
-  if (!isAlreadySigned && jobOfferRow?.docuseal_submission_id) {
-    try {
-      const subCompleted = await verifyDocusealSubmissionCompleted(jobOfferRow.docuseal_submission_id);
-      if (subCompleted) {
-        isAlreadySigned = true;
-        if (jobOfferRow.application_id) {
-          await markOfferSigned({
-            applicationId: jobOfferRow.application_id,
-            offerId: jobOfferRow.id,
-            source: "offer_page_reconcile",
-          });
-        }
-      }
-    } catch (error) {
-      console.error("[JobOfferPage] DocuSeal submission reconciliation failed:", error);
-    }
-  }
-
-  if (!isAlreadySigned && signingUrl) {
-    try {
-      const docusealApiUrl = getDocusealBaseUrl();
-      const slug = extractDocusealSlug(signingUrl);
-
-      if (slug) {
-        const dsRes = await fetch(`${docusealApiUrl}/submitters?slug=${encodeURIComponent(slug)}`, {
-          headers: {
-            "X-Auth-Token": process.env.DOCUSEAL_API_KEY?.trim() ?? "",
-          },
-          cache: "no-store",
-        });
-
-        if (dsRes.ok) {
-          const dsData = await dsRes.json();
-          const submitter = Array.isArray(dsData)
-            ? dsData[0]
-            : Array.isArray(dsData?.data)
-              ? dsData.data[0]
-              : dsData;
-
-          if (submitter?.status === "completed" || submitter?.completed_at) {
-            isAlreadySigned = true;
-
-            if (jobOfferRow?.application_id) {
-              await markOfferSigned({
-                applicationId: jobOfferRow.application_id,
-                offerId: jobOfferRow.id,
-                source: "offer_page_reconcile",
-              });
-            }
-          }
-        }
-      }
-    } catch (error) {
-      console.error("[JobOfferPage] DocuSeal status reconciliation failed:", error);
-    }
   }
 
   if (isAlreadySigned) {
@@ -1149,13 +1129,61 @@ export default async function JobOfferPage({ params }: OfferPageParams) {
       candidateEmail={candidateEmail}
       jobTitle={jobTitle}
       location={location}
+      branchName={resolvedBranch.branchName}
+      branchAddress={resolvedBranch.branchAddress}
       employmentType={employmentType}
+      probationDays={jobOfferRow?.probation_days ?? 180}
       workSetup={workSetup}
       department={department}
       startDate={startDate}
       expiresAt={expiresAt}
-      signedAt={completedSignedDocument?.signed_at ?? offer.signed_at ?? null}
-      signingMethod={offer.signing_method}
+      signedAt={
+        jobOfferRow?.candidate_signed_at ??
+        (typeof metadata.candidate_signed_at === "string" ? metadata.candidate_signed_at : null) ??
+        completedSignedDocument?.signed_at ??
+        offer.signed_at ??
+        null
+      }
+      hrSignerName={
+        jobOfferRow?.hr_signer_name ??
+        (typeof metadata.hr_signer_name === "string" ? metadata.hr_signer_name : null)
+      }
+      hrSignedAt={
+        jobOfferRow?.hr_signed_at ??
+        (typeof metadata.hr_signed_at === "string" ? metadata.hr_signed_at : null) ??
+        jobOfferRow?.created_at ??
+        null
+      }
+      candidateSignedAt={
+        jobOfferRow?.candidate_signed_at ??
+        (typeof metadata.candidate_signed_at === "string" ? metadata.candidate_signed_at : null) ??
+        completedSignedDocument?.signed_at ??
+        null
+      }
+      hrCountersignedAt={
+        (jobOfferRow as { hr_countersigned_at?: string | null } | null)?.hr_countersigned_at ??
+        (typeof metadata.hr_countersigned_at === "string" ? metadata.hr_countersigned_at : null) ??
+        null
+      }
+      hasHrSignatureOnFile={Boolean(
+        tenantHrSignaturePath || companyPolicies?.default_hr_signatory_signature_path
+      )}
+      candidateSignerIp={
+        jobOfferRow?.candidate_signer_ip ??
+        (typeof metadata.candidate_signer_ip === "string" ? metadata.candidate_signer_ip : null) ??
+        null
+      }
+      contractSha256={
+        jobOfferRow?.contract_sha256 ??
+        (typeof metadata.contract_sha256 === "string" ? metadata.contract_sha256 : null) ??
+        null
+      }
+      signedContractSha256={
+        jobOfferRow?.signed_contract_sha256 ??
+        (typeof metadata.signed_contract_sha256 === "string" ? metadata.signed_contract_sha256 : null) ??
+        null
+      }
+      signingMethod="in_app_ra8792"
       salaryMin={salaryMin ?? null}
       salaryMax={salaryMax ?? null}
       currency={currency}
@@ -1167,6 +1195,26 @@ export default async function JobOfferPage({ params }: OfferPageParams) {
       negotiations={(negotiationRows ?? []) as OfferNegotiationRow[]}
       isHR={isHrOnlyView}
       canApproveNegotiations={canApproveNegotiations}
+      viewerHrRole={isViewerHRRole ? (viewerProfile?.hr_role ?? null) : null}
+      approvalStatus={
+        (jobOfferRow as { approval_status?: string | null } | null)?.approval_status ??
+        (typeof metadata.approval_status === "string" ? metadata.approval_status : null)
+      }
+      isLegacyAcceptedWithoutPdf={
+        isHrOnlyView &&
+        ["SIGNED", "ACCEPTED", "HIRED", "HIRE_CONFIRMED"].includes(
+          String(jobOfferRow?.status ?? "").toUpperCase()
+        ) &&
+        !(jobOfferRow as { signed_contract_pdf_path?: string | null } | null)?.signed_contract_pdf_path &&
+        !(typeof metadata.signed_contract_pdf_path === "string" && metadata.signed_contract_pdf_path)
+      }
+      allowances={allowances}
+      monthlyAllowanceTotal={compTotals.monthlyAllowancesTotal}
+      attendanceIncentive={compTotals.attendanceIncentiveAmount}
+      performanceBonus={compTotals.performanceBonusAmount}
+      companyPolicies={companyPolicies}
+      rolePolicies={rolePolicies}
+      offerNotes={typeof metadata.offer_notes === "string" ? metadata.offer_notes : null}
       scheduleType={typeof metadata.schedule_type === "string" ? metadata.schedule_type : null}
       workDaysPerWeek={
         typeof metadata.work_days_per_week === "number" ? metadata.work_days_per_week : null

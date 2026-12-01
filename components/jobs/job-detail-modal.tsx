@@ -7,17 +7,21 @@ import JobDetailContent from "@/components/jobs/job-detail-content";
 interface JobDetailModalProps {
   job: JobPosting | null;
   onClose: () => void;
+  appliedJobIds?: string[];
   applicationsMap: Record<string, { hasApplied: boolean; matchScore: number | null }>;
   estimatedMatchScore?: number | null;
   isCandidate: boolean;
+  onApplicationSubmitted?: (jobId: string) => void;
 }
 
 export default function JobDetailModal({
   job,
   onClose,
+  appliedJobIds,
   applicationsMap,
   estimatedMatchScore = null,
   isCandidate,
+  onApplicationSubmitted,
 }: JobDetailModalProps) {
   useEffect(() => {
     if (!job) return;
@@ -43,6 +47,9 @@ export default function JobDetailModal({
   if (!job) return null;
 
   const appState = applicationsMap[job.id] || { hasApplied: false, matchScore: null };
+  const isApplied = Boolean(
+    appState.hasApplied || (appliedJobIds && appliedJobIds.includes(job.id))
+  );
   const resolvedScore = appState.matchScore ?? estimatedMatchScore ?? null;
 
   return (
@@ -56,10 +63,11 @@ export default function JobDetailModal({
       >
         <JobDetailContent
           job={job}
-          hasApplied={appState.hasApplied}
+          hasApplied={isApplied}
           matchScore={resolvedScore}
           isCandidate={isCandidate}
           onClose={onClose}
+          onApplicationSubmitted={onApplicationSubmitted}
         />
       </div>
     </div>

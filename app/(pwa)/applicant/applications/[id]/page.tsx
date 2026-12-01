@@ -1,6 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { getOrCreateDocusealEmbedSrc } from "@/lib/docuseal-actions";
 import { redirect } from "next/navigation";
 import PageContainer from "@/components/ui/page-container";
 import { effectiveRole, isHRRole } from "@/lib/roles";
@@ -436,18 +435,6 @@ export default async function ApplicantApplicationDetailPage({
     const meta = ((targetJobOffer.job_metadata ?? targetJobOffer.metadata) || {}) as Record<string, unknown>;
     if (!resolvedCompanyName && typeof meta.company_name === "string" && meta.company_name.trim()) {
       resolvedCompanyName = meta.company_name.trim();
-    }
-    if (typeof meta.docuseal_embed_src === "string" && meta.docuseal_embed_src.trim()) {
-      resolvedOfferEmbedSrc = meta.docuseal_embed_src.trim();
-    } else if (
-      String(targetJobOffer.status ?? "").toUpperCase() === "SENT" &&
-      targetJobOffer.latest_docuseal_url
-    ) {
-      try {
-        resolvedOfferEmbedSrc = await getOrCreateDocusealEmbedSrc(targetJobOffer.id);
-      } catch {
-        resolvedOfferEmbedSrc = targetJobOffer.latest_docuseal_url;
-      }
     }
 
     if (targetJobOffer.work_location_id) {

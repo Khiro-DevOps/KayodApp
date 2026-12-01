@@ -7,6 +7,10 @@ import type { Notification } from "@/lib/types";
 import JoinInterviewButton from "@/components/interviews/JoinInterviewButton";
 import { getInterviewJoinState } from "@/lib/interview-join";
 import { sanitizeNotificationCopy } from "@/lib/interview-labels";
+import {
+  filterNotificationsForPortal,
+  resolveActivePortalScopeFromPathname,
+} from "@/lib/notification-scope";
 
 function getNotificationIcon(type: string) {
   switch (type) {
@@ -88,58 +92,39 @@ export default function NotificationBell({ userId }: { userId?: string | null })
           .eq("id", targetUserId)
           .maybeSingle();
 
-        const isEmployeePortal =
-          pathname?.startsWith("/employee") || profile?.role === "employee";
-        const isApplicantPortal =
-          pathname?.startsWith("/applicant") ||
-          profile?.role === "candidate" ||
-          profile?.role === "applicant";
+        const portalScope = resolveActivePortalScopeFromPathname(
+          pathname,
+          profile?.role
+        );
 
-        const { data, error } = await supabase
+        let { data, error } = await supabase
           .from("notifications")
           .select("*")
           .eq("recipient_id", targetUserId)
+          .eq("portal_scope", portalScope)
           .order("created_at", { ascending: false })
-          .limit(30);
+          .limit(50);
+
+        if (
+          error &&
+          (error.message?.includes("portal_scope") ||
+            error.message?.includes("schema cache"))
+        ) {
+          const fallback = await supabase
+            .from("notifications")
+            .select("*")
+            .eq("recipient_id", targetUserId)
+            .order("created_at", { ascending: false })
+            .limit(50);
+          data = fallback.data;
+          error = fallback.error;
+        }
 
         if (!error && data && isMounted) {
-          let items = data as Notification[];
-          const employeeTypes = new Set([
-            "welcome",
-            "leave_status_changed",
-            "payroll_processed",
-            "schedule_published",
-            "interview_scheduled",
-            "interview_rescheduled",
-            "interview_reminder",
-            "interview_cancelled",
-            "general",
-          ]);
-          const employeeOnlyTypes = new Set([
-            "welcome",
-            "leave_status_changed",
-            "payroll_processed",
-            "schedule_published",
-          ]);
-
-          if (isEmployeePortal) {
-            items = items.filter(
-              (n) =>
-                employeeTypes.has(n.type) &&
-                !n.action_url?.startsWith("/applicant") &&
-                !n.action_url?.startsWith("/api/applicant") &&
-                !n.action_url?.startsWith("/hr"),
-            );
-          } else if (isApplicantPortal) {
-            items = items.filter(
-              (n) =>
-                !employeeOnlyTypes.has(n.type) &&
-                !n.action_url?.startsWith("/employee") &&
-                !n.action_url?.startsWith("/hr"),
-            );
-          }
-          const seen = new Set<string>();
-          items = items.filter((n) => (seen.has(n.id) ? false : (seen.add(n.id), true)));
+          const items = filterNotificationsForPortal(
+            data as Notification[],
+            portalScope
+          ).slice(0, 30);
           setNotifications(items);
 
           const interviewIds = items
@@ -295,16 +280,20 @@ export default function NotificationBell({ userId }: { userId?: string | null })
   const handleMarkAllRead = async () => {
     if (!currentUserId || unreadCount === 0) return;
 
+    const unreadIds = notifications.filter((n) => !n.is_read).map((n) => n.id);
+    if (unreadIds.length === 0) return;
+
+    const nowIso = new Date().toISOString();
     setNotifications((prev) =>
-      prev.map((n) => ({ ...n, is_read: true, read_at: n.read_at || new Date().toISOString() }))
+      prev.map((n) => ({ ...n, is_read: true, read_at: n.read_at || nowIso }))
     );
 
     const supabase = createClient();
     await supabase
       .from("notifications")
-      .update({ is_read: true, read_at: new Date().toISOString() })
+      .update({ is_read: true, read_at: nowIso })
       .eq("recipient_id", currentUserId)
-      .eq("is_read", false);
+      .in("id", unreadIds);
   };
 
   return (

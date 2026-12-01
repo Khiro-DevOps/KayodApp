@@ -3,8 +3,6 @@
 import { getAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
-import { sendOfferWithDocuSeal } from "../../(dashboard)/hr/jobs/[id]/applicants/[appId]/offer/send-with-docuseal-actions";
-import { createSignedDocumentPlaceholderWithTemplateFallback } from "@/lib/contract-template-compat";
 import {
   computeCompensationTotals,
   parseCompensationPackage,
@@ -35,6 +33,20 @@ import {
   formatLeaveCreditsDisplay,
   resolveLeavePolicyFromSources,
 } from "@/lib/leave-policy";
+import {
+  mergePolicyTagsIntoRolePolicies,
+  normalizeCompanyPolicies,
+  normalizeRoleClauseLibrary,
+  normalizeRolePolicies,
+  validateProbationaryPeriodCap,
+  type CompanyPoliciesConfig,
+  type RolePoliciesConfig,
+  type RolePolicyClauseTag,
+} from "@/lib/job-offer-contract-pdf";
+import {
+  createAndSendJobOfferAction,
+  resolveHumanReadableOfficeBranch,
+} from "@/app/actions/offers";
 
 export async function sendHydratedOffer(jobId: string, applicationId: string) {
   const supabase = await createClient();
@@ -201,6 +213,7 @@ export async function sendHydratedOffer(jobId: string, applicationId: string) {
     .from("job_offers")
     .insert({
       application_id: applicationId,
+      job_id: jobId,
       job_posting_id: jobId,
       status: "DRAFT",
       version_id: 1,
@@ -290,156 +303,30 @@ export async function sendHydratedOffer(jobId: string, applicationId: string) {
     throw new Error(`Failed to generate offer: ${offerError.message}`);
   }
 
-  // 3. Dispatch the external DocuSeal contract automatically using modern flow
-  const sendResult = await sendOfferWithDocuSeal(jobId, applicationId, offer.id);
-  if (!sendResult.success) {
-    console.error(`DocuSeal integration failed: ${sendResult.error}`);
-    // Rollback the offer creation so the user can retry without state corruption
-    await admin.from("job_offers").delete().eq("id", offer.id);
-    throw new Error(`Failed to send contract via DocuSeal: ${sendResult.error}`);
-  }
-
-  const { data: linkedApplication } = await admin
-    .from("applications")
-    .select("contract_offer_id")
-    .eq("id", applicationId)
-    .single();
-
-  const linkedSignedDocumentId = linkedApplication?.contract_offer_id ?? null;
-
-  if (linkedSignedDocumentId) {
-    const { error: offerUpdateError } = await admin
-      .from("job_offers")
-      .update({ status: "SENT", updated_at: new Date().toISOString() })
-      .eq("id", offer.id);
-
-    if (offerUpdateError) {
-      throw new Error(`DocuSeal submission was created, but the job offer status could not be updated: ${offerUpdateError.message}`);
-    }
-
-    if (!sendResult.handoverNotified && resolvedTenantId) {
-      await notifyTenantOfferDecisionMakers({
-        tenantId: resolvedTenantId,
-        excludeUserId: user.id,
-        type: "offer_letter",
-        title: `Offer Handover: Standard Offer Sent (${job.title || "Job Role"})`,
-        body: `A standard job offer was sent for ${job.title || "the role"}. Review the outgoing contract for oversight.`,
-        actionUrl: `/hr/offers/${offer.id}`,
-        senderId: user.id,
-        actionName: "sendHydratedOffer",
-      });
-    }
-
-    revalidatePath(`/hr/jobs/${jobId}`);
-    revalidatePath(`/hr/jobs/${jobId}/applicants`);
-    revalidatePath(`/job-offer/${applicationId}`);
-    revalidatePath(`/job-offer/${offer.id}`);
-    revalidatePath(`/offer-signing`);
-    revalidatePath(`/applications/${applicationId}`);
-
-    return {
-      success: true,
-      offerId: offer.id,
-      signedDocId: linkedSignedDocumentId,
-      docusealUrl: sendResult.url ?? null,
-    };
-  }
-
-  // At this point the external DocuSeal submission was created; finalize by creating
-  // a signed_documents row and only then update job_offers + applications. If any
-  // of these steps fail, rollback the created job_offers to avoid a partial state
-  // where application.status === 'offer_sent' but no offer exists.
-
-  // Create a signed_documents placeholder using the same minimal shape as the working legacy flow.
-  let signedDocId: string;
-  try {
-    const result = await createSignedDocumentPlaceholderWithTemplateFallback(admin, {
-      applicationId,
-      jobPostingId: jobId,
-      docusealTemplateId: String(job.docuseal_template_id || "").trim(),
-      createdBy: job.created_by,
-      signingMethod: "digital",
-      status: "sent",
-      metadata: {
-        job_offer_id: offer.id,
-      },
-    });
-
-    signedDocId = result.signedDocumentId;
-  } catch (signedDocError) {
-    // Rollback created job offer to avoid partial state
-    await admin.from("job_offers").delete().eq("id", offer.id);
-    throw new Error(
-      `Failed to create signed_documents placeholder: ${signedDocError instanceof Error ? signedDocError.message : "unknown error"}`
-    );
-  }
-
-  const docusealUrl = sendResult.url ?? null;
-
-  // Update signed_documents, mark job_offer as SENT, then update applications.
-  try {
-    const { error: signedDocumentUpdateError } = await admin
-      .from("signed_documents")
-      .update({
-        docuseal_submission_url: docusealUrl,
-        metadata: {
-          job_offer_id: offer.id,
-        },
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", signedDocId);
-
-    if (signedDocumentUpdateError) {
-      throw new Error(`DocuSeal submission was created, but the signed document record could not be updated: ${signedDocumentUpdateError.message}`);
-    }
-
-    const { error: jobOfferUpdateError } = await admin
-      .from("job_offers")
-      .update({ status: "SENT", updated_at: new Date().toISOString() })
-      .eq("id", offer.id);
-
-    if (jobOfferUpdateError) {
-      throw new Error(`DocuSeal submission was created, but the job offer status could not be updated: ${jobOfferUpdateError.message}`);
-    }
-
-    const { error: applicationUpdateError } = await admin
-      .from("applications")
-      .update({ status: "offer_sent", contract_offer_id: signedDocId, updated_at: new Date().toISOString() })
-      .eq("id", applicationId);
-
-    if (applicationUpdateError) {
-      throw new Error(`DocuSeal submission was created, but the application status could not be updated: ${applicationUpdateError.message}`);
-    }
-  } catch (err) {
-    console.error("sendHydratedOffer: failed to finalize offer, rolling back", err);
-    // Rollback both signed_documents and job_offers to avoid partial state
-    await admin.from("signed_documents").delete().eq("id", signedDocId);
-    await admin.from("job_offers").delete().eq("id", offer.id);
-    throw new Error("Failed to finalize offer creation; no changes were applied. Please try again.");
-  }
-
-  console.log("[sendHydratedOffer] Offer created and sent successfully", {
+  // 3. Native zero-touch / exception-gated contract issuance (7-section PH PDF, in-app e-sign)
+  const sendResult = await createAndSendJobOfferAction({
     jobId,
     applicationId,
     offerId: offer.id,
-    status: "DRAFT -> SENT",
-    timestamp: new Date().toISOString(),
   });
+  if (!sendResult.success) {
+    console.error(`Native contract issuance failed: ${sendResult.error}`);
+    await admin.from("job_offers").delete().eq("id", offer.id);
+    throw new Error(`Failed to send employment contract: ${sendResult.error}`);
+  }
 
-  // Revalidate to update the UI on Review Board
   revalidatePath(`/hr/jobs/${jobId}`);
   revalidatePath(`/hr/jobs/${jobId}/applicants`);
   revalidatePath(`/job-offer/${applicationId}`);
   revalidatePath(`/job-offer/${offer.id}`);
-  revalidatePath(`/offer-signing`);
   revalidatePath(`/applications/${applicationId}`);
   return {
     success: true,
     offerId: offer.id,
-    signedDocId,
-    docusealUrl,
+    pendingApproval: Boolean(sendResult.pendingApproval),
   };
 }
+
 
 // Create a hydrated draft offer (DRAFT) but do not send to DocuSeal.
 export async function createHydratedOfferDraft(jobIdOrApplicationId: string, maybeApplicationId?: string) {
@@ -464,7 +351,7 @@ export async function createHydratedOfferDraft(jobIdOrApplicationId: string, may
     const { data: job, error: jobError } = await supabase
       .from("job_postings")
       .select(
-        "title, tenant_id, department_id, work_setup, salary_min, target_job_level, default_supervisor_id, shift_start, shift_end, work_days, schedule_type, rest_days_type, leave_policy_type, vacation_leave_days, sick_leave_days, service_incentive_leave_days, leave_eligibility, default_supervisor:employees!default_supervisor_id(id, job_title, job_level, profile:profiles!profile_id(first_name, last_name)), offer_letter_settings, docuseal_template_id, created_by"
+        "title, tenant_id, department_id, work_setup, work_location_id, location, salary_min, salary_max, target_job_level, default_supervisor_id, shift_start, shift_end, work_days, schedule_type, rest_days_type, leave_policy_type, vacation_leave_days, sick_leave_days, service_incentive_leave_days, leave_eligibility, role_policies, default_supervisor:employees!default_supervisor_id(id, job_title, job_level, profile:profiles!profile_id(first_name, last_name)), offer_letter_settings, docuseal_template_id, created_by"
       )
       .eq("id", jobId)
       .single();
@@ -492,10 +379,13 @@ export async function createHydratedOfferDraft(jobIdOrApplicationId: string, may
     }
 
     const { data: creatorTenant } = resolvedTenantId
-      ? await admin.from("tenants").select("name").eq("id", resolvedTenantId).maybeSingle()
+      ? await admin.from("tenants").select("name, company_policies").eq("id", resolvedTenantId).maybeSingle()
       : { data: null };
 
     const tenantName = creatorTenant?.name?.trim() || null;
+    const companyPoliciesSnapshot = normalizeCompanyPolicies(
+      (creatorTenant as { company_policies?: unknown } | null)?.company_policies
+    );
 
     const { data: existingOffers, error: existingOfferError } = await admin
       .from("job_offers")
@@ -636,7 +526,19 @@ export async function createHydratedOfferDraft(jobIdOrApplicationId: string, may
     );
     const leaveCreditsSummary = formatLeaveCreditsDisplay(resolvedLeavePolicy);
 
-    const draftPayload = {
+    const rolePoliciesSnapshot = normalizeRolePolicies(
+      (job as { role_policies?: unknown }).role_policies ?? settings?.role_policies
+    );
+
+    const resolvedBranch = await resolveHumanReadableOfficeBranch({
+      admin,
+      branchId: resolvedWorkLocationId,
+      fallbackLocationText: (job as { location?: string | null }).location ?? null,
+      tenantId: resolvedTenantId,
+      workSetup: resolvedWorkSetup,
+    });
+
+    const draftPayload: Record<string, unknown> = {
       application_id: applicationId,
       job_id: jobId,
       hr_id: user.id,
@@ -649,17 +551,19 @@ export async function createHydratedOfferDraft(jobIdOrApplicationId: string, may
       start_date: resolvedStartDate,
       work_setup: resolvedWorkSetup,
       work_mode: resolvedWorkSetup.toLowerCase(),
-      work_location_id: resolvedWorkLocationId,
+      work_location_id: resolvedBranch.branchId ?? resolvedWorkLocationId,
       shift_start: settingsShiftStart,
       shift_end: settingsShiftEnd,
       work_days: settingsWorkDays,
       department: resolvedDepartment,
-      probation_days: resolvedProbationDays,
+      probation_days: Math.min(180, Math.max(0, resolvedProbationDays)),
       leave_policy_type: resolvedLeavePolicy.leave_policy_type,
       vacation_leave_days: resolvedLeavePolicy.vacation_leave_days,
       sick_leave_days: resolvedLeavePolicy.sick_leave_days,
       service_incentive_leave_days: resolvedLeavePolicy.service_incentive_leave_days,
       leave_eligibility: resolvedLeavePolicy.leave_eligibility,
+      company_policies_snapshot: companyPoliciesSnapshot,
+      role_policies_snapshot: rolePoliciesSnapshot,
       financial_package: {
         offered_salary: baseSalary,
         monthly_allowance: monthlyAllowance,
@@ -669,6 +573,11 @@ export async function createHydratedOfferDraft(jobIdOrApplicationId: string, may
       },
       job_metadata: {
         company_name: tenantName,
+        branch_name: resolvedBranch.branchName,
+        branch_address: resolvedBranch.branchAddress,
+        resolved_location_label: resolvedBranch.displayLabel,
+        company_policies_snapshot: companyPoliciesSnapshot,
+        role_policies_snapshot: rolePoliciesSnapshot,
         start_date: resolvedStartDate,
         expected_start_date: resolvedStartDate,
         job_title: job.title,
@@ -729,11 +638,31 @@ export async function createHydratedOfferDraft(jobIdOrApplicationId: string, may
       },
     };
 
-    const { data: offer, error: offerError } = await admin
+    let { data: offer, error: offerError } = await admin
       .from("job_offers")
       .insert(draftPayload)
       .select()
       .single();
+
+    if (
+      offerError &&
+      (offerError.message?.includes("company_policies_snapshot") ||
+        offerError.message?.includes("role_policies_snapshot") ||
+        offerError.message?.includes("schema cache"))
+    ) {
+      const {
+        company_policies_snapshot: _cps,
+        role_policies_snapshot: _rps,
+        ...fallbackDraftPayload
+      } = draftPayload;
+      const retry = await admin
+        .from("job_offers")
+        .insert(fallbackDraftPayload)
+        .select()
+        .single();
+      offer = retry.data;
+      offerError = retry.error;
+    }
 
     if (offerError || !offer) {
       console.error("Offer draft creation error:", offerError);
@@ -775,19 +704,35 @@ export async function getOfferHierarchyContext(jobId: string): Promise<{
   canSendStandardOffer: boolean;
   canApproveAndSendOffers: boolean;
   canSubmitRecommendation: boolean;
+  salaryMin: number | null;
+  salaryMax: number | null;
+  companyPolicies: CompanyPoliciesConfig;
+  rolePolicies: RolePoliciesConfig;
+  offerNotes: string | null;
+  policyTagIds: string[];
+  roleClauseLibrary: RolePolicyClauseTag[];
+  hrPolicyRequestNote: string | null;
+  defaultHrSignatoryName: string | null;
+  defaultHrSignatoryTitle: string | null;
+  isHrAdminOrGeneralist: boolean;
 }> {
   const hrSession = await getHrSessionContext().catch(() => null);
   const admin = getAdminClient();
   const { data: job } = await admin
     .from("job_postings")
     .select(
-      "id, tenant_id, department_id, target_job_level, default_supervisor_id, shift_start, shift_end, work_days, schedule_type, rest_days_type, default_supervisor:employees!default_supervisor_id(id, job_title, job_level, profile:profiles!profile_id(first_name, last_name)), offer_letter_settings"
+      "id, title, work_setup, policy_tag_ids, hr_policy_request_note, tenant_id, department_id, salary_min, salary_max, target_job_level, default_supervisor_id, shift_start, shift_end, work_days, schedule_type, rest_days_type, role_policies, default_supervisor:employees!default_supervisor_id(id, job_title, job_level, profile:profiles!profile_id(first_name, last_name)), offer_letter_settings"
     )
     .eq("id", jobId)
     .maybeSingle();
 
-  const tenantId = (job as { tenant_id?: string | null } | null)?.tenant_id ?? null;
-  const { supervisorCandidates } = await fetchDepartmentsAndSupervisors(tenantId);
+  const tenantId = (job as { tenant_id?: string | null } | null)?.tenant_id ?? hrSession?.tenant_id ?? null;
+  const [{ supervisorCandidates }, { data: tenantRow }] = await Promise.all([
+    fetchDepartmentsAndSupervisors(tenantId),
+    tenantId
+      ? admin.from("tenants").select("*").eq("id", tenantId).maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
   const targetJobLevel = normalizeJobLevel(
     (job as { target_job_level?: string | null } | null)?.target_job_level
   );
@@ -882,6 +827,52 @@ export async function getOfferHierarchyContext(jobId: string): Promise<{
     ? canHr(hrSession.hr_role, "offers:draft", hrSession.is_tenant_owner)
     : false;
 
+  const companyPolicies = normalizeCompanyPolicies(
+    (tenantRow as { company_policies?: unknown } | null)?.company_policies
+  );
+  const rolePoliciesRaw = normalizeRolePolicies(
+    (job as { role_policies?: unknown } | null)?.role_policies ?? settings?.role_policies
+  );
+  const policyTagIds = Array.isArray(
+    (job as { policy_tag_ids?: unknown } | null)?.policy_tag_ids
+  )
+    ? ((job as { policy_tag_ids?: string[] }).policy_tag_ids as string[])
+    : [];
+  const tenantRowFull = (tenantRow ?? {}) as Record<string, unknown>;
+  const roleClauseLibrary = normalizeRoleClauseLibrary(
+    tenantRowFull.role_clause_library ??
+      (tenantRowFull.company_policies &&
+      typeof tenantRowFull.company_policies === "object"
+        ? (tenantRowFull.company_policies as Record<string, unknown>).role_clause_library
+        : null)
+  );
+  const rolePolicies = mergePolicyTagsIntoRolePolicies({
+    tagIds: policyTagIds,
+    library: roleClauseLibrary,
+    baseRolePolicies: rolePoliciesRaw,
+    title: (job as { title?: string | null } | null)?.title,
+    department,
+    workSetup: (job as { work_setup?: string | null } | null)?.work_setup,
+  });
+  const hrPolicyRequestNote =
+    ((job as { hr_policy_request_note?: string | null } | null)?.hr_policy_request_note ?? "")
+      .toString()
+      .trim() || null;
+  const defaultHrSignatoryName =
+    (typeof tenantRowFull.default_hr_signatory_name === "string" &&
+      tenantRowFull.default_hr_signatory_name.trim()) ||
+    companyPolicies.default_hr_signatory_name ||
+    null;
+  const defaultHrSignatoryTitle =
+    (typeof tenantRowFull.default_hr_signatory_title === "string" &&
+      tenantRowFull.default_hr_signatory_title.trim()) ||
+    companyPolicies.default_hr_signatory_title ||
+    null;
+  const offerNotes =
+    typeof settings?.offerNotes === "string" && settings.offerNotes.trim()
+      ? settings.offerNotes.trim()
+      : null;
+
   return {
     targetJobLevel,
     targetJobLevelLabel: JOB_LEVEL_LABELS[targetJobLevel],
@@ -908,27 +899,151 @@ export async function getOfferHierarchyContext(jobId: string): Promise<{
     canSendStandardOffer,
     canApproveAndSendOffers,
     canSubmitRecommendation,
+    salaryMin: (job as { salary_min?: number | null } | null)?.salary_min ?? null,
+    salaryMax: (job as { salary_max?: number | null } | null)?.salary_max ?? null,
+    companyPolicies,
+    rolePolicies,
+    offerNotes,
+    policyTagIds,
+    roleClauseLibrary,
+    hrPolicyRequestNote,
+    defaultHrSignatoryName,
+    defaultHrSignatoryTitle,
+    isHrAdminOrGeneralist: canApproveAndSendOffers,
   };
 }
 
 // Update fields on an existing draft offer. Accepts a partial updates object.
 export async function updateOfferDraft(offerId: string, updates: Record<string, unknown>) {
   const hrSession = await getHrSessionContext().catch(() => null);
-  if (hrSession && !canHr(hrSession.hr_role, "offers:approve_and_send", hrSession.is_tenant_owner)) {
+  const canApprove = hrSession
+    ? canHr(hrSession.hr_role, "offers:approve_and_send", hrSession.is_tenant_owner)
+    : true;
+  const canStandard = hrSession
+    ? canHr(hrSession.hr_role, "offers:send_standard", hrSession.is_tenant_owner)
+    : true;
+  if (!canApprove && !canStandard) {
     return {
       success: false,
-      error: "Forbidden: Only HR Admin or HR Generalist can edit binding offer terms.",
+      error: "Forbidden: You do not have permission to edit offer terms.",
     };
+  }
+
+  if (!canApprove) {
+    // Recruiters: operational terms only. Legal snapshots & probation cap are HR Admin governed.
+    const allowed = new Set([
+      "salary",
+      "start_date",
+      "work_setup",
+      "work_mode",
+      "work_location_id",
+      "department",
+      "shift_start",
+      "shift_end",
+      "work_days",
+      "financial_package",
+      "job_metadata",
+    ]);
+    updates = Object.fromEntries(
+      Object.entries(updates).filter(([key]) => allowed.has(key))
+    );
+    if (updates.job_metadata && typeof updates.job_metadata === "object") {
+      const {
+        company_policies_snapshot: _c,
+        role_policies_snapshot: _r,
+        ...safeMeta
+      } = updates.job_metadata as Record<string, unknown>;
+      void _c;
+      void _r;
+      updates.job_metadata = safeMeta;
+    }
+  }
+
+  if (updates.probation_days !== undefined) {
+    const probCheck = validateProbationaryPeriodCap({
+      employmentStatus: "probationary",
+      probationDays: updates.probation_days as number,
+    });
+    if (!probCheck.valid) {
+      return {
+        success: false,
+        error: probCheck.error,
+      };
+    }
+  }
+
+  if (updates.job_metadata && typeof updates.job_metadata === "object") {
+    const metaObj = updates.job_metadata as Record<string, unknown>;
+    if (metaObj.draft_manually_edited !== false) {
+      updates.job_metadata = {
+        ...metaObj,
+        draft_manually_edited: true,
+      };
+    }
   }
 
   const admin = getAdminClient();
 
-  const { data, error } = await admin
+  const { data: existingOffer } = await admin
     .from("job_offers")
-    .update({ ...updates, updated_at: new Date().toISOString() })
+    .select("id, status")
+    .eq("id", offerId)
+    .maybeSingle<{ id: string; status?: string | null }>();
+
+  const existingStatusUpper = String(existingOffer?.status ?? "")
+    .trim()
+    .toUpperCase();
+  if (
+    [
+      "SENT",
+      "CANDIDATE_SIGNED",
+      "FULLY_SIGNED",
+      "SIGNED",
+      "ACCEPTED",
+      "HIRED",
+      "HIRE_CONFIRMED",
+      "EXPIRED",
+    ].includes(existingStatusUpper)
+  ) {
+    return {
+      success: false,
+      error:
+        "Issued Contract Locked — Any adjustments require an HR Admin–approved Revision (v2).",
+    };
+  }
+
+  let { data, error } = await admin
+    .from("job_offers")
+    .update({
+      ...updates,
+      contract_pdf_path: null,
+      contract_sha256: null,
+      updated_at: new Date().toISOString(),
+    })
     .eq("id", offerId)
     .select()
     .single();
+
+  if (
+    error &&
+    (error.message?.includes("company_policies_snapshot") ||
+      error.message?.includes("role_policies_snapshot") ||
+      error.message?.includes("schema cache"))
+  ) {
+    const {
+      company_policies_snapshot: _cps,
+      role_policies_snapshot: _rps,
+      ...fallbackUpdates
+    } = updates;
+    const retry = await admin
+      .from("job_offers")
+      .update({ ...fallbackUpdates, updated_at: new Date().toISOString() })
+      .eq("id", offerId)
+      .select()
+      .single();
+    data = retry.data;
+    error = retry.error;
+  }
 
   if (error) {
     console.error("updateOfferDraft error:", error);
@@ -938,7 +1053,7 @@ export async function updateOfferDraft(offerId: string, updates: Record<string, 
   return { success: true, offer: data };
 }
 
-// Send an existing draft offer via DocuSeal and finalize records.
+// Send an existing draft offer natively: zero-touch for standard offers, exception approval otherwise.
 export async function sendDraftOffer(jobId: string, applicationId: string, offerId: string) {
   try {
     const hrSession = await getHrSessionContext().catch(() => null);
@@ -954,23 +1069,13 @@ export async function sendDraftOffer(jobId: string, applicationId: string, offer
       : true;
 
     const admin = getAdminClient();
-    const supabase = await createClient();
-
-    const [{ data: offerSnapshot }, { data: jobSnapshot }] =
-      await Promise.all([
-        admin
-          .from("job_offers")
-          .select("id, status, salary, job_metadata")
-          .eq("id", offerId)
-          .maybeSingle(),
-        admin
-          .from("job_postings")
-          .select("id, title, tenant_id, salary_min, offer_letter_settings, docuseal_template_id, created_by")
-          .eq("id", jobId)
-          .maybeSingle(),
-      ]);
 
     if (!canOverrideTerms) {
+      const { data: offerSnapshot } = await admin
+        .from("job_offers")
+        .select("id, status, job_metadata")
+        .eq("id", offerId)
+        .maybeSingle();
       const offerStatus = String(offerSnapshot?.status ?? "").trim().toUpperCase();
       const offerMeta = (offerSnapshot?.job_metadata ?? {}) as Record<string, unknown>;
       const pendingRec = offerMeta.recruiter_recommendation as { status?: string } | undefined;
@@ -985,110 +1090,24 @@ export async function sendDraftOffer(jobId: string, applicationId: string, offer
             "Forbidden: Negotiation approvals and custom offer revisions require HR Admin or HR Generalist approval.",
         };
       }
-
-      const jobOfferSettings = (jobSnapshot?.offer_letter_settings ?? null) as Record<string, unknown> | null;
-      const standardSalary =
-        Number(jobOfferSettings?.phMonthlyBasicSalary || jobSnapshot?.salary_min || 0) || 0;
-      const currentOfferSalary = Number(offerSnapshot?.salary ?? 0) || 0;
-      if (standardSalary > 0 && currentOfferSalary !== standardSalary) {
-        return {
-          success: false,
-          error:
-            "Forbidden: Custom compensation overrides require HR Admin or HR Generalist approval.",
-        };
-      }
     }
 
-    // Dispatch DocuSeal submission
-    const sendResult = await sendOfferWithDocuSeal(jobId, applicationId, offerId);
-    if (!sendResult.success) {
-      console.error(`DocuSeal integration failed: ${sendResult.error}`);
-      return { success: false, error: `Failed to send contract via DocuSeal: ${sendResult.error}` };
+    // Native 7-section PH contract generation (zero-touch within band; exception gate otherwise)
+    const result = await createAndSendJobOfferAction({
+      jobId,
+      applicationId,
+      offerId,
+    });
+    if (!result.success) {
+      return { success: false, error: result.error ?? "Failed to send offer contract." };
     }
 
-    // Create signed_documents placeholder
-    let signedDocId: string;
-    try {
-      const job = jobSnapshot ?? (
-        await supabase
-          .from("job_postings")
-          .select("docuseal_template_id, created_by")
-          .eq("id", jobId)
-          .single()
-      ).data;
-
-      const result = await createSignedDocumentPlaceholderWithTemplateFallback(admin, {
-        applicationId,
-        jobPostingId: jobId,
-        docusealTemplateId: String(job?.docuseal_template_id ?? "").trim(),
-        createdBy: job?.created_by ?? "",
-        signingMethod: "digital",
-        status: "sent",
-        metadata: { job_offer_id: offerId },
-      });
-
-      signedDocId = result.signedDocumentId;
-    } catch (signedDocError) {
-      return {
-        success: false,
-        error: `Failed to create signed_documents placeholder: ${signedDocError instanceof Error ? signedDocError.message : "unknown error"}`,
-      };
-    }
-
-    const docusealUrl = sendResult.url ?? null;
-
-    const { error: signedDocumentUpdateError } = await admin
-      .from("signed_documents")
-      .update({ docuseal_submission_url: docusealUrl, metadata: { job_offer_id: offerId }, updated_at: new Date().toISOString() })
-      .eq("id", signedDocId);
-
-    if (signedDocumentUpdateError) {
-      throw new Error(signedDocumentUpdateError.message);
-    }
-
-    const { error: jobOfferUpdateError } = await admin
-      .from("job_offers")
-      .update({ status: "SENT", updated_at: new Date().toISOString() })
-      .eq("id", offerId);
-
-    if (jobOfferUpdateError) {
-      throw new Error(jobOfferUpdateError.message);
-    }
-
-    const { error: applicationUpdateError } = await admin
-      .from("job_applications")
-      .update({ status: "offer_sent", contract_offer_id: signedDocId, updated_at: new Date().toISOString() })
-      .eq("id", applicationId);
-
-    if (applicationUpdateError) {
-      throw new Error(applicationUpdateError.message);
-    }
-
-    if (!sendResult.handoverNotified) {
-      const fallbackTenantId = jobSnapshot?.tenant_id ?? hrSession?.tenant_id ?? null;
-      await notifyTenantOfferDecisionMakers({
-        tenantId: fallbackTenantId,
-        excludeUserId: hrSession?.id ?? null,
-        type: "offer_letter",
-        title: `Offer Handover: Standard Offer Sent (${jobSnapshot?.title || "Job Role"})`,
-        body: `A standard job offer was sent for ${jobSnapshot?.title || "the role"}. Review the outgoing contract for oversight.`,
-        actionUrl: `/hr/offers/${offerId}`,
-        senderId: hrSession?.id ?? null,
-        actionName: "sendDraftOffer",
-      });
-    }
-
-    revalidatePath(`/hr/applicants`);
-    revalidatePath(`/hr/jobs/${jobId}/applicants`);
-    revalidatePath(`/hr/jobs/${jobId}/applicants/${applicationId}`);
-    revalidatePath(`/hr/offers/${offerId}`);
-    revalidatePath(`/hr/offers/${applicationId}`);
-    revalidatePath(`/job-offer/${applicationId}`);
-    revalidatePath(`/applicant/applications/${applicationId}`);
-    revalidatePath(`/applicant/offer/${applicationId}`);
-    revalidatePath(`/applicant/offer/${applicationId}/sign`);
-
-    return { success: true, offerId, signedDocId, docusealUrl };
+    return {
+      success: true,
+      offerId: result.offerId ?? offerId,
+      pendingApproval: Boolean(result.pendingApproval),
+      contractSha256: result.contractSha256 ?? null,
+    };
   } catch (err) {
     console.error("sendDraftOffer: failed to finalize offer", err);
     return {
@@ -1097,6 +1116,7 @@ export async function sendDraftOffer(jobId: string, applicationId: string, offer
     };
   }
 }
+
 
 export async function getOfferSummary(
   applicationId: string

@@ -6,15 +6,20 @@ import {
   sendDraftOffer,
   updateOfferDraft,
 } from "@/app/(auth)/actions/offer-actions";
-import { getDocusealBaseUrl } from "@/lib/docuseal";
 import {
   notifyJobCreator,
   notifyTenantOfferDecisionMakers,
   sendNotification,
 } from "@/lib/notifications";
 import { canHr } from "@/lib/rbac/permissions";
+import { getHrSessionContext } from "@/lib/rbac/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import {
+  formatOfferExpirationPht,
+  isOfferExpiredByTime,
+  resolveOfferExpiresAt,
+} from "@/lib/offer-expiration";
 
 const ALLOWED_NEGOTIATION_FIELDS = [
   "salary",
@@ -218,72 +223,8 @@ async function verifyHrAndTenant(
   };
 }
 
-function extractDocusealSlug(url: string | null | undefined): string | null {
-  if (!url) return null;
-  const match = url.match(/\/(?:embed\/)?s\/([^/?#]+)/i);
-  return match?.[1] ?? null;
-}
-
-async function archiveDocusealSubmissionBestEffort(offer: ActiveOfferRecord): Promise<void> {
-  try {
-    const apiKey = process.env.DOCUSEAL_API_KEY?.trim();
-    if (!apiKey) return;
-
-    const baseUrl = getDocusealBaseUrl();
-    let submissionId: string | number | null = offer.docuseal_submission_id?.trim() || null;
-
-    if (!submissionId && offer.latest_docuseal_url) {
-      const slug = extractDocusealSlug(offer.latest_docuseal_url);
-      if (slug) {
-        const subRes = await fetch(`${baseUrl}/submitters?slug=${encodeURIComponent(slug)}`, {
-          method: "GET",
-          headers: {
-            "X-Auth-Token": apiKey,
-            "Content-Type": "application/json",
-          },
-          cache: "no-store",
-        });
-
-        if (subRes.ok) {
-          const payload = (await subRes.json()) as
-            | { data?: Array<{ submission_id?: number; id?: number }> }
-            | Array<{ submission_id?: number; id?: number }>;
-          const list = Array.isArray(payload) ? payload : payload?.data ?? [];
-          const first = list[0];
-          submissionId = first?.submission_id ?? first?.id ?? null;
-        } else {
-          console.error(
-            "[sendRevisedOffer] Failed to look up DocuSeal submitter for archive:",
-            subRes.status,
-            subRes.statusText
-          );
-        }
-      }
-    }
-
-    if (!submissionId) return;
-
-    const archiveRes = await fetch(
-      `${baseUrl}/submissions/${encodeURIComponent(String(submissionId))}`,
-      {
-        method: "DELETE",
-        headers: {
-          "X-Auth-Token": apiKey,
-          "Content-Type": "application/json",
-        },
-      }
-    );
-
-    if (!archiveRes.ok) {
-      console.error(
-        "[sendRevisedOffer] DocuSeal submission archive returned non-OK:",
-        archiveRes.status,
-        archiveRes.statusText
-      );
-    }
-  } catch (err) {
-    console.error("[sendRevisedOffer] Failed to archive old DocuSeal submission:", err);
-  }
+async function archiveDocusealSubmissionBestEffort(_offer: ActiveOfferRecord): Promise<void> {
+  // Phase 4C: Native in-app contract PDF & e-signature cutover (no external DocuSeal calls)
 }
 
 export async function submitOfferNegotiation(
@@ -343,16 +284,42 @@ export async function submitOfferNegotiation(
     const { data: activeOffer, error: offerError } = await admin
       .from("job_offers")
       .select(
-        "id, application_id, job_id, status, version_id, is_active, salary, start_date, work_setup, work_mode, probation_days, job_metadata, metadata"
+        "id, application_id, job_id, status, version_id, is_active, salary, start_date, work_setup, work_mode, probation_days, expires_at, job_metadata, metadata"
       )
       .eq("application_id", applicationId)
       .eq("is_active", true)
       .order("updated_at", { ascending: false })
       .limit(1)
-      .maybeSingle<ActiveOfferRecord>();
+      .maybeSingle<ActiveOfferRecord & { expires_at?: string | null }>();
 
     if (offerError) {
       return { success: false, error: offerError.message };
+    }
+
+    if (
+      activeOffer &&
+      isOfferExpiredByTime({
+        status: activeOffer.status,
+        expires_at: activeOffer.expires_at ?? null,
+        job_metadata: activeOffer.job_metadata ?? null,
+      })
+    ) {
+      if (String(activeOffer.status ?? "").toUpperCase() !== "EXPIRED") {
+        await admin
+          .from("job_offers")
+          .update({ status: "EXPIRED", updated_at: new Date().toISOString() })
+          .eq("id", activeOffer.id);
+      }
+      const expStr = formatOfferExpirationPht(
+        resolveOfferExpiresAt({
+          expires_at: activeOffer.expires_at ?? null,
+          job_metadata: activeOffer.job_metadata ?? null,
+        })
+      );
+      return {
+        success: false,
+        error: `This job offer expired on ${expStr}. Request a re-issue from the recruiter if the role is still open.`,
+      };
     }
 
     if (!activeOffer || String(activeOffer.status ?? "").toUpperCase() !== "SENT") {
@@ -828,6 +795,74 @@ export async function acceptCounterOffer(negotiationId: string): Promise<ActionR
   }
 }
 
+/**
+ * Allows the applicant to withdraw their pending revision request so they can
+ * sign the active v1 offer as-is.
+ */
+export async function withdrawOfferNegotiationAction(
+  applicationId: string
+): Promise<ActionResult> {
+  try {
+    if (!applicationId) {
+      return { success: false, error: "Application ID is required" };
+    }
+    const supabase = await createClient();
+    const admin = getAdminClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      return { success: false, error: "Unauthorized" };
+    }
+
+    const { data: appRow } = await admin
+      .from("job_applications")
+      .select("id, applicant_id")
+      .eq("id", applicationId)
+      .maybeSingle<{ id: string; applicant_id?: string | null }>();
+
+    if (!appRow || appRow.applicant_id !== user.id) {
+      return {
+        success: false,
+        error: "Forbidden: only the applicant can withdraw this revision request",
+      };
+    }
+
+    const nowIso = new Date().toISOString();
+    await admin
+      .from("job_offer_negotiations")
+      .update({
+        status: "rejected",
+        hr_comment: "Withdrawn by candidate to accept original offer.",
+        resolved_at: nowIso,
+      })
+      .eq("application_id", applicationId)
+      .eq("status", "pending");
+
+    await admin
+      .from("job_offers")
+      .update({
+        status: "WITHDRAWN",
+        is_active: false,
+        updated_at: nowIso,
+      })
+      .eq("application_id", applicationId)
+      .eq("status", "PENDING_APPROVAL");
+
+    revalidatePath(`/applicant/offer/${applicationId}`);
+    revalidatePath(`/hr/offers/${applicationId}`);
+    revalidatePath("/hr/offers");
+
+    return { success: true };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to withdraw revision request.",
+    };
+  }
+}
+
 export async function sendRevisedOffer(applicationId: string): Promise<ActionResult> {
   try {
     if (!applicationId) {
@@ -837,6 +872,15 @@ export async function sendRevisedOffer(applicationId: string): Promise<ActionRes
     const authCheck = await verifyHrAndTenant(applicationId);
     if (!authCheck.ok) {
       return { success: false, error: authCheck.error };
+    }
+
+    const hrCtx = await getHrSessionContext();
+    if (!hrCtx || hrCtx.hr_role !== "hr_admin") {
+      return {
+        success: false,
+        error:
+          "Forbidden: Only HR Admin can approve and re-issue revised job offers",
+      };
     }
 
     const admin = getAdminClient();

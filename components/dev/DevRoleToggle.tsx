@@ -3,7 +3,10 @@
 import { useEffect, useState, useTransition } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { toggleDevUserRole } from "@/app/actions/dev-role-toggle";
+import {
+  switchDevHrSubRoleAction,
+  toggleDevUserRole,
+} from "@/app/actions/dev-role-toggle";
 import { createClient } from "@/lib/supabase/client";
 import {
   canHr,
@@ -140,44 +143,13 @@ export default function DevRoleToggle({
   const handleSubRoleSwitch = (nextHrRole: HrSubRole) => {
     startTransition(async () => {
       const supabase = createClient();
-      let targetUserId = currentUserId;
+      const result = await switchDevHrSubRoleAction(
+        nextHrRole,
+        email?.trim() || undefined
+      );
 
-      const trimmedEmail = email?.trim();
-      if (trimmedEmail) {
-        const { data: targetProfile, error: lookupError } = (await supabase
-          .from("profiles")
-          .select("id")
-          .eq("email", trimmedEmail)
-          .maybeSingle()) as {
-          data: { id: string } | null;
-          error: { message?: string } | null;
-        };
-
-        if (lookupError || !targetProfile?.id) {
-          const message =
-            lookupError?.message ?? `No profile was found for ${trimmedEmail}.`;
-          onError?.(message);
-          toast.error(message);
-          return;
-        }
-        targetUserId = targetProfile.id;
-      }
-
-      if (!targetUserId) {
-        const message = "No authenticated user was found.";
-        onError?.(message);
-        toast.error(message);
-        return;
-      }
-
-      const { error } = await supabase.rpc("dev_toggle_user_role", {
-        target_user_id: targetUserId,
-        new_role: "hr_manager",
-        new_hr_role: nextHrRole,
-      });
-
-      if (error) {
-        const message = error.message || "Failed to switch HR sub-role.";
+      if (!result.success) {
+        const message = result.error ?? "Failed to switch HR sub-role.";
         onError?.(message);
         toast.error(message);
         return;
@@ -185,13 +157,15 @@ export default function DevRoleToggle({
 
       setActiveRole("hr_manager");
       setActiveHrRole(nextHrRole);
-      await supabase.auth.refreshSession();
+      if (result.isCurrentUser) {
+        await supabase.auth.refreshSession();
+      }
       const label = HR_ROLE_LABELS[nextHrRole];
       const message = `HR sub-role switched to ${label}.`;
       onSuccess?.(message);
       toast.success(message);
 
-      if (!isCurrentHrRouteAllowed(pathname, nextHrRole)) {
+      if (result.isCurrentUser && !isCurrentHrRouteAllowed(pathname, nextHrRole)) {
         router.push(getDefaultHrLandingPath(nextHrRole));
       }
       router.refresh();

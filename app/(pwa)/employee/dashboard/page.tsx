@@ -74,8 +74,6 @@ export default async function EmployeeDashboardPage({
     .eq("id", user.id)
     .single<Pick<Profile, "role" | "first_name" | "last_name">>();
 
-  if (profile && profile.role !== "employee") redirect("/applicant/dashboard");
-
   const admin = getAdminClient();
 
   const { data: employee } = await admin
@@ -84,6 +82,19 @@ export default async function EmployeeDashboardPage({
     .eq("profile_id", user.id)
     .eq("employment_status", "active")
     .maybeSingle();
+
+  if (profile && profile.role !== "employee" && !employee) {
+    const { data: separatedCheck } = await admin
+      .from("employees")
+      .select("id")
+      .eq("profile_id", user.id)
+      .eq("employment_status", "separated")
+      .limit(1)
+      .maybeSingle();
+    if (!separatedCheck) {
+      redirect("/applicant/dashboard");
+    }
+  }
 
   if (!employee) {
     const { data: separatedEmp } = await admin

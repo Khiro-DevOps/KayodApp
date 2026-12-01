@@ -92,6 +92,10 @@ export default function HrRegisterFormClient({
   const [inviteFirstName, setInviteFirstName] = useState("");
   const [inviteLastName, setInviteLastName] = useState("");
   const [invitePhone, setInvitePhone] = useState("");
+  const [inviteDob, setInviteDob] = useState("");
+  const [inviteAddress, setInviteAddress] = useState("");
+  const [inviteCity, setInviteCity] = useState("");
+  const [inviteCountry, setInviteCountry] = useState("Philippines");
   const [invitePassword, setInvitePassword] = useState("");
   const [showInvitePassword, setShowInvitePassword] = useState(false);
   const [inviteSubmitting, setInviteSubmitting] = useState(false);
@@ -175,6 +179,10 @@ export default function HrRegisterFormClient({
         firstName: inviteFirstName,
         lastName: inviteLastName,
         phone: invitePhone,
+        dateOfBirth: inviteDob || null,
+        address: inviteAddress || null,
+        city: inviteCity || null,
+        country: inviteCountry || "Philippines",
         password: invitePassword,
       });
 
@@ -422,18 +430,77 @@ export default function HrRegisterFormClient({
               </div>
             </div>
 
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label htmlFor="invitePhone" className="block text-sm font-semibold text-white">
+                  Phone number <span className="font-normal text-indigo-200">(optional)</span>
+                </label>
+                <input
+                  id="invitePhone"
+                  type="tel"
+                  value={invitePhone}
+                  onChange={(e) => setInvitePhone(e.target.value)}
+                  placeholder="09XXXXXXXXX"
+                  className={navyInputClass}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="inviteDob" className="block text-sm font-semibold text-white">
+                  Date of birth <span className="font-normal text-indigo-200">(optional)</span>
+                </label>
+                <input
+                  id="inviteDob"
+                  type="date"
+                  value={inviteDob}
+                  onChange={(e) => setInviteDob(e.target.value)}
+                  className={navyInputClass}
+                />
+              </div>
+            </div>
+
             <div className="space-y-1.5">
-              <label htmlFor="invitePhone" className="block text-sm font-semibold text-white">
-                Phone number <span className="font-normal text-indigo-200">(optional)</span>
+              <label htmlFor="inviteAddress" className="block text-sm font-semibold text-white">
+                Street address <span className="font-normal text-indigo-200">(optional)</span>
               </label>
               <input
-                id="invitePhone"
-                type="tel"
-                value={invitePhone}
-                onChange={(e) => setInvitePhone(e.target.value)}
-                placeholder="09XXXXXXXXX"
+                id="inviteAddress"
+                type="text"
+                value={inviteAddress}
+                onChange={(e) => setInviteAddress(e.target.value)}
+                placeholder="Building, street, barangay"
                 className={navyInputClass}
               />
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label htmlFor="inviteCity" className="block text-sm font-semibold text-white">
+                  City <span className="font-normal text-indigo-200">(optional)</span>
+                </label>
+                <input
+                  id="inviteCity"
+                  type="text"
+                  value={inviteCity}
+                  onChange={(e) => setInviteCity(e.target.value)}
+                  placeholder="e.g. Makati City"
+                  className={navyInputClass}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="inviteCountry" className="block text-sm font-semibold text-white">
+                  Country
+                </label>
+                <input
+                  id="inviteCountry"
+                  type="text"
+                  value={inviteCountry}
+                  onChange={(e) => setInviteCountry(e.target.value)}
+                  placeholder="Philippines"
+                  className={navyInputClass}
+                />
+              </div>
             </div>
 
             <div className="space-y-1.5">

@@ -1,6 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { requireHrPermission } from "@/lib/rbac/server";
+import { enforceOfferExpirationIfLapsed } from "@/app/actions/offers";
+import { resolveOfferExpiresAt } from "@/lib/offer-expiration";
 import { ApplicationsHubClient } from "./applications-client";
 import type { ApplicationHubCard } from "./applications-kanban-board";
 import { getHrJobScope, getTenantTeamNamesMap, resolveOwnerName } from "@/lib/hr-job-scope";
@@ -149,20 +151,63 @@ export default async function HRApplicantsHubPage({
     if (appIds.length > 0) {
       const { data: offerRows } = await admin
         .from("job_offers")
-        .select("application_id, status, is_active, updated_at")
+        .select(
+          "id, application_id, status, expires_at, candidate_signed_at, hr_countersigned_at, job_metadata, is_active, updated_at"
+        )
         .in("application_id", appIds)
         .order("is_active", { ascending: false })
         .order("updated_at", { ascending: false });
 
-      const offerStatusByAppId = new Map<string, string>();
+      const offerByAppId = new Map<
+        string,
+        {
+          id: string;
+          status: string;
+          expiresAt: string | null;
+          candidateSignedAt: string | null;
+          hrCountersignedAt: string | null;
+        }
+      >();
       for (const row of offerRows ?? []) {
-        const r = row as { application_id?: string | null; status?: string | null };
-        if (r.application_id && r.status && !offerStatusByAppId.has(r.application_id)) {
-          offerStatusByAppId.set(r.application_id, r.status);
+        const r = row as Record<string, unknown>;
+        const appId = typeof r.application_id === "string" ? r.application_id : null;
+        if (!appId || offerByAppId.has(appId)) continue;
+        await enforceOfferExpirationIfLapsed(r, admin);
+        const status = typeof r.status === "string" ? r.status : "";
+        const meta =
+          r.job_metadata && typeof r.job_metadata === "object"
+            ? (r.job_metadata as Record<string, unknown>)
+            : null;
+        const expiresAt = resolveOfferExpiresAt({
+          expires_at: typeof r.expires_at === "string" ? r.expires_at : null,
+          job_metadata: meta,
+        });
+        const candidateSignedAt =
+          (typeof r.candidate_signed_at === "string" ? r.candidate_signed_at : null) ??
+          (typeof meta?.candidate_signed_at === "string" ? meta.candidate_signed_at : null);
+        const hrCountersignedAt =
+          (typeof r.hr_countersigned_at === "string" ? r.hr_countersigned_at : null) ??
+          (typeof meta?.hr_countersigned_at === "string" ? meta.hr_countersigned_at : null);
+        if (status) {
+          offerByAppId.set(appId, {
+            id: String(r.id ?? ""),
+            status,
+            expiresAt,
+            candidateSignedAt,
+            hrCountersignedAt,
+          });
         }
       }
       for (const app of applications) {
-        app.offer_status = offerStatusByAppId.get(app.id) ?? null;
+        const info = offerByAppId.get(app.id);
+        app.offer_status = info?.status ?? null;
+        (app as unknown as { offer_id?: string | null }).offer_id = info?.id ?? null;
+        (app as unknown as { offer_expires_at?: string | null }).offer_expires_at =
+          info?.expiresAt ?? null;
+        (app as unknown as { offer_candidate_signed_at?: string | null }).offer_candidate_signed_at =
+          info?.candidateSignedAt ?? null;
+        (app as unknown as { offer_hr_countersigned_at?: string | null }).offer_hr_countersigned_at =
+          info?.hrCountersignedAt ?? null;
       }
     }
 
@@ -233,6 +278,25 @@ export default async function HRApplicantsHubPage({
     console.log("[applicants-debug] rows dropped by mapping", []);
   }
 
+  let hasHrSignatureOnFile = false;
+  if (tenantId) {
+    const { data: tSig } = await admin
+      .from("tenants")
+      .select("default_hr_signatory_signature_path, company_policies")
+      .eq("id", tenantId)
+      .maybeSingle<{
+        default_hr_signatory_signature_path?: string | null;
+        company_policies?: Record<string, unknown> | null;
+      }>();
+    hasHrSignatureOnFile = Boolean(
+      (typeof tSig?.default_hr_signatory_signature_path === "string" &&
+        tSig.default_hr_signatory_signature_path.trim()) ||
+        (typeof tSig?.company_policies?.default_hr_signatory_signature_path ===
+          "string" &&
+          tSig.company_policies.default_hr_signatory_signature_path.trim())
+    );
+  }
+
   return (
     <div className="w-full px-4 sm:px-6 lg:px-8 py-6">
       <ApplicationsHubClient
@@ -240,6 +304,8 @@ export default async function HRApplicantsHubPage({
         activeJobs={activeJobs}
         currentCompanyId={tenantId ?? ""}
         currentUserId={user.id}
+        currentHrRole={ctx.hr_role ?? "recruiter"}
+        hasHrSignatureOnFile={hasHrSignatureOnFile}
         initialScope={initialScope}
         initialJobId={initialJobParam}
       />

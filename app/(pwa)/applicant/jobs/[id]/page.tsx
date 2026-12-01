@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect, notFound } from "next/navigation";
-import { effectiveRole } from "@/lib/roles";
+import { resolveUserRoutingContext } from "@/lib/offboarding-server";
 import type { JobPosting, Profile, Resume } from "@/lib/types";
 import JobDetailContent from "@/components/jobs/job-detail-content";
 import { computeCanonicalJobMatch } from "@/lib/match-scoring";
@@ -28,9 +28,10 @@ export default async function ApplicantJobDetailsPage({
 
   const { data: existingApplication } = await supabase
     .from("job_applications")
-    .select("id, match_score")
+    .select("id, status, match_score")
     .eq("applicant_id", user.id)
     .eq("job_id", id)
+    .neq("status", "withdrawn")
     .maybeSingle();
 
   const hasApplied = !!existingApplication;
@@ -44,8 +45,8 @@ export default async function ApplicantJobDetailsPage({
     .eq("id", user.id)
     .single<Pick<Profile, "role" | "city_id" | "province_id" | "work_setup" | "city">>();
 
-  const role = effectiveRole(profile?.role, authRole);
-  const isCandidate = role === "candidate";
+  const routing = await resolveUserRoutingContext(user.id, authRole);
+  const isCandidate = routing.role === "candidate";
 
   let matchScore = (existingApplication?.match_score as number | null) ?? null;
 

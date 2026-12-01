@@ -7,7 +7,10 @@ import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { canHr } from "@/lib/rbac/permissions";
 import { getHrSessionContext } from "@/lib/rbac/server";
-import { sendNotification } from "@/lib/notifications";
+import {
+  resolveHrNotificationRecipients,
+  sendNotification,
+} from "@/lib/notifications";
 import {
   DISCIPLINARY_SANCTIONS,
   OFFENSE_CATEGORIES,
@@ -149,24 +152,19 @@ async function notifyTenantHrAdmins(params: {
   body: string;
   actionUrl: string;
 }) {
-  const admin = getAdminClient();
-  const { data: hrProfiles } = await admin
-    .from("profiles")
-    .select("id, hr_role, role")
-    .eq("tenant_id", params.tenantId)
-    .in("role", ["hr_manager", "hr", "admin"]);
-
-  const recipients = (hrProfiles ?? []).filter((p) => {
-    const hrRole = (p as { hr_role?: string | null }).hr_role ?? "hr_admin";
-    return hrRole === "hr_admin" || hrRole === "hr_generalist";
+  const recipientIds = await resolveHrNotificationRecipients({
+    tenantId: params.tenantId,
+    domain: "incident_report",
+    excludeUserId: params.senderId,
   });
 
   await Promise.all(
-    recipients.map((r) =>
+    recipientIds.map((recipientId) =>
       sendNotification({
-        recipientId: (r as { id: string }).id,
+        recipientId,
         senderId: params.senderId,
         type: "general",
+        portalScope: "hr",
         title: params.title,
         body: params.body,
         actionUrl: params.actionUrl,

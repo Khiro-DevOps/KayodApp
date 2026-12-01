@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/server";
-import { effectiveRole } from "@/lib/roles";
+import { resolveUserRoutingContext } from "@/lib/offboarding-server";
 import type { Profile } from "@/lib/types";
 
 import PwaShell from "@/components/layout/pwa-shell";
@@ -22,13 +22,16 @@ export default async function ApplicantLayout({
 
   const rawMetadata = ((user as { raw_user_meta_data?: Record<string, unknown> }).raw_user_meta_data ?? {}) as Record<string, unknown>;
   const authRole = (user.user_metadata?.role ?? rawMetadata.role) as string | undefined;
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("role, first_name, last_name")
-    .eq("id", user.id)
-    .maybeSingle<Pick<Profile, "role" | "first_name" | "last_name">>();
+  const [{ data: profile }, routing] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select("role, first_name, last_name")
+      .eq("id", user.id)
+      .maybeSingle<Pick<Profile, "role" | "first_name" | "last_name">>(),
+    resolveUserRoutingContext(user.id, authRole),
+  ]);
 
-  const role = effectiveRole(profile?.role, authRole);
+  const role = routing.role;
 
   if (role === "employee") {
     redirect("/employee/dashboard");

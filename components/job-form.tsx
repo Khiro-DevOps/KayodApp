@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { toast } from "sonner";
 import { JOB_INDUSTRIES } from "@/lib/constants";
 import { DEFAULT_REQUIRED_DOCUMENTS } from "@/lib/pre-employment-defaults";
 import type { RequiredDocumentDraft } from "@/lib/pre-employment-actions";
@@ -33,6 +34,13 @@ import {
   type LeaveEligibility,
   type LeavePolicyType,
 } from "@/lib/leave-policy";
+import {
+  buildSuggestedRolePolicies,
+  DEFAULT_ROLE_CLAUSE_LIBRARY,
+  mergePolicyTagsIntoRolePolicies,
+  POLICY_CONTRACT_SECTION_META,
+  type RolePolicyClauseTag,
+} from "@/lib/job-offer-contract-pdf";
 
 const WORK_MODE_OPTIONS = [
   { value: "onsite", label: "On-Site" },
@@ -104,6 +112,12 @@ export type JobFormValues = {
   sickLeaveDays?: number | null;
   serviceIncentiveLeaveDays?: number | null;
   leaveEligibility?: LeaveEligibility | null;
+  roleProbationaryKpis?: string | null;
+  roleWorkAndEquipmentPolicy?: string | null;
+  roleConfidentialityAndIp?: string | null;
+  roleAdditionalClauses?: string | null;
+  policyTagIds?: string[] | null;
+  hrPolicyRequestNote?: string | null;
 };
 
 type JobFormProps = {
@@ -121,6 +135,9 @@ type JobFormProps = {
   departments?: Array<{ id: string; name: string }>;
   supervisorCandidates?: SupervisorCandidate[];
   tenantId?: string | null;
+  roleClauseLibrary?: RolePolicyClauseTag[];
+  hrRole?: string | null;
+  isTenantOwner?: boolean;
 };
 
 function toCsvSkills(value?: string[] | string | null) {
@@ -143,7 +160,67 @@ export default function JobForm({
   departments = [],
   supervisorCandidates = [],
   tenantId = null,
+  roleClauseLibrary = DEFAULT_ROLE_CLAUSE_LIBRARY,
+  hrRole = "hr_admin",
+  isTenantOwner = false,
 }: JobFormProps) {
+  const canEditLegalClauses =
+    Boolean(isTenantOwner) ||
+    hrRole === "hr_admin" ||
+    hrRole === "hr_generalist";
+
+  const activeClauseLibrary = useMemo(
+    () =>
+      (Array.isArray(roleClauseLibrary)
+        ? roleClauseLibrary
+        : DEFAULT_ROLE_CLAUSE_LIBRARY
+      ).filter((c) => c.is_active !== false),
+    [roleClauseLibrary]
+  );
+
+  const [jobTitleValue, setJobTitleValue] = useState<string>(
+    initialValues?.title ?? ""
+  );
+  const [selectedPolicyTagIds, setSelectedPolicyTagIds] = useState<string[]>(
+    () => {
+      if (
+        Array.isArray(initialValues?.policyTagIds) &&
+        initialValues.policyTagIds.length > 0
+      ) {
+        return initialValues.policyTagIds;
+      }
+      return buildSuggestedRolePolicies({
+        title: initialValues?.title,
+        department: initialValues?.phDepartment,
+        workMode: initialValues?.workMode,
+        employmentType: initialValues?.employmentType,
+        industry: initialValues?.industry,
+        skills: initialValues?.skills,
+        jobLevel: initialValues?.targetJobLevel,
+        library: activeClauseLibrary,
+      }).suggestedTagIds;
+    }
+  );
+  const [hrPolicyRequestNote, setHrPolicyRequestNote] = useState<string>(
+    initialValues?.hrPolicyRequestNote ?? ""
+  );
+  const [roleProbationaryKpis, setRoleProbationaryKpis] = useState<string>(
+    initialValues?.roleProbationaryKpis ?? ""
+  );
+  const [roleWorkAndEquipmentPolicy, setRoleWorkAndEquipmentPolicy] =
+    useState<string>(initialValues?.roleWorkAndEquipmentPolicy ?? "");
+  const [roleConfidentialityAndIp, setRoleConfidentialityAndIp] =
+    useState<string>(initialValues?.roleConfidentialityAndIp ?? "");
+  const [roleAdditionalClauses, setRoleAdditionalClauses] = useState<string>(
+    initialValues?.roleAdditionalClauses ?? ""
+  );
+  const [autoMatchCategory, setAutoMatchCategory] = useState<string | null>(
+    null
+  );
+  const [autoMatchNotice, setAutoMatchNotice] = useState<{
+    type: "empty" | "no_match";
+    message: string;
+  } | null>(null);
   const initialScheduleType: "fixed" | "rotating" =
     initialValues?.scheduleType === "rotating" || initialValues?.scheduleType === "flexible"
       ? "rotating"
@@ -418,7 +495,8 @@ export default function JobForm({
                   name="title"
                   type="text"
                   required
-                  defaultValue={initialValues?.title ?? ""}
+                  value={jobTitleValue}
+                  onChange={(e) => setJobTitleValue(e.target.value)}
                   placeholder="e.g. Senior Frontend Developer"
                   className={`w-full rounded-xl border bg-white px-4 py-2.5 text-sm text-slate-900 outline-none transition-colors ${fieldErrorRing("title")}`}
                 />
@@ -886,6 +964,411 @@ export default function JobForm({
               </div>
             </section>
 
+            {/* Tier 2 — Role-Specific Contract Policies & Clauses */}
+            <section className="rounded-2xl border border-indigo-200/80 bg-white p-6 shadow-sm space-y-5">
+              {/* Tier 1 Inheritance Banner */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/85 px-3.5 py-2.5">
+                <div className="flex items-center gap-2 text-xs font-bold text-emerald-950">
+                  <span className="inline-block h-2 w-2 rounded-full bg-emerald-600" />
+                  Automatically inherits Company-Wide Policies (Tier 1) from Policies &amp; Clauses.
+                </div>
+                <Link
+                  href="/hr/policies"
+                  className="text-[11px] font-bold text-[#1C1A4E] underline hover:text-indigo-800"
+                >
+                  View Policies &amp; Clauses &rarr;
+                </Link>
+              </div>
+
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#1C1A4E] mb-1">
+                    Tier 2 — Role-Specific Policy Tags &amp; Clauses
+                  </div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    Role-Specific Contract Policies &amp; Clauses
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Select pre-approved Role Policy Tags so Recruiters can brief candidates during interviews and issue zero-touch contracts within the approved salary range.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    if (activeClauseLibrary.length === 0) {
+                      const emptyMsg =
+                        "Your Role Clause Library has 0 active tags. Add or load starter clauses in Policies & Clauses (/hr/policies).";
+                      setSelectedPolicyTagIds([]);
+                      setAutoMatchCategory(null);
+                      setAutoMatchNotice({ type: "empty", message: emptyMsg });
+                      toast.info(emptyMsg);
+                      return;
+                    }
+
+                    const formEl = e.currentTarget.form;
+                    const fd = formEl ? new FormData(formEl) : null;
+                    const liveWorkMode =
+                      (fd?.get("work_mode") as string | null) ??
+                      initialValues?.workMode ??
+                      null;
+                    const liveEmploymentType =
+                      (fd?.get("employment_type") as string | null) ??
+                      initialValues?.employmentType ??
+                      null;
+                    const liveIndustry =
+                      (fd?.get("industry") as string | null) ??
+                      initialValues?.industry ??
+                      null;
+                    const liveJobLevel =
+                      (fd?.get("target_job_level") as string | null) ??
+                      initialValues?.targetJobLevel ??
+                      null;
+                    const liveSkills =
+                      (fd?.get("skills") as string | null) ??
+                      toCsvSkills(initialValues?.skills ?? "");
+
+                    const matched = buildSuggestedRolePolicies({
+                      title: jobTitleValue,
+                      department: phDepartment,
+                      workMode: liveWorkMode,
+                      employmentType: liveEmploymentType,
+                      industry: liveIndustry,
+                      skills: liveSkills,
+                      jobLevel: liveJobLevel,
+                      library: activeClauseLibrary,
+                    });
+
+                    if (matched.suggestedTagIds.length === 0) {
+                      const noMatchMsg =
+                        "No specific keyword match found — select applicable tags below";
+                      setSelectedPolicyTagIds([]);
+                      setAutoMatchCategory(null);
+                      setAutoMatchNotice({
+                        type: "no_match",
+                        message: noMatchMsg,
+                      });
+                      toast.info(noMatchMsg);
+                      return;
+                    }
+
+                    setSelectedPolicyTagIds(matched.suggestedTagIds);
+                    setAutoMatchCategory(matched.categoryLabel);
+                    setAutoMatchNotice(null);
+                    toast.success(
+                      `Auto-matched ${matched.suggestedTagIds.length} role policy tag${
+                        matched.suggestedTagIds.length === 1 ? "" : "s"
+                      }`
+                    );
+                    if (canEditLegalClauses) {
+                      setRoleProbationaryKpis(matched.rolePolicies.role_probationary_kpis);
+                      setRoleWorkAndEquipmentPolicy(
+                        matched.rolePolicies.role_work_and_equipment_policy
+                      );
+                      setRoleConfidentialityAndIp(
+                        matched.rolePolicies.role_confidentiality_and_ip
+                      );
+                      setRoleAdditionalClauses(
+                        matched.rolePolicies.role_additional_clauses
+                      );
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#1C1A4E] px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-indigo-950 transition-colors"
+                >
+                  Auto-Match Role Policies
+                </button>
+              </div>
+
+              {autoMatchCategory && (
+                <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2 text-xs font-semibold text-[#1C1A4E]">
+                  Auto-matched Tier 2 Policy Profile:{" "}
+                  <strong>{autoMatchCategory}</strong>
+                </div>
+              )}
+
+              {autoMatchNotice && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/90 px-3.5 py-2.5 text-xs font-medium text-amber-950">
+                  <span>{autoMatchNotice.message}</span>
+                  {autoMatchNotice.type === "empty" && (
+                    <Link
+                      href="/hr/policies?tab=library"
+                      className="font-bold text-[#1C1A4E] underline hover:text-indigo-800"
+                    >
+                      Open Role Clause Library &rarr;
+                    </Link>
+                  )}
+                </div>
+              )}
+
+              {/* Hidden JSON input for selected policy_tag_ids */}
+              <input
+                type="hidden"
+                name="policy_tag_ids_json"
+                value={JSON.stringify(selectedPolicyTagIds)}
+              />
+
+              {/* Policy Tag Selector (Multi-Select Pills/Cards) */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                    Pre-Approved Role Policy Tags ({selectedPolicyTagIds.length} Selected)
+                  </label>
+                  <span className="text-[11px] text-slate-500">
+                    Click tags to attach/detach from this position
+                  </span>
+                </div>
+
+                {activeClauseLibrary.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-amber-300 bg-amber-50/70 p-4 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      No active Role Policy Tags are configured for this tenant. Visit{" "}
+                      <strong>Policies &amp; Clauses</strong> to add or load starter Philippine clauses.
+                    </span>
+                    <Link
+                      href="/hr/policies?tab=library"
+                      className="font-bold text-[#1C1A4E] underline hover:text-indigo-800"
+                    >
+                      Go to /hr/policies &rarr;
+                    </Link>
+                  </div>
+                ) : (
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {activeClauseLibrary.map((tag) => {
+                    const isSelected = selectedPolicyTagIds.includes(tag.id);
+                    const secMeta =
+                      POLICY_CONTRACT_SECTION_META[tag.contract_section] ||
+                      POLICY_CONTRACT_SECTION_META.section_2_operations;
+
+                    return (
+                      <button
+                        key={tag.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedPolicyTagIds((prev) =>
+                            prev.includes(tag.id)
+                              ? prev.filter((id) => id !== tag.id)
+                              : [...prev, tag.id]
+                          );
+                        }}
+                        className={`flex flex-col justify-between rounded-xl border p-3 text-left transition-all ${
+                          isSelected
+                            ? "border-[#1C1A4E] bg-indigo-50/75 ring-1 ring-[#1C1A4E]/20"
+                            : "border-slate-200 bg-white hover:bg-slate-50"
+                        }`}
+                      >
+                        <div className="space-y-1">
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="text-xs font-bold text-[#1C1A4E]">
+                              {tag.label}
+                            </span>
+                            <span
+                              className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                isSelected
+                                  ? "bg-[#1C1A4E] text-white"
+                                  : "bg-slate-100 text-slate-600"
+                              }`}
+                            >
+                              {isSelected ? "Attached" : "Attach"}
+                            </span>
+                          </div>
+                          <span className="inline-block rounded-md bg-white/90 border border-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                            {secMeta.shortLabel}
+                          </span>
+                          <p className="mt-1 line-clamp-2 text-[11px] text-slate-600 leading-relaxed">
+                            {tag.clause_text}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+                )}
+              </div>
+
+              {/* Recruiter Special Clause Request Note OR HR Admin Full Legal Addendum Editor */}
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="hr_policy_request_note"
+                  className="text-xs font-semibold text-slate-700"
+                >
+                  {canEditLegalClauses
+                    ? "Recruiter Special Clause Request Note (Internal Governance Note)"
+                    : "Special Clause Request for HR Admin (Optional)"}
+                </label>
+                <textarea
+                  id="hr_policy_request_note"
+                  name="hr_policy_request_note"
+                  rows={2}
+                  value={hrPolicyRequestNote}
+                  onChange={(e) => setHrPolicyRequestNote(e.target.value)}
+                  placeholder="Need a one-off rule not in the Role Clause Library? Describe it here for HR Admin review..."
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs text-slate-900 outline-none transition-colors focus:border-[#1C1A4E] focus:ring-2 focus:ring-[#1C1A4E]/15"
+                />
+              </div>
+
+              {canEditLegalClauses ? (
+                <div className="space-y-3 border-t border-slate-100 pt-4">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-[#1C1A4E]">
+                      HR Admin Position-Specific Legal Addendum (Optional Overrides)
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      Merged with attached Policy Tags into job_postings.role_policies
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="role_probationary_kpis"
+                        className="text-xs font-semibold text-slate-700"
+                      >
+                        Role-Specific Regularization KPIs (Art. 296 [281])
+                      </label>
+                      <textarea
+                        id="role_probationary_kpis"
+                        name="role_probationary_kpis"
+                        rows={3}
+                        value={roleProbationaryKpis}
+                        onChange={(e) => setRoleProbationaryKpis(e.target.value)}
+                        placeholder="e.g. Complete 95% sprint delivery accuracy, pass 3rd & 5th month code/safety audits..."
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-900 outline-none transition-colors focus:border-[#1C1A4E] focus:ring-2 focus:ring-[#1C1A4E]/15"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="role_work_and_equipment_policy"
+                        className="text-xs font-semibold text-slate-700"
+                      >
+                        Role Work Setup, Equipment &amp; Floor/Field Rules
+                      </label>
+                      <textarea
+                        id="role_work_and_equipment_policy"
+                        name="role_work_and_equipment_policy"
+                        rows={3}
+                        value={roleWorkAndEquipmentPolicy}
+                        onChange={(e) =>
+                          setRoleWorkAndEquipmentPolicy(e.target.value)
+                        }
+                        placeholder="e.g. Production floor clean-desk / no mobile phone rules, managerial device authorization, or company laptop custody..."
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-900 outline-none transition-colors focus:border-[#1C1A4E] focus:ring-2 focus:ring-[#1C1A4E]/15"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="role_confidentiality_and_ip"
+                        className="text-xs font-semibold text-slate-700"
+                      >
+                        Role-Specific Confidentiality, NDA &amp; IP Clauses
+                      </label>
+                      <textarea
+                        id="role_confidentiality_and_ip"
+                        name="role_confidentiality_and_ip"
+                        rows={3}
+                        value={roleConfidentialityAndIp}
+                        onChange={(e) =>
+                          setRoleConfidentialityAndIp(e.target.value)
+                        }
+                        placeholder="e.g. Strict non-disclosure of proprietary source code repositories, client PII, or payroll records..."
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-900 outline-none transition-colors focus:border-[#1C1A4E] focus:ring-2 focus:ring-[#1C1A4E]/15"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="role_additional_clauses"
+                        className="text-xs font-semibold text-slate-700"
+                      >
+                        Additional Role-Specific Contract Clauses
+                      </label>
+                      <textarea
+                        id="role_additional_clauses"
+                        name="role_additional_clauses"
+                        rows={3}
+                        value={roleAdditionalClauses}
+                        onChange={(e) =>
+                          setRoleAdditionalClauses(e.target.value)
+                        }
+                        placeholder="e.g. PRC license maintenance, client site security clearance, or nesting certification terms..."
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-900 outline-none transition-colors focus:border-[#1C1A4E] focus:ring-2 focus:ring-[#1C1A4E]/15"
+                      />
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                /* Recruiter Locked Read-Only Legal Preview */
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-[#1C1A4E]">
+                      Locked Legal Clause Preview (Interview Briefing Summary)
+                    </span>
+                    <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-900">
+                      Legal Body Locked — HR Admin Governed
+                    </span>
+                  </div>
+                  {(() => {
+                    const mergedPreview = mergePolicyTagsIntoRolePolicies({
+                      tagIds: selectedPolicyTagIds,
+                      library: activeClauseLibrary,
+                      baseRolePolicies: {
+                        role_probationary_kpis: roleProbationaryKpis,
+                        role_work_and_equipment_policy:
+                          roleWorkAndEquipmentPolicy,
+                        role_confidentiality_and_ip: roleConfidentialityAndIp,
+                        role_additional_clauses: roleAdditionalClauses,
+                      },
+                      title: jobTitleValue,
+                      department: phDepartment,
+                    });
+                    return (
+                      <div className="grid grid-cols-1 gap-2 text-[11px] text-slate-700">
+                        <div>
+                          <strong className="text-slate-900">
+                            Sec 1 (Probation KPIs):
+                          </strong>{" "}
+                          {mergedPreview.role_probationary_kpis}
+                        </div>
+                        <div>
+                          <strong className="text-slate-900">
+                            Sec 2 (Operations &amp; Floor Rules):
+                          </strong>{" "}
+                          {mergedPreview.role_work_and_equipment_policy}
+                        </div>
+                        <div>
+                          <strong className="text-slate-900">
+                            Sec 5 (Confidentiality &amp; IP):
+                          </strong>{" "}
+                          {mergedPreview.role_confidentiality_and_ip}
+                        </div>
+                        <input
+                          type="hidden"
+                          name="role_probationary_kpis"
+                          value={mergedPreview.role_probationary_kpis}
+                        />
+                        <input
+                          type="hidden"
+                          name="role_work_and_equipment_policy"
+                          value={mergedPreview.role_work_and_equipment_policy}
+                        />
+                        <input
+                          type="hidden"
+                          name="role_confidentiality_and_ip"
+                          value={mergedPreview.role_confidentiality_and_ip}
+                        />
+                        <input
+                          type="hidden"
+                          name="role_additional_clauses"
+                          value={mergedPreview.role_additional_clauses}
+                        />
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
+            </section>
+
             {/* Required Pre-Employment Documents */}
             <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
               <JobRequiredDocumentsEditor
@@ -903,7 +1386,7 @@ export default function JobForm({
                   Philippine Allowances &amp; Incentives
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Carried automatically into Offer Drafts, DocuSeal contracts, and Payroll.
+                  Carried automatically into Offer Drafts, Philippine Employment Contract PDFs, and Payroll.
                 </p>
               </div>
               <PhilippineCompensationChecklist
@@ -921,7 +1404,7 @@ export default function JobForm({
                   Leave Credits &amp; Benefits Policy
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Auto-populated into job offers, DocuSeal contracts, and employee leave ledgers on hire.
+                  Auto-populated into job offers, Philippine Employment Contract PDFs, and employee leave ledgers on hire.
                 </p>
               </div>
 
