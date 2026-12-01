@@ -316,45 +316,15 @@ export default async function JobsPage({ searchParams }: Props) {
 
   const hasResume = (resumes?.length ?? 0) > 0;
 
-  if (!hasResume) {
-    return (
-      <div className="w-full min-h-[400px] flex items-center justify-center p-4 md:p-8">
-        <div className="w-full max-w-xl mx-auto flex flex-col items-center justify-center p-6 md:p-8 text-center bg-white border border-gray-200 rounded-2xl space-y-4 shadow-sm min-w-0">
-          <div className="w-12 h-12 rounded-full bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
-            <span className="material-symbols-outlined text-[32px]">description</span>
-          </div>
-          <h2 className="text-2xl md:text-3xl font-bold text-gray-900 w-full text-center block whitespace-normal break-words">
-            Unlock AI-Matched Job Opportunities
-          </h2>
-          <p className="w-full text-center block text-sm md:text-base leading-relaxed text-muted-foreground whitespace-normal break-words">
-            You haven&apos;t added a resume yet. Build a tailored resume in minutes using our AI builder or upload your existing PDF to view and apply for jobs.
-          </p>
-          <div className="flex flex-col sm:flex-row gap-3 pt-2 w-full justify-center">
-            <Link
-              href="/applicant/resume"
-              className="bg-[#1F195E] text-white px-6 py-3 rounded-xl font-medium text-sm text-center flex items-center justify-center gap-2 hover:bg-[#1F195E]/90 transition-all"
-            >
-              <span className="material-symbols-outlined text-[20px]">auto_awesome</span>
-              Build Resume with AI
-            </Link>
-            <Link
-              href="/applicant/resume"
-              className="border border-gray-300 text-gray-700 px-6 py-3 rounded-xl font-medium text-sm text-center flex items-center justify-center gap-2 hover:bg-gray-50 transition-all"
-            >
-              <span className="material-symbols-outlined text-[20px]">upload_file</span>
-              Upload PDF Resume
-            </Link>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
       <PwaHeroBanner
         title="Browse Jobs"
-        subtitle="Explore open roles matched to your resume and skills"
+        subtitle={
+          hasResume
+            ? "Explore open roles matched to your resume and skills"
+            : "Explore all open roles or upload a resume for AI score-matching"
+        }
       >
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
           <div className="rounded-2xl border border-white/20 bg-white p-3.5 text-slate-900 shadow-sm">
@@ -368,7 +338,7 @@ export default async function JobsPage({ searchParams }: Props) {
           <div className="col-span-2 rounded-2xl border border-white/20 bg-white p-3.5 text-slate-900 shadow-sm sm:col-span-1">
             <p className="text-xs font-medium text-slate-500">Active Resume</p>
             <p className="mt-1 truncate text-sm font-bold text-[#1E1B4B] sm:text-base">
-              {selectedResume?.title || "Default Resume"}
+              {selectedResume?.title || (hasResume ? "Default Resume" : "No resume yet")}
             </p>
           </div>
         </div>
@@ -393,6 +363,7 @@ export default async function JobsPage({ searchParams }: Props) {
           appliedJobIds={appliedJobIds}
           applicationsMap={applicationsMap}
           isCandidate={isCandidate}
+          hasResume={hasResume}
         />
       </div>
     </div>

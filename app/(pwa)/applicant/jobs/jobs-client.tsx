@@ -19,6 +19,7 @@ interface ApplicantJobsClientProps {
   appliedJobIds?: string[];
   applicationsMap: Record<string, AppliedJobInfo>;
   isCandidate: boolean;
+  hasResume?: boolean;
 }
 
 function formatSalaryRange(job: JobPosting): string | null {
@@ -130,6 +131,7 @@ export default function ApplicantJobsClient({
   appliedJobIds = [],
   applicationsMap,
   isCandidate,
+  hasResume = true,
 }: ApplicantJobsClientProps) {
   const searchParams = useSearchParams();
   const [manualJob, setManualJob] = useState<JobPosting | null>(null);
@@ -269,7 +271,24 @@ export default function ApplicantJobsClient({
           ) : null}
         </div>
 
-        {sortedRecommendedJobs.length > 0 ? (
+        {!hasResume ? (
+          <div className="flex flex-col items-center justify-between gap-4 rounded-2xl border border-[#1E1B4B]/10 bg-white p-6 text-center shadow-xs sm:flex-row sm:text-left">
+            <div className="space-y-1">
+              <p className="text-sm font-bold text-[#1E1B4B]">
+                Matched Jobs Unavailable
+              </p>
+              <p className="text-sm text-slate-600">
+                Upload or create a resume to streamline and find matched jobs way easier
+              </p>
+            </div>
+            <Link
+              href="/applicant/resume"
+              className="inline-flex min-h-[42px] shrink-0 items-center justify-center rounded-xl bg-[#1E1B4B] px-5 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#282463]"
+            >
+              Upload / Create Resume →
+            </Link>
+          </div>
+        ) : sortedRecommendedJobs.length > 0 ? (
           <div className="space-y-4">
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {pagedRecommendedJobs.map(({ job, fit }) => {
@@ -415,7 +434,7 @@ export default function ApplicantJobsClient({
                       </p>
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
-                      {displayScore.value !== null ? (
+                      {hasResume && displayScore.value !== null ? (
                         <MatchScorePill score={displayScore.value} />
                       ) : null}
                       {hasApplied ? (

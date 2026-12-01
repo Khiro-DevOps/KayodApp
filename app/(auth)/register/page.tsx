@@ -1,4 +1,14 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
+import { getAdminClient } from "@/lib/supabase/admin";
+import { PH_CITIES, PH_PROVINCES } from "@/lib/ph-locations";
+import { AuthOrbitalRings } from "@/components/auth/AuthShowcase";
+import ApplicantRegisterForm, {
+  type CityOption,
+  type ProvinceOption,
+} from "@/components/auth/applicant-register-form";
+
+export const dynamic = "force-dynamic";
 
 export default async function RegisterPage({
   searchParams,
@@ -13,5 +23,37 @@ export default async function RegisterPage({
     redirect(`/register/hr?invite=${encodeURIComponent(inviteToken)}`);
   }
 
-  redirect("/register/hr");
+  let provinces: ProvinceOption[] = [];
+  let cities: CityOption[] = [];
+
+  try {
+    const admin = getAdminClient();
+    const [{ data: dbProvinces }, { data: dbCities }] = await Promise.all([
+      admin.from("provinces").select("id, name").order("name").returns<ProvinceOption[]>(),
+      admin
+        .from("cities")
+        .select("id, name, province_id")
+        .order("name")
+        .returns<CityOption[]>(),
+    ]);
+    provinces = dbProvinces ?? [];
+    cities = dbCities ?? [];
+  } catch {
+    provinces = [];
+    cities = [];
+  }
+
+  if (provinces.length === 0 || cities.length === 0) {
+    provinces = PH_PROVINCES;
+    cities = PH_CITIES;
+  }
+
+  return (
+    <Suspense>
+      <div className="fixed inset-0 flex h-screen w-full items-center justify-center overflow-hidden bg-[#F5F6FB] p-6">
+        <AuthOrbitalRings />
+        <ApplicantRegisterForm provinces={provinces} cities={cities} />
+      </div>
+    </Suspense>
+  );
 }

@@ -58,6 +58,41 @@ export default async function ApplicantApplyPage({
     ? (job.departments as unknown as { name: string }).name
     : null;
 
+  const hasResume = (resumes?.length ?? 0) > 0;
+
+  if (!hasResume) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-2xl">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#ECEAF9] text-[#5B5896]">
+            <span className="material-symbols-outlined text-[28px]">description</span>
+          </div>
+          <h2 className="mt-4 text-xl font-bold text-[#1E1B4B]">
+            Resume Required to Apply
+          </h2>
+          <p className="mt-2 text-sm leading-relaxed text-slate-600">
+            Upload or create a resume to streamline and find matched jobs way easier before
+            submitting your application for <span className="font-semibold text-[#1E1B4B]">{job.title}</span>.
+          </p>
+          <div className="mt-6 flex flex-col gap-2.5">
+            <Link
+              href="/applicant/resume"
+              className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-[#1E1B4B] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#282463]"
+            >
+              Upload / Create Resume →
+            </Link>
+            <Link
+              href="/applicant/jobs"
+              className="inline-flex min-h-[40px] w-full items-center justify-center rounded-xl border border-slate-200 bg-white px-5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+            >
+              Back to Jobs
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-3">
