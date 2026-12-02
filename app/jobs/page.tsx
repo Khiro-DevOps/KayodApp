@@ -148,7 +148,6 @@ export default async function PublicJobsPage({ searchParams }: JobsPageProps) {
         <PublicNavbar
           defaultTheme="dark"
           sticky={false}
-          dashboardHref={dashboardHref}
           activePath="/jobs"
         />
 

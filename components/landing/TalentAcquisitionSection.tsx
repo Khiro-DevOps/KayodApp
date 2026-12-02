@@ -156,17 +156,24 @@ export default function TalentAcquisitionSection() {
     <section
       id="talent-suite"
       data-nav-theme="light"
-      className="snap-section flex flex-col justify-start bg-[#F5F6FB] px-4 pb-8 pt-24 text-[#1E1B4B] sm:px-6 lg:px-8 lg:pt-28"
+      className="snap-section relative flex min-h-screen flex-col justify-center bg-[#F5F6FB] px-4 pt-[84px] pb-6 text-[#1E1B4B] sm:px-6 lg:px-8"
     >
-      <div className="mx-auto w-full max-w-7xl">
+      {/* Subtle concentric indigo background rings */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+        <div className="absolute -right-48 -top-36 h-[740px] w-[740px] rounded-full border border-[#1E1B4B]/[0.055]" />
+        <div className="absolute -right-24 -top-12 h-[520px] w-[520px] rounded-full border border-[#1E1B4B]/[0.05]" />
+        <div className="absolute -left-56 -bottom-48 h-[680px] w-[680px] rounded-full border border-[#1E1B4B]/[0.05]" />
+      </div>
+
+      <div className="relative z-10 mx-auto w-full max-w-7xl">
         <div className="max-w-2xl">
           <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#5B5896]">
             Talent Acquisition
           </p>
-          <h2 className="mt-2 font-[family-name:var(--font-poppins)] text-2xl font-bold tracking-tight text-[#1E1B4B] sm:text-3xl lg:text-4xl">
+          <h2 className="mt-1.5 font-[family-name:var(--font-poppins)] text-2xl font-bold tracking-tight text-[#1E1B4B] sm:text-3xl">
             Every hiring stage in one unified workspace
           </h2>
-          <p className="mt-1.5 text-sm leading-relaxed text-[#4E4B73] sm:text-base">
+          <p className="mt-1 text-sm leading-relaxed text-[#4E4B73]">
             Switch between AI screening, native video interviews, and dual-signed offers without
             duct-taping separate tools.
           </p>
@@ -176,7 +183,7 @@ export default function TalentAcquisitionSection() {
         <div
           role="tablist"
           aria-label="Talent acquisition features"
-          className="mt-4 inline-flex w-full flex-col gap-1.5 rounded-[16px] border border-[#1E1B4B]/8 bg-white p-1.5 shadow-[0_8px_28px_rgba(30,27,75,0.05)] sm:w-auto sm:flex-row"
+          className="mt-3.5 inline-flex w-full flex-col gap-1.5 rounded-[16px] bg-white/90 p-1.5 shadow-sm sm:w-auto sm:flex-row"
         >
           {TALENT_TABS.map((tab) => {
             const Icon = tab.icon;
@@ -188,7 +195,7 @@ export default function TalentAcquisitionSection() {
                 role="tab"
                 aria-selected={isActive}
                 onClick={() => setActiveId(tab.id)}
-                className={`inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-2 rounded-[12px] px-4 py-2 text-sm font-semibold transition-all ${
+                className={`inline-flex min-h-[38px] cursor-pointer items-center justify-center gap-2 rounded-[12px] px-4 py-1.5 text-sm font-semibold transition-all ${
                   isActive
                     ? "bg-[#1E1B4B] text-white shadow-sm"
                     : "text-[#4E4B73] hover:bg-[#F5F6FB] hover:text-[#1E1B4B]"
@@ -201,25 +208,25 @@ export default function TalentAcquisitionSection() {
           })}
         </div>
 
-        {/* Interactive Split Showcase — 3-Tier WorkspaceCard System */}
-        <div className="mt-4 grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-stretch">
-          {/* Left Feature Card (Tier 1 + Tier 2) */}
-          <div className="flex flex-col justify-between rounded-[24px] border border-[#1E1B4B]/[0.08] bg-white/90 p-5 shadow-[0_12px_32px_-8px_rgba(30,27,75,0.06)] backdrop-blur-xl sm:p-6 lg:col-span-5">
+        {/* Interactive Split Showcase — Soft Borderless Frosted Elevation */}
+        <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-stretch">
+          {/* Left Feature Card */}
+          <div className="flex flex-col justify-between rounded-[24px] bg-white/90 p-5 shadow-sm backdrop-blur-xl lg:col-span-5">
             <div>
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#ECEAF9] text-[#1E1B4B]">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#ECEAF9] text-[#1E1B4B]">
                 <ActiveIcon className="h-5 w-5" />
               </div>
-              <p className="mt-3 text-xs font-bold uppercase tracking-[0.14em] text-[#5B5896]">
+              <p className="mt-2.5 text-xs font-bold uppercase tracking-[0.14em] text-[#5B5896]">
                 {activeTab.eyebrow}
               </p>
-              <h3 className="mt-1 font-[family-name:var(--font-poppins)] text-xl font-bold tracking-tight text-[#1E1B4B]">
+              <h3 className="mt-1 font-[family-name:var(--font-poppins)] text-lg font-bold tracking-tight text-[#1E1B4B] sm:text-xl">
                 {activeTab.title}
               </h3>
-              <p className="mt-2 text-sm leading-relaxed text-[#4E4B73]">
+              <p className="mt-1.5 text-sm leading-relaxed text-[#4E4B73]">
                 {activeTab.description}
               </p>
 
-              <ul className="mt-4 space-y-2">
+              <ul className="mt-3 space-y-2">
                 {activeTab.highlights.map((item) => (
                   <li key={item} className="flex items-start gap-2.5 text-sm text-[#1E1B4B]">
                     <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
@@ -229,24 +236,24 @@ export default function TalentAcquisitionSection() {
               </ul>
             </div>
 
-            <div className="mt-4 flex items-center justify-between border-t border-[#1E1B4B]/8 pt-3.5 text-xs font-medium text-[#4E4B73]">
+            <div className="mt-3.5 flex items-center justify-between border-t border-[#1E1B4B]/8 pt-3 text-xs font-medium text-[#4E4B73]">
               <span>Included in all Kayod workspaces</span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200/70 bg-emerald-50 px-2.5 py-0.5 font-semibold text-emerald-700">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 font-semibold text-emerald-700">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                 Live Sync
               </span>
             </div>
           </div>
 
-          {/* Right Live Workspace Preview Card (Tier 1 + Tier 2 + Tier 3 Spotlight) */}
-          <div className="flex flex-col justify-between rounded-[24px] border border-[#1E1B4B]/[0.08] bg-white/90 p-5 shadow-[0_12px_32px_-8px_rgba(30,27,75,0.06)] backdrop-blur-xl sm:p-6 lg:col-span-7">
+          {/* Right Live Workspace Preview Card */}
+          <div className="flex flex-col justify-between rounded-[24px] bg-white/90 p-5 shadow-sm backdrop-blur-xl lg:col-span-7">
             <div>
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1E1B4B]/8 pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#1E1B4B]/8 pb-2.5">
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#5B5896]">
                     Live Workspace Preview
                   </p>
-                  <h4 className="mt-0.5 font-[family-name:var(--font-poppins)] text-base font-bold text-[#1E1B4B] sm:text-lg">
+                  <h4 className="mt-0.5 font-[family-name:var(--font-poppins)] text-base font-bold text-[#1E1B4B]">
                     {activeTab.previewHeader}
                   </h4>
                 </div>
@@ -255,46 +262,44 @@ export default function TalentAcquisitionSection() {
                 </span>
               </div>
 
-              <div className="mt-3.5 grid grid-cols-3 gap-3">
+              <div className="mt-3 grid grid-cols-3 gap-2.5">
                 {activeTab.metrics.map((metric, idx) => (
                   <div
                     key={metric.label}
-                    className={`rounded-[18px] border border-[#1E1B4B]/[0.06] p-3 ${
+                    className={`rounded-[16px] p-2.5 ${
                       idx === 0 ? "bg-[#ECEAF9]/70" : "bg-[#F5F6FB]"
                     }`}
                   >
                     <p className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#5B5896]">
                       {metric.label}
                     </p>
-                    <p className="mt-0.5 font-[family-name:var(--font-poppins)] text-base font-bold text-[#1E1B4B] sm:text-lg">
+                    <p className="mt-0.5 font-[family-name:var(--font-poppins)] text-base font-bold text-[#1E1B4B]">
                       {metric.value}
                     </p>
                   </div>
                 ))}
               </div>
 
-              <div className="mt-3.5 space-y-2">
+              <div className="mt-3 space-y-2">
                 {activeTab.rows.map((row, idx) => {
                   const isTopRow = idx === 0;
                   const isPercentMatch = row.status.includes("%");
                   return (
                     <div
                       key={row.title}
-                      className={`flex items-center justify-between gap-4 rounded-[14px] border px-4 py-2 ${
-                        isTopRow
-                          ? "border-[#1E1B4B]/15 bg-[#ECEAF9]/55"
-                          : "border-[#1E1B4B]/[0.06] bg-[#F5F6FB]/80"
+                      className={`flex items-center justify-between gap-3 rounded-[14px] px-3.5 py-2 ${
+                        isTopRow ? "bg-[#ECEAF9]/55" : "bg-[#F5F6FB]/85"
                       }`}
                     >
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-[#1E1B4B]">{row.title}</p>
-                        <p className="mt-0.5 truncate text-xs text-[#4E4B73]">{row.subtitle}</p>
+                        <p className="truncate text-xs text-[#4E4B73]">{row.subtitle}</p>
                       </div>
                       <span
-                        className={`shrink-0 rounded-full border px-2.5 py-0.5 text-xs font-bold ${
+                        className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-bold ${
                           isPercentMatch || isTopRow
-                            ? "border-emerald-200/80 bg-emerald-50 text-emerald-700"
-                            : "border-[#1E1B4B]/10 bg-white text-[#5B5896]"
+                            ? "bg-emerald-50 text-emerald-700"
+                            : "bg-white text-[#5B5896]"
                         }`}
                       >
                         {row.status}
@@ -306,7 +311,7 @@ export default function TalentAcquisitionSection() {
             </div>
 
             {/* Bottom Spotlight Strip (Tier 3 Midnight Indigo) */}
-            <div className="mt-3.5 flex items-center justify-between gap-3 rounded-[18px] bg-[#1E1B4B] px-5 py-3.5 text-white">
+            <div className="mt-3 flex items-center justify-between gap-3 rounded-[16px] bg-[#1E1B4B] px-4 py-3 text-white">
               <div className="min-w-0">
                 <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#C8BCF8]">
                   Live Pipeline

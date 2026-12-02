@@ -105,10 +105,20 @@ const PROGRESSION_STEPS = [
   },
 ];
 
+const HEADER_PROBE_Y = 40;
+
 export default function Home() {
   const containerRef = useRef<HTMLDivElement>(null);
-  const lastWheelNavRef = useRef<number>(0);
   const [activeSection, setActiveSection] = useState(0);
+
+  useEffect(() => {
+    document.documentElement.classList.add("scrollbar-none");
+    document.body.classList.add("scrollbar-none");
+    return () => {
+      document.documentElement.classList.remove("scrollbar-none");
+      document.body.classList.remove("scrollbar-none");
+    };
+  }, []);
 
   const scrollToSection = useCallback((index: number) => {
     const clamped = Math.max(0, Math.min(CHAPTER_LABELS.length - 1, index));
@@ -120,45 +130,38 @@ export default function Home() {
     const sections = container.querySelectorAll<HTMLElement>(".snap-section");
     const target = sections[clamped];
     if (target) {
-      target.scrollIntoView({ behavior: "smooth", block: "start" });
+      const top =
+        clamped === 0
+          ? 0
+          : Math.max(0, target.getBoundingClientRect().top + window.scrollY);
+      window.scrollTo({ top, behavior: "smooth" });
     }
   }, []);
 
-  const handleWheel = useCallback(
-    (e: React.WheelEvent<HTMLDivElement>) => {
-      if (Math.abs(e.deltaY) < 18) return;
-
-      const now = Date.now();
-      if (now - lastWheelNavRef.current < 650) {
-        e.preventDefault();
-        return;
-      }
-
-      const direction = e.deltaY > 0 ? 1 : -1;
-      const nextIndex = Math.max(
-        0,
-        Math.min(CHAPTER_LABELS.length - 1, activeSection + direction)
+  useEffect(() => {
+    const updateActiveOnScroll = () => {
+      const container = containerRef.current;
+      if (!container) return;
+      const sections = Array.from(
+        container.querySelectorAll<HTMLElement>(".snap-section")
       );
-
-      if (nextIndex !== activeSection) {
-        e.preventDefault();
-        lastWheelNavRef.current = now;
-        scrollToSection(nextIndex);
+      for (let i = 0; i < sections.length; i += 1) {
+        const rect = sections[i].getBoundingClientRect();
+        if (rect.top <= HEADER_PROBE_Y && rect.bottom > HEADER_PROBE_Y) {
+          setActiveSection(i);
+          return;
+        }
       }
-    },
-    [activeSection, scrollToSection]
-  );
+    };
 
-  const handleScroll = useCallback(() => {
-    const container = containerRef.current;
-    if (!container || container.clientHeight === 0) return;
-
-    const idx = Math.round(container.scrollTop / container.clientHeight);
-    const clamped = Math.max(0, Math.min(CHAPTER_LABELS.length - 1, idx));
-    if (clamped !== activeSection) {
-      setActiveSection(clamped);
-    }
-  }, [activeSection]);
+    updateActiveOnScroll();
+    window.addEventListener("scroll", updateActiveOnScroll, { passive: true });
+    window.addEventListener("resize", updateActiveOnScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", updateActiveOnScroll);
+      window.removeEventListener("resize", updateActiveOnScroll);
+    };
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -191,9 +194,7 @@ export default function Home() {
   return (
     <div
       ref={containerRef}
-      onWheel={handleWheel}
-      onScroll={handleScroll}
-      className="snap-container bg-[#1E1B4B] text-[#1E1B4B]"
+      className="snap-container scroll-smooth bg-[#1E1B4B] text-[#1E1B4B]"
     >
       <PublicNavbar
         defaultTheme="dark"
@@ -233,8 +234,9 @@ export default function Home() {
 
       {/* CHAPTER 1: Centered Deep Midnight Indigo Hero */}
       <section
+        id="overview"
         data-nav-theme="dark"
-        className="snap-section relative flex flex-col items-center justify-between overflow-hidden bg-[#1E1B4B] px-4 pt-20 text-center text-white sm:px-6 lg:px-8"
+        className="snap-section relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-[#1E1B4B] px-4 pt-[84px] pb-8 text-center text-white sm:px-6 lg:px-8"
       >
         {/* Two subtle radial ambient glows */}
         <div className="pointer-events-none absolute -left-1/4 -top-1/4 h-[640px] w-[640px] rounded-full bg-indigo-500 opacity-20 blur-[160px]" />
@@ -327,7 +329,7 @@ export default function Home() {
       <section
         id="compliance"
         data-nav-theme="dark"
-        className="snap-section relative flex flex-col justify-center overflow-hidden bg-[#1E1B4B] px-4 pb-8 pt-20 text-white sm:px-6 lg:px-8"
+        className="snap-section relative flex min-h-screen flex-col justify-center overflow-hidden bg-[#1E1B4B] px-4 pt-[84px] pb-8 text-white sm:px-6 lg:px-8"
       >
         <div className="pointer-events-none absolute inset-0 overflow-hidden">
           <div className="absolute left-1/2 top-0 h-[420px] w-[720px] -translate-x-1/2 rounded-full bg-[#5B5896]/25 blur-3xl" />
@@ -395,9 +397,17 @@ export default function Home() {
       <section
         id="how-it-works"
         data-nav-theme="light"
-        className="snap-section flex flex-col justify-between bg-[#F5F6FB] px-4 pb-6 pt-20 text-[#1E1B4B] sm:px-6 lg:px-8"
+        className="snap-section relative flex min-h-screen flex-col justify-between overflow-hidden bg-[#F5F6FB] px-4 pt-[84px] pb-6 text-[#1E1B4B] sm:px-6 lg:px-8"
       >
-        <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col justify-center">
+        {/* Subtle concentric indigo background rings */}
+        <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+          <div className="absolute -left-44 -top-36 h-[680px] w-[680px] rounded-full border border-[#1E1B4B]/[0.055]" />
+          <div className="absolute -left-24 -top-16 h-[480px] w-[480px] rounded-full border border-[#1E1B4B]/[0.05]" />
+          <div className="absolute -right-52 bottom-12 h-[760px] w-[760px] rounded-full border border-[#1E1B4B]/[0.055]" />
+          <div className="absolute -right-28 bottom-36 h-[520px] w-[520px] rounded-full border border-[#1E1B4B]/[0.045]" />
+        </div>
+
+        <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-1 flex-col justify-center">
           <div className="max-w-2xl">
             <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#5B5896]">
               How It Works
