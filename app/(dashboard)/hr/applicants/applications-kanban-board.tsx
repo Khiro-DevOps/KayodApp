@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { getDisplayMatchScore } from "@/lib/match-scoring";
 import { MatchScorePill } from "@/components/ui/match-score-pill";
+import { WorkspaceCard } from "@/components/hr/WorkspaceCard";
 import { updateApplicationStatus as updateApplicationStatusAction } from "./hr-applications-actions";
 import {
   countersignAndConfirmHireAction,
@@ -377,6 +378,121 @@ function ApplicationCard({
     stageKey === "offer" && !isConfirmHireCta && !isExpiredOfferCard && !isSentOfferCard;
   const scoreDisplay = formatMatchScore(application.match_score);
 
+  const subStatusMeta = (() => {
+    const rawStatus = String(application.status ?? "applied").toLowerCase();
+    if (stageKey === "new_screening") {
+      if (["screening", "under_review", "shortlisted"].includes(rawStatus)) {
+        return {
+          label: "Screening",
+          cls: "border-violet-200 bg-violet-50 text-violet-700",
+        };
+      }
+      return {
+        label: "New Application",
+        cls: "border-indigo-200/80 bg-[#ECEAF9] text-[#1E1B4B]",
+      };
+    }
+    if (stageKey === "hr_interview") {
+      if (interviewSchedule?.scheduled_at) {
+        return {
+          label: "Interview Scheduled",
+          cls: "border-indigo-200 bg-indigo-50 text-[#1E1B4B]",
+        };
+      }
+      return {
+        label: "Awaiting Schedule",
+        cls: "border-amber-200 bg-amber-50 text-amber-700",
+      };
+    }
+    if (stageKey === "technical_interview") {
+      if (technicalScorecard) {
+        return {
+          label: "Scorecard Ready",
+          cls: "border-emerald-200 bg-emerald-50 text-emerald-700",
+        };
+      }
+      if (
+        technicalInterview?.scheduled_at &&
+        isPastConfirmedInterview({
+          status: technicalInterview.status,
+          negotiation_status: technicalInterview.negotiation_status,
+          scheduled_at: technicalInterview.scheduled_at,
+        })
+      ) {
+        return {
+          label: "Awaiting Scorecard",
+          cls: "border-amber-200 bg-amber-50 text-amber-800",
+        };
+      }
+      if (
+        technicalInterview?.negotiation_status &&
+        technicalInterview.negotiation_status !== "CONFIRMED"
+      ) {
+        return {
+          label: "Counter-Proposal",
+          cls: "border-amber-200 bg-amber-50 text-amber-800",
+        };
+      }
+      if (technicalInterview?.scheduled_at) {
+        return {
+          label: "Interview Scheduled",
+          cls: "border-indigo-200 bg-indigo-50 text-[#1E1B4B]",
+        };
+      }
+      return {
+        label: "Panelist Unassigned",
+        cls: "border-slate-200 bg-slate-100 text-slate-600",
+      };
+    }
+    if (stageKey === "offer") {
+      if (isConfirmHireCta) {
+        return {
+          label: isHrAdmin ? "Ready to Countersign" : "Offer Accepted",
+          cls: "border-emerald-200 bg-emerald-50 text-emerald-700",
+        };
+      }
+      if (isExpiredOfferCard) {
+        return {
+          label: "Offer Expired",
+          cls: "border-rose-200 bg-rose-50 text-rose-700",
+        };
+      }
+      if (
+        String(application.offer_status ?? "").toUpperCase() === "NEGOTIATING" ||
+        rawStatus === "negotiating"
+      ) {
+        return {
+          label: "Counter-Proposal",
+          cls: "border-amber-200 bg-amber-50 text-amber-800",
+        };
+      }
+      if (isSentOfferCard) {
+        return {
+          label: "Offer Sent",
+          cls: "border-indigo-200 bg-indigo-50 text-[#1E1B4B]",
+        };
+      }
+      return {
+        label: "Offer Drafted",
+        cls: "border-indigo-200/80 bg-[#ECEAF9] text-[#1E1B4B]",
+      };
+    }
+    if (stageKey === "hired") {
+      return {
+        label: "Hired",
+        cls: "border-emerald-200 bg-emerald-50 text-emerald-700",
+      };
+    }
+    return {
+      label: rawStatus.replace(/_/g, " ") || "In Review",
+      cls: "border-slate-200 bg-slate-100 text-slate-700",
+    };
+  })();
+
+  const isWalkInCandidate =
+    !application.applicant_id ||
+    String(application.hr_notes ?? "").toLowerCase().includes("walk-in");
+
   return (
     <article
       role="button"
@@ -387,317 +503,83 @@ function ApplicationCard({
           onSelect(application.id);
         }
       }}
-      className="flex min-h-[148px] cursor-pointer flex-col justify-between gap-2.5 rounded-xl border border-border bg-card-bg p-3.5 shadow-xs transition-all duration-200 hover:border-primary hover:shadow-md focus:outline-none focus:ring-2 focus:ring-primary/40"
+      className="flex h-[132px] shrink-0 cursor-pointer flex-col justify-between rounded-[18px] border border-[#1E1B4B]/[0.08] bg-white p-3.5 shadow-xs transition-all duration-150 hover:border-[#1E1B4B]/30 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-[#1E1B4B]/20"
       onClick={() => onSelect(application.id)}
     >
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-1 items-center gap-2.5">
-            {profile?.avatar_url ? (
-              <img
-                alt={getApplicantName(profile)}
-                src={profile.avatar_url}
-                className="h-8 w-8 shrink-0 rounded-full object-cover"
-              />
-            ) : (
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary-light text-primary-dark font-bold text-xs">
-                {getApplicantInitials(profile)}
-              </div>
-            )}
+      {/* Row 1: Candidate Name + Match Score / Walk-In Pill */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          {profile?.avatar_url ? (
+            <img
+              alt={getApplicantName(profile)}
+              src={profile.avatar_url}
+              className="h-7 w-7 shrink-0 rounded-full object-cover"
+            />
+          ) : (
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#ECEAF9] text-[#1E1B4B] font-bold text-[11px]">
+              {getApplicantInitials(profile)}
+            </div>
+          )}
+          <p className="truncate text-sm font-semibold text-[#1E1B4B]">
+            {getApplicantName(profile)}
+          </p>
+        </div>
 
-            <p className="truncate text-sm font-semibold text-text-main">
-              {getApplicantName(profile)}
-            </p>
-          </div>
-
+        {isWalkInCandidate && scoreDisplay === null ? (
+          <span className="shrink-0 whitespace-nowrap rounded-full border border-indigo-200 bg-[#ECEAF9] px-2 py-0.5 text-[10px] font-bold text-[#1E1B4B]">
+            Walk-In
+          </span>
+        ) : (
           <MatchScorePill
             score={scoreDisplay}
-            suffix="match"
+            suffix=""
             emptyLabel="—"
             size="xs"
             className="shrink-0"
           />
-        </div>
-
-        <p className="truncate pl-[42px] text-[10px] uppercase tracking-wider text-text-muted">
-          Applied {formatApplicationTime(application.submitted_at)}
-        </p>
+        )}
       </div>
 
-      {showJobSubtitle ? (
-        <div className="space-y-0.5">
-          <p className="truncate text-xs font-medium text-text-main">{getRoleTitle(application)}</p>
-          <p className="truncate text-xs text-text-muted">{getCandidateLocation(application)}</p>
-        </div>
-      ) : null}
+      {/* Row 2: Applied Role / Department */}
+      <p className="truncate text-xs text-[#5B5896]">
+        {getRoleTitle(application)}
+        {getCandidateLocation(application) !== "Location not specified"
+          ? ` · ${getCandidateLocation(application)}`
+          : ""}
+      </p>
 
-      {stageKey === "hr_interview" ? (
-        <div>
-          <HRInterviewCardSection
-            interview={interviewSchedule}
-            applicationId={application.id}
-            compact={true}
-            onReschedule={() => onSchedule(application)}
-          />
-        </div>
-      ) : stageKey === "technical_interview" ? (
-        (() => {
-          const isProposalExp = technicalInterview
-            ? isProposalExpired({
-                status: technicalInterview.status,
-                negotiation_status: technicalInterview.negotiation_status,
-                scheduled_at: technicalInterview.scheduled_at,
-                proposed_slots:
-                  (technicalInterview as {
-                    proposed_slots?: Array<string | { start_time?: string | null }>;
-                  }).proposed_slots ?? [],
-              })
-            : false;
-          const isElapsed = technicalInterview
-            ? isPastConfirmedInterview({
-                status: technicalInterview.status,
-                negotiation_status: technicalInterview.negotiation_status,
-                scheduled_at: technicalInterview.scheduled_at,
-              })
-            : false;
-          const canJoinRoom = Boolean(
-            technicalInterview?.scheduled_at &&
-              ["scheduled", "confirmed", "rescheduled"].includes(technicalInterview.status) &&
-              !isElapsed
-          );
+      {/* Row 3: Footer — Real Sub-Status Pill + Date / Action Trigger */}
+      <div className="flex items-center justify-between gap-2 pt-0.5">
+        <span
+          className={`inline-flex max-w-[168px] truncate whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold capitalize ${subStatusMeta.cls}`}
+        >
+          {subStatusMeta.label}
+        </span>
 
-          return (
-            <div className="space-y-2">
-              {technicalScorecard ? (
-                <div className="truncate rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">
-                  Scorecard Ready · {getTechnicalRecommendationMeta(technicalScorecard.recommendation).label} (
-                  {Number(technicalScorecard.overall_score).toFixed(1)}/5)
-                </div>
-              ) : isElapsed ? (
-                <div className="flex items-center gap-1.5">
-                  <span className="truncate rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                    Session Elapsed · Needs Wrap-Up
-                  </span>
-                  <span className="shrink-0 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
-                    Scorecard Needed
-                  </span>
-                </div>
-              ) : isProposalExp ? (
-                <div className="truncate rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[10px] font-semibold text-rose-700">
-                  Proposal Expired
-                </div>
-              ) : technicalInterview?.requires_recruiter_intervention ||
-                (technicalInterview?.reschedule_count ?? 0) >= 3 ? (
-                <div className="truncate rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-800">
-                  HR Escalation Required ({technicalInterview?.reschedule_count ?? 3}/3)
-                </div>
-              ) : technicalInterview?.negotiation_status &&
-                technicalInterview.negotiation_status !== "CONFIRMED" ? (
-                <div className="flex items-center gap-1.5">
-                  <span
-                    className={`truncate rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
-                      getNegotiationStatusMeta(technicalInterview.negotiation_status).badgeClassName
-                    }`}
-                  >
-                    {formatInterviewStatus(technicalInterview.negotiation_status, false)}
-                  </span>
-                  {technicalInterview.modality ? (
-                    <span className="shrink-0 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
-                      {formatModality(technicalInterview.modality)}
-                    </span>
-                  ) : null}
-                </div>
-              ) : technicalInterview?.scheduled_at ? (
-                <div className="truncate rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-[#1C1A4E]">
-                  Confirmed · {formatPhtDate(technicalInterview.scheduled_at)}, {formatPhtTime(technicalInterview.scheduled_at)}
-                </div>
-              ) : (
-                <div className="truncate rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
-                  Panelist Unassigned
-                </div>
-              )}
-
-              {panelistName ? (
-                <p className="truncate text-[11px] text-text-muted">
-                  Panelist: <span className="font-semibold text-text-main">{panelistName}</span>
-                </p>
-              ) : null}
-
-              <div className="flex items-center gap-2">
-                {canJoinRoom && technicalInterview ? (
-                  <a
-                    href={`/hr/interviews/${encodeURIComponent(technicalInterview.id)}/room`}
-                    onClick={(e) => e.stopPropagation()}
-                    className="flex-1 rounded-lg bg-[#1C1A4E] px-2.5 py-1.5 text-center text-[11px] font-semibold text-white transition-colors hover:bg-[#2a276e]"
-                  >
-                    Join Room
-                  </a>
-                ) : isProposalExp ? (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onOverrideTechnical(application, technicalInterview);
-                    }}
-                    className="flex-1 rounded-lg bg-[#1C1A4E] px-2.5 py-1.5 text-center text-[11px] font-semibold text-white transition-colors hover:bg-[#2a276e]"
-                  >
-                    Propose New Time
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onOverrideTechnical(application, technicalInterview);
-                  }}
-                  className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#1C1A4E] transition-colors hover:bg-slate-50"
-                >
-                  {technicalInterview ? "Manage" : "Schedule"}
-                </button>
-              </div>
-            </div>
-          );
-        })()
-      ) : isConfirmHireCta ? (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <span
-              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
-                getCardCanonicalOfferMeta(application).badgeClassName
-              }`}
-            >
-              {getCardCanonicalOfferMeta(application).label}
-            </span>
-          </div>
-          {isHrAdmin ? (
-            <button
-              type="button"
-              disabled={isSendingOffer}
-              onClick={(event) => {
-                event.stopPropagation();
-                onCountersignHire?.(application);
-              }}
-              className="w-full rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60 shadow-xs"
-            >
-              {isSendingOffer ? "Countersigning..." : "Countersign & Confirm Hire"}
-            </button>
-          ) : (
-            <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-center text-[11px] font-semibold text-amber-800">
-              Awaiting HR Admin Countersignature
-            </div>
-          )}
-        </div>
-      ) : isExpiredOfferCard ? (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[11px] font-semibold text-rose-700">
-              Offer Expired
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={isSendingOffer}
-              onClick={(event) => {
-                event.stopPropagation();
-                onExtendOffer?.(application);
-              }}
-              className="flex-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-indigo-700 disabled:opacity-60"
-            >
-              Extend / Re-Issue (+5d)
-            </button>
-            <button
-              type="button"
-              disabled={isSendingOffer}
-              onClick={(event) => {
-                event.stopPropagation();
-                onWithdrawOffer?.(application);
-              }}
-              className="shrink-0 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700 transition-colors hover:bg-rose-100 disabled:opacity-60"
-            >
-              Release Slot
-            </button>
-          </div>
-        </div>
-      ) : isSentOfferCard ? (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <span
-              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
-                getCardCanonicalOfferMeta(application).badgeClassName
-              }`}
-            >
-              {application.offer_expires_at
-                ? `Offer Sent — Expires ${formatOfferExpirationPht(application.offer_expires_at)}`
-                : getCardCanonicalOfferMeta(application).label}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              onCustomizeOffer?.(application);
-            }}
-            className="w-full rounded-lg border border-border bg-white px-3 py-2 text-xs font-semibold text-text-main transition-colors hover:bg-surface-bg"
-          >
-            Customize / View Offer
-          </button>
-        </div>
-      ) : isQuickSendOfferCard ? (
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            disabled={isSendingOffer}
-            onClick={(event) => {
-              event.stopPropagation();
-              onPrimaryAction(application);
-            }}
-            className="flex-1 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-primary-hover disabled:opacity-60 shadow-xs"
-          >
-            {isSendingOffer ? "Sending..." : "Send Offer"}
-          </button>
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              onCustomizeOffer?.(application);
-            }}
-            title="Customize salary or contract clauses"
-            className="shrink-0 rounded-lg border border-border bg-white px-2.5 py-2 text-xs font-semibold text-text-main transition-colors hover:bg-surface-bg"
-          >
-            Customize
-          </button>
-        </div>
-      ) : stageKey === "hired" ? (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
-              Dual-Signed &amp; Hired
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              onPrimaryAction(application);
-            }}
-            className="w-full rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-primary-hover shadow-xs"
-          >
-            {actionLabel}
-          </button>
-        </div>
-      ) : (
         <button
           type="button"
           onClick={(event) => {
             event.stopPropagation();
-            onPrimaryAction(application);
+            if (stageKey === "hr_interview") {
+              onSchedule(application);
+            } else if (stageKey === "technical_interview") {
+              onOverrideTechnical(application, technicalInterview);
+            } else if (isConfirmHireCta && isHrAdmin) {
+              onCountersignHire?.(application);
+            } else if (isQuickSendOfferCard) {
+              onPrimaryAction(application);
+            } else if (isSentOfferCard) {
+              onCustomizeOffer?.(application);
+            } else {
+              onSelect(application.id);
+            }
           }}
-          className="w-full rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-primary-hover shadow-xs"
+          disabled={isSendingOffer}
+          className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-[#5B5896] hover:text-[#1E1B4B] transition-colors disabled:opacity-50"
         >
-          {actionLabel}
+          {formatApplicationTime(application.submitted_at)} · {actionLabel.split(" ")[0]} →
         </button>
-      )}
+      </div>
     </article>
   );
 }
@@ -752,7 +634,10 @@ function PipelineColumn({
       : [];
 
   return (
-    <section className="flex min-h-0 max-h-[calc(100vh-280px)] flex-col rounded-xl border border-border bg-card-bg p-4 min-w-[310px] max-w-[310px] shrink-0 shadow-xs">
+    <WorkspaceCard
+      variant="glass"
+      className="flex min-h-0 max-h-[calc(100vh-280px)] flex-col p-3.5 min-w-[265px] flex-1"
+    >
       <div className="mb-3 flex items-center justify-between gap-2 px-1 relative">
         <div className="flex items-center gap-2">
           <span className="text-sm font-bold text-text-main">{stage.label}</span>
@@ -815,9 +700,12 @@ function PipelineColumn({
 
       <div className="flex flex-1 min-h-0 flex-col space-y-3 overflow-y-auto pr-1 modern-scrollbar">
         {applications.length === 0 ? (
-          <div className="flex h-[128px] items-center justify-center rounded-lg border border-dashed border-border bg-surface-bg px-4 text-center text-xs text-text-muted">
+          <WorkspaceCard
+            variant="inset"
+            className="flex h-[132px] shrink-0 items-center justify-center border-dashed px-4 text-center text-xs text-text-muted"
+          >
             No candidates yet
-          </div>
+          </WorkspaceCard>
         ) : (
           applications.map((application) => {
             const techIv = technicalInterviewMap[application.id];
@@ -848,7 +736,7 @@ function PipelineColumn({
           })
         )}
       </div>
-    </section>
+    </WorkspaceCard>
   );
 }
 
@@ -1754,33 +1642,31 @@ export default function ApplicationsKanbanBoard({
     <div className="relative flex h-full w-full flex-1 min-h-0 min-w-0 overflow-hidden">
       <div className="flex h-full w-full flex-1 min-h-0 flex-col gap-4">
         {/* Active pipeline columns */}
-        <div className="flex-1 w-full min-h-0 overflow-x-auto overflow-y-hidden pb-2 modern-scrollbar">
-          <div className="inline-flex min-w-full items-start gap-4 p-4 bg-surface-bg border border-border rounded-xl">
-            {ACTIVE_STAGES.map((stage) => (
-              <PipelineColumn
-                key={stage.key}
-                stage={stage}
-                applications={stageColumns[stage.key]}
-                showJobSubtitle={showJobSubtitle}
-                currentHrRole={currentHrRole}
-                interviewMap={interviewMap}
-                technicalInterviewMap={technicalInterviewMap}
-                scorecardMap={scorecardMap}
-                panelistNameMap={panelistNameMap}
-                sendingOfferIds={sendingOfferIds}
-                bulkSendingOffers={bulkSendingOffers}
-                onSelect={handleSelectApplication}
-                onPrimaryAction={handlePrimaryAction}
-                onSchedule={handleScheduleInterview}
-                onOverrideTechnical={handleOpenOverrideTechnical}
-                onCustomizeOffer={handleCustomizeOffer}
-                onBulkSendOffers={handleBulkSendOffers}
-                onCountersignHire={handleCountersignHire}
-                onExtendOffer={handleExtendOffer}
-                onWithdrawOffer={handleWithdrawOffer}
-              />
-            ))}
-          </div>
+        <div className="flex items-start gap-4 overflow-x-auto pb-3 w-full modern-scrollbar">
+          {ACTIVE_STAGES.map((stage) => (
+            <PipelineColumn
+              key={stage.key}
+              stage={stage}
+              applications={stageColumns[stage.key]}
+              showJobSubtitle={showJobSubtitle}
+              currentHrRole={currentHrRole}
+              interviewMap={interviewMap}
+              technicalInterviewMap={technicalInterviewMap}
+              scorecardMap={scorecardMap}
+              panelistNameMap={panelistNameMap}
+              sendingOfferIds={sendingOfferIds}
+              bulkSendingOffers={bulkSendingOffers}
+              onSelect={handleSelectApplication}
+              onPrimaryAction={handlePrimaryAction}
+              onSchedule={handleScheduleInterview}
+              onOverrideTechnical={handleOpenOverrideTechnical}
+              onCustomizeOffer={handleCustomizeOffer}
+              onBulkSendOffers={handleBulkSendOffers}
+              onCountersignHire={handleCountersignHire}
+              onExtendOffer={handleExtendOffer}
+              onWithdrawOffer={handleWithdrawOffer}
+            />
+          ))}
         </div>
 
         {/* Collapsed "Closed" section for rejected + withdrawn */}

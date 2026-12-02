@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -20,11 +20,8 @@ import {
   User,
   Users,
 } from "lucide-react";
-import {
-  GlassStatTile,
-  PageHeroHeader,
-  SolidSurfaceCard,
-} from "@/components/ui/option-b-surfaces";
+import { PageHeroHeader } from "@/components/ui/option-b-surfaces";
+import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
 import ContractPdfPreviewModal from "@/components/job-offer/ContractPdfPreviewModal";
 import {
   countersignAndConfirmHireAction,
@@ -224,6 +221,10 @@ export default function HROffersListClient({
     title: string;
   } | null>(null);
 
+  const PAGE_SIZE = 6;
+  const [blueprintPage, setBlueprintPage] = useState(1);
+  const [offerPage, setOfferPage] = useState(1);
+
   const isHrAdmin = currentHrRole === "hr_admin";
 
   function handleScopeChange(nextScope: "mine" | "all") {
@@ -306,6 +307,28 @@ export default function HROffersListClient({
       scopeFilteredBlueprints.reduce((sum, bp) => sum + bp.awaitingCount, 0),
     [scopeFilteredBlueprints]
   );
+
+  useEffect(() => {
+    setBlueprintPage(1);
+  }, [scope, selectedJobId, scopeFilteredBlueprints.length]);
+
+  useEffect(() => {
+    setOfferPage(1);
+  }, [scope, selectedJobId, selectedStatus, filteredOffers.length]);
+
+  const blueprintTotalPages = Math.max(1, Math.ceil(scopeFilteredBlueprints.length / PAGE_SIZE));
+  const safeBlueprintPage = Math.min(blueprintPage, blueprintTotalPages);
+  const paginatedBlueprints = useMemo(() => {
+    const start = (safeBlueprintPage - 1) * PAGE_SIZE;
+    return scopeFilteredBlueprints.slice(start, start + PAGE_SIZE);
+  }, [scopeFilteredBlueprints, safeBlueprintPage]);
+
+  const offerTotalPages = Math.max(1, Math.ceil(filteredOffers.length / PAGE_SIZE));
+  const safeOfferPage = Math.min(offerPage, offerTotalPages);
+  const paginatedOffers = useMemo(() => {
+    const start = (safeOfferPage - 1) * PAGE_SIZE;
+    return filteredOffers.slice(start, start + PAGE_SIZE);
+  }, [filteredOffers, safeOfferPage]);
 
   const handleBulkSendStandard = async (bp: HRJobOfferBlueprintItem) => {
     if (bp.awaitingApplicationIds.length === 0) return;
@@ -405,12 +428,12 @@ export default function HROffersListClient({
       />
 
       <PageHeroHeader
-        eyebrow="Offer & Contract Management"
+        eyebrow="OFFER & CONTRACT MANAGEMENT"
         title="Job Offer Blueprints & Candidate Offers"
         subtitle="Configure role-level standard offer packages once per job listing, preview 7-section contracts, and track issued candidate offers."
         actions={
-          <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-indigo-100/80 bg-white/75 px-3.5 py-2 shadow-[0_8px_30px_rgb(30,27,75,0.04)] backdrop-blur-md">
-            <div className="inline-flex rounded-xl border border-slate-200/80 bg-white p-0.5 text-xs font-semibold">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl border border-[#1E1B4B]/10 bg-white p-0.5 text-xs font-semibold">
               <button
                 type="button"
                 onClick={() => handleScopeChange("mine")}
@@ -434,17 +457,12 @@ export default function HROffersListClient({
                 All Company
               </button>
             </div>
-            <label
-              htmlFor="hr-offers-job-filter"
-              className="text-xs font-semibold text-[#1E1B4B]"
-            >
-              Role
-            </label>
             <select
               id="hr-offers-job-filter"
+              aria-label="Filter by role"
               value={selectedJobId}
               onChange={(event) => setSelectedJobId(event.target.value)}
-              className="rounded-xl border border-indigo-100 bg-white px-3 py-1.5 text-sm font-medium text-[#1E1B4B] focus:border-[#1E1B4B] focus:outline-none"
+              className="rounded-xl border border-[#1E1B4B]/10 bg-white px-3 py-2 text-xs font-semibold text-[#1E1B4B] focus:border-[#1E1B4B] focus:outline-none"
             >
               <option value="all">All Job Postings</option>
               {jobOptions.map((job) => (
@@ -458,30 +476,73 @@ export default function HROffersListClient({
       />
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <GlassStatTile
-          icon={<Layers className="h-5 w-5" />}
-          label="Role Blueprints"
-          value={scopeFilteredBlueprints.length}
-        />
-        <GlassStatTile
-          icon={<Users className="h-5 w-5" />}
-          label="Awaiting Standard Offer"
-          value={totalAwaitingStandardOffers}
-        />
-        <GlassStatTile
-          icon={<Clock className="h-5 w-5" />}
-          label="Pending / Sent Offers"
-          value={statusCounts.Sent}
-        />
-        <GlassStatTile
-          icon={<DollarSign className="h-5 w-5" />}
-          label="Signed & Hired"
-          value={statusCounts["Candidate Signed"] + statusCounts.Hired}
-        />
+        <WorkspaceCard variant="glass" className="p-4">
+          <div className="mb-3 flex items-start justify-between gap-2">
+            <WorkspaceIconBadge tone="indigo">
+              <Layers className="h-5 w-5" />
+            </WorkspaceIconBadge>
+          </div>
+          <WorkspaceCard variant="inset" className="px-4 py-3">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+              Role Blueprints
+            </h3>
+            <p className="mt-1 text-2xl font-bold tracking-tight text-[#1E1B4B]">
+              {scopeFilteredBlueprints.length}
+            </p>
+          </WorkspaceCard>
+        </WorkspaceCard>
+
+        <WorkspaceCard variant="glass" className="p-4">
+          <div className="mb-3 flex items-start justify-between gap-2">
+            <WorkspaceIconBadge tone="violet">
+              <Users className="h-5 w-5" />
+            </WorkspaceIconBadge>
+          </div>
+          <WorkspaceCard variant="inset" className="px-4 py-3">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+              Awaiting Standard Offer
+            </h3>
+            <p className="mt-1 text-2xl font-bold tracking-tight text-[#1E1B4B]">
+              {totalAwaitingStandardOffers}
+            </p>
+          </WorkspaceCard>
+        </WorkspaceCard>
+
+        <WorkspaceCard variant="glass" className="p-4">
+          <div className="mb-3 flex items-start justify-between gap-2">
+            <WorkspaceIconBadge tone="amber">
+              <Clock className="h-5 w-5" />
+            </WorkspaceIconBadge>
+          </div>
+          <WorkspaceCard variant="inset" className="px-4 py-3">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+              Pending / Sent Offers
+            </h3>
+            <p className="mt-1 text-2xl font-bold tracking-tight text-[#1E1B4B]">
+              {statusCounts.Sent}
+            </p>
+          </WorkspaceCard>
+        </WorkspaceCard>
+
+        <WorkspaceCard variant="glass" className="p-4">
+          <div className="mb-3 flex items-start justify-between gap-2">
+            <WorkspaceIconBadge tone="emerald">
+              <DollarSign className="h-5 w-5" />
+            </WorkspaceIconBadge>
+          </div>
+          <WorkspaceCard variant="inset" className="px-4 py-3">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+              Signed &amp; Hired
+            </h3>
+            <p className="mt-1 text-2xl font-bold tracking-tight text-[#1E1B4B]">
+              {statusCounts["Candidate Signed"] + statusCounts.Hired}
+            </p>
+          </WorkspaceCard>
+        </WorkspaceCard>
       </div>
 
       {/* Top-Level Two-Level Hub Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-100/80 bg-white/80 p-2 shadow-xs">
+      <WorkspaceCard variant="glass" className="flex flex-wrap items-center justify-between gap-3 p-2">
         <div
           className="inline-flex flex-wrap gap-2"
           role="tablist"
@@ -495,7 +556,7 @@ export default function HROffersListClient({
             className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
               activeHubTab === "blueprints"
                 ? "bg-[#1E1B4B] text-white shadow-xs"
-                : "text-slate-600 hover:bg-indigo-50 hover:text-[#1E1B4B]"
+                : "text-slate-600 hover:bg-[#ECEAF9]/60 hover:text-[#1E1B4B]"
             }`}
           >
             <Layers className="h-4 w-4" />
@@ -504,7 +565,7 @@ export default function HROffersListClient({
               className={`rounded-full px-2 py-0.5 text-xs ${
                 activeHubTab === "blueprints"
                   ? "bg-white/20 text-white"
-                  : "bg-[#EDE9F9] text-[#1E1B4B]"
+                  : "bg-[#ECEAF9] text-[#1E1B4B]"
               }`}
             >
               {scopeFilteredBlueprints.length}
@@ -519,7 +580,7 @@ export default function HROffersListClient({
             className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
               activeHubTab === "candidates"
                 ? "bg-[#1E1B4B] text-white shadow-xs"
-                : "text-slate-600 hover:bg-indigo-50 hover:text-[#1E1B4B]"
+                : "text-slate-600 hover:bg-[#ECEAF9]/60 hover:text-[#1E1B4B]"
             }`}
           >
             <FileText className="h-4 w-4" />
@@ -528,20 +589,20 @@ export default function HROffersListClient({
               className={`rounded-full px-2 py-0.5 text-xs ${
                 activeHubTab === "candidates"
                   ? "bg-white/20 text-white"
-                  : "bg-[#EDE9F9] text-[#1E1B4B]"
+                  : "bg-[#ECEAF9] text-[#1E1B4B]"
               }`}
             >
               {statusCounts.All}
             </span>
           </button>
         </div>
-      </div>
+      </WorkspaceCard>
 
       {/* TAB 1 — Job Offer Blueprints (By Role) */}
       {activeHubTab === "blueprints" && (
         <>
           {scopeFilteredBlueprints.length === 0 ? (
-            <SolidSurfaceCard className="border-dashed p-10 text-center">
+            <WorkspaceCard variant="glass" className="border-dashed p-10 text-center">
               <Briefcase className="mx-auto h-10 w-10 text-text-secondary" />
               <h2 className="mt-3 text-base font-semibold text-[#1E1B4B]">
                 No active role blueprints
@@ -549,15 +610,17 @@ export default function HROffersListClient({
               <p className="mt-1 text-sm text-text-secondary">
                 Create or open a job posting to configure its standard offer blueprint.
               </p>
-            </SolidSurfaceCard>
+            </WorkspaceCard>
           ) : (
-            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 xl:grid-cols-3">
-              {scopeFilteredBlueprints.map((bp) => {
+            <div className="space-y-5">
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+              {paginatedBlueprints.map((bp) => {
                 const isSending = bulkSendingJobId === bp.jobId;
                 return (
-                  <article
+                  <WorkspaceCard
                     key={bp.jobId}
-                    className="flex flex-col justify-between rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs transition-shadow hover:shadow-md"
+                    variant="glass"
+                    className="flex flex-col justify-between p-5 transition-shadow hover:shadow-md"
                   >
                     <div className="space-y-4">
                       <div className="flex items-start justify-between gap-3">
@@ -577,15 +640,25 @@ export default function HROffersListClient({
                             </span>
                           </div>
                         </div>
-                        <span
-                          className={`shrink-0 rounded-full border px-2.5 py-1 text-xs font-semibold ${
-                            bp.awaitingCount > 0
-                              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                              : "border-slate-200 bg-slate-50 text-slate-600"
-                          }`}
-                        >
-                          {bp.awaitingCount} in Offer Stage
-                        </span>
+                        <div className="flex flex-col items-end gap-1.5 shrink-0">
+                          <Link
+                            href={`/hr/offers/blueprint/${encodeURIComponent(bp.jobId)}`}
+                            title="Edit Blueprint"
+                            aria-label={`Edit Blueprint for ${bp.title}`}
+                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#1E1B4B]/10 text-[#5B5896] transition-colors hover:bg-[#ECEAF9]/60 hover:text-[#1E1B4B]"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </Link>
+                          <span
+                            className={`whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                              bp.awaitingCount > 0
+                                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                : "border-slate-200 bg-slate-50 text-slate-600"
+                            }`}
+                          >
+                            {bp.awaitingCount} in Offer Stage
+                          </span>
+                        </div>
                       </div>
 
                       <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3.5 space-y-2.5 text-xs">
@@ -634,46 +707,77 @@ export default function HROffersListClient({
                       )}
                     </div>
 
-                    <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-3.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPreviewTarget({
-                              kind: "blueprint",
-                              id: bp.jobId,
-                              title: `Offer Blueprint — ${bp.title}`,
-                            })
-                          }
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-[#1E1B4B]/25 bg-white px-3 py-1.5 text-xs font-semibold text-[#1E1B4B] hover:bg-indigo-50"
-                        >
-                          <Eye className="h-3.5 w-3.5" />
-                          Preview Role Contract PDF
-                        </button>
-                        <Link
-                          href={`/hr/offers/blueprint/${encodeURIComponent(bp.jobId)}`}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                          Edit Blueprint
-                        </Link>
-                      </div>
+                    <div className="mt-5 grid grid-cols-2 gap-2.5 border-t border-[#1E1B4B]/[0.07] pt-3.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewTarget({
+                            kind: "blueprint",
+                            id: bp.jobId,
+                            title: `Offer Blueprint — ${bp.title}`,
+                          })
+                        }
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#1E1B4B]/20 bg-white px-3 py-2 text-xs font-semibold text-[#1E1B4B] transition-colors hover:bg-[#ECEAF9]/50"
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                        Preview PDF
+                      </button>
 
                       <button
                         type="button"
                         disabled={bp.awaitingCount === 0 || isSending || bp.basicSalary <= 0}
                         onClick={() => handleBulkSendStandard(bp)}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-45"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-45"
                       >
                         <Send className="h-3.5 w-3.5" />
                         {isSending
                           ? "Sending..."
-                          : `Send All Standard Offers (${bp.awaitingCount})`}
+                          : `Send Offers (${bp.awaitingCount})`}
                       </button>
                     </div>
-                  </article>
+                  </WorkspaceCard>
                 );
               })}
+            </div>
+            {blueprintTotalPages > 1 && (
+              <WorkspaceCard variant="glass" className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+                <p className="text-xs font-medium text-text-muted">
+                  Showing {(safeBlueprintPage - 1) * PAGE_SIZE + 1}–{Math.min(safeBlueprintPage * PAGE_SIZE, scopeFilteredBlueprints.length)} of {scopeFilteredBlueprints.length}
+                </p>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={safeBlueprintPage <= 1}
+                    onClick={() => setBlueprintPage((p) => Math.max(1, p - 1))}
+                    className="rounded-xl border border-[#1E1B4B]/10 bg-white px-3 py-1.5 text-xs font-semibold text-[#1E1B4B] hover:bg-[#F8F9FC] disabled:opacity-40"
+                  >
+                    Previous
+                  </button>
+                  {Array.from({ length: blueprintTotalPages }, (_, idx) => idx + 1).map((pageNum) => (
+                    <button
+                      key={pageNum}
+                      type="button"
+                      onClick={() => setBlueprintPage(pageNum)}
+                      className={`h-8 min-w-[32px] rounded-xl px-2.5 text-xs font-semibold transition-colors ${
+                        pageNum === safeBlueprintPage
+                          ? "bg-[#1E1B4B] text-white"
+                          : "border border-[#1E1B4B]/10 bg-white text-[#1E1B4B] hover:bg-[#F8F9FC]"
+                      }`}
+                    >
+                      {pageNum}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    disabled={safeBlueprintPage >= blueprintTotalPages}
+                    onClick={() => setBlueprintPage((p) => Math.min(blueprintTotalPages, p + 1))}
+                    className="rounded-xl border border-[#1E1B4B]/10 bg-white px-3 py-1.5 text-xs font-semibold text-[#1E1B4B] hover:bg-[#F8F9FC] disabled:opacity-40"
+                  >
+                    Next
+                  </button>
+                </div>
+              </WorkspaceCard>
+            )}
             </div>
           )}
         </>
@@ -682,8 +786,9 @@ export default function HROffersListClient({
       {/* TAB 2 — Candidate Offers (Issued & Exceptions) */}
       {activeHubTab === "candidates" && (
         <>
-          <div
-            className="flex flex-wrap items-center gap-2 rounded-2xl border border-indigo-100/80 bg-white/75 p-2 shadow-[0_8px_30px_rgb(30,27,75,0.04)] backdrop-blur-md"
+          <WorkspaceCard
+            variant="glass"
+            className="flex flex-wrap items-center gap-2 p-2"
             role="tablist"
             aria-label="Filter offers by status"
           >
@@ -721,10 +826,10 @@ export default function HROffersListClient({
                 </button>
               );
             })}
-          </div>
+          </WorkspaceCard>
 
           {filteredOffers.length === 0 ? (
-            <SolidSurfaceCard className="border-dashed p-10 text-center">
+            <WorkspaceCard variant="glass" className="border-dashed p-10 text-center">
               <FileText className="mx-auto h-10 w-10 text-text-secondary" />
               <h2 className="mt-3 text-base font-semibold text-[#1E1B4B]">
                 No matching job offers
@@ -732,13 +837,15 @@ export default function HROffersListClient({
               <p className="mt-1 text-sm text-text-secondary">
                 No offers match the selected job posting and status filter.
               </p>
-            </SolidSurfaceCard>
+            </WorkspaceCard>
           ) : (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {filteredOffers.map((offer) => (
-                <article
+            <div className="space-y-5">
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+              {paginatedOffers.map((offer) => (
+                <WorkspaceCard
                   key={offer.id}
-                  className="flex flex-col justify-between rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs transition-shadow hover:shadow-md"
+                  variant="glass"
+                  className="flex flex-col justify-between p-5 transition-shadow hover:shadow-md"
                 >
                   <div className="space-y-4">
                     <div className="flex items-start justify-between gap-3">
@@ -921,8 +1028,48 @@ export default function HROffersListClient({
                       <span>Open Offer</span>
                     </Link>
                   </div>
-                </article>
+                </WorkspaceCard>
               ))}
+            </div>
+            {offerTotalPages > 1 && (
+              <WorkspaceCard variant="glass" className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+                <p className="text-xs font-medium text-text-muted">
+                  Showing {(safeOfferPage - 1) * PAGE_SIZE + 1}–{Math.min(safeOfferPage * PAGE_SIZE, filteredOffers.length)} of {filteredOffers.length}
+                </p>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={safeOfferPage <= 1}
+                    onClick={() => setOfferPage((p) => Math.max(1, p - 1))}
+                    className="rounded-xl border border-[#1E1B4B]/10 bg-white px-3 py-1.5 text-xs font-semibold text-[#1E1B4B] hover:bg-[#F8F9FC] disabled:opacity-40"
+                  >
+                    Previous
+                  </button>
+                  {Array.from({ length: offerTotalPages }, (_, idx) => idx + 1).map((pageNum) => (
+                    <button
+                      key={pageNum}
+                      type="button"
+                      onClick={() => setOfferPage(pageNum)}
+                      className={`h-8 min-w-[32px] rounded-xl px-2.5 text-xs font-semibold transition-colors ${
+                        pageNum === safeOfferPage
+                          ? "bg-[#1E1B4B] text-white"
+                          : "border border-[#1E1B4B]/10 bg-white text-[#1E1B4B] hover:bg-[#F8F9FC]"
+                      }`}
+                    >
+                      {pageNum}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    disabled={safeOfferPage >= offerTotalPages}
+                    onClick={() => setOfferPage((p) => Math.min(offerTotalPages, p + 1))}
+                    className="rounded-xl border border-[#1E1B4B]/10 bg-white px-3 py-1.5 text-xs font-semibold text-[#1E1B4B] hover:bg-[#F8F9FC] disabled:opacity-40"
+                  >
+                    Next
+                  </button>
+                </div>
+              </WorkspaceCard>
+            )}
             </div>
           )}
         </>

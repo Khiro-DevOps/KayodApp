@@ -545,7 +545,7 @@ export default function HrDashboardShell({
         {/* Main Content Area */}
         <main className="relative flex-1 w-full min-w-0 min-h-0 overflow-y-auto bg-[#F5F6FB]">
           <AmbientCanvas />
-          <div className="relative z-10 max-w-[1440px] mx-auto px-6 sm:px-8 py-7 space-y-6">
+          <div className="relative z-10 w-full px-6 sm:px-8 py-7 space-y-6">
             {children}
           </div>
         </main>

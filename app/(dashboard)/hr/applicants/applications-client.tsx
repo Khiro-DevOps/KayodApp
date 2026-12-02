@@ -512,8 +512,8 @@ export function ApplicationsHubClient({
         )}
       </div>
 
-      {/* Kanban Board Container */}
-      <SolidSurfaceCard className="flex-1 min-h-[500px] w-full min-w-0 overflow-hidden p-4">
+      {/* Kanban Board (directly on #F5F6FB canvas) */}
+      <div className="flex-1 min-h-[500px] w-full min-w-0">
         <ApplicationsKanbanBoard
           applications={selectedApplications}
           currentCompanyId={currentCompanyId}
@@ -522,7 +522,7 @@ export function ApplicationsHubClient({
           tenantJobIds={activeJobs.map((job) => job.id)}
           showJobSubtitle={effectiveSelectedJobId === "all"}
         />
-      </SolidSurfaceCard>
+      </div>
     </div>
   );
 }

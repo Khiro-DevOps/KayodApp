@@ -1,4 +1,3 @@
-import PageContainer from "@/components/ui/page-container";
 import { getHrJobScope, getTenantTeamNamesMap, resolveOwnerName } from "@/lib/hr-job-scope";
 import {
   isActiveOfferBlueprintJob,
@@ -623,18 +622,14 @@ export default async function HROffersDirectoryPage({
   );
 
   return (
-    <PageContainer>
-      <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-4">
-        <HROffersListClient
-          offers={mappedOffers}
-          blueprints={blueprints}
-          jobOptions={jobOptions}
-          currentUserId={user.id}
-          currentHrRole={ctx.hr_role ?? "recruiter"}
-          hasHrSignatureOnFile={hasHrSignatureOnFile}
-          initialScope={initialScope}
-        />
-      </div>
-    </PageContainer>
+    <HROffersListClient
+      offers={mappedOffers}
+      blueprints={blueprints}
+      jobOptions={jobOptions}
+      currentUserId={user.id}
+      currentHrRole={ctx.hr_role ?? "recruiter"}
+      hasHrSignatureOnFile={hasHrSignatureOnFile}
+      initialScope={initialScope}
+    />
   );
 }

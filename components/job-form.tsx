@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { JOB_INDUSTRIES } from "@/lib/constants";
 import { DEFAULT_REQUIRED_DOCUMENTS } from "@/lib/pre-employment-defaults";
 import type { RequiredDocumentDraft } from "@/lib/pre-employment-actions";
-import PageContainer from "@/components/ui/page-container";
+import { WorkspaceCard } from "@/components/hr/WorkspaceCard";
 import JobRequiredDocumentsEditor from "@/components/job-required-documents-editor";
 import PhilippineCompensationChecklist from "@/components/jobs/PhilippineCompensationChecklist";
 import {
@@ -433,13 +433,12 @@ export default function JobForm({
   };
 
   return (
-    <PageContainer>
-      <div className="w-full max-w-6xl space-y-6">
+      <div className="w-full space-y-6">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <Link
               href={backHref}
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-xs hover:bg-slate-50"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#1E1B4B]/10 bg-white text-slate-600 shadow-xs hover:bg-[#ECEAF9]/50"
             >
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="h-5 w-5">
                 <path
@@ -450,10 +449,13 @@ export default function JobForm({
               </svg>
             </Link>
             <div>
-              <h1 className="font-(family-name:--font-heading) text-2xl font-bold text-slate-900">
+              <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#5B5896]">
+                RECRUITMENT &amp; HIRING
+              </p>
+              <h1 className="font-(family-name:--font-heading) text-2xl font-bold text-[#1E1B4B]">
                 {title}
               </h1>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-text-muted">
                 Configure role details, shift &amp; break policy, Philippine compensation, and contract terms.
               </p>
             </div>
@@ -477,13 +479,15 @@ export default function JobForm({
         >
           {jobId ? <input type="hidden" name="job_id" value={jobId} /> : null}
 
-          {/* Left 8 Columns: Role Basics, Work Setup & Branch, Shift & Break Policy, Description, Documents */}
+          {/* Left 8 Columns: Job Details & Work Setup, Schedule & Role Description, Policies, Documents */}
           <div className="lg:col-span-8 space-y-6">
-            {/* Role Basics */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+            {/* Merged: Job Details & Work Setup */}
+            <WorkspaceCard variant="glass" className="p-6 space-y-5">
               <div>
-                <h2 className="text-base font-bold text-slate-900">Role Basics</h2>
-                <p className="text-xs text-slate-500">Core job details visible to applicants and used in offers.</p>
+                <h2 className="text-base font-bold text-[#1E1B4B]">Job Details &amp; Work Setup</h2>
+                <p className="text-xs text-text-muted">
+                  Core role details, department, headcount, work arrangement, and assigned branch.
+                </p>
               </div>
 
               <div className="space-y-1">
@@ -673,16 +677,8 @@ export default function JobForm({
                   </label>
                 </div>
               </div>
-            </section>
-
-            {/* Work Setup & Branch */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
-              <div>
-                <h2 className="text-base font-bold text-slate-900">Work Setup &amp; Branch</h2>
-                <p className="text-xs text-slate-500">Define onsite/hybrid/remote arrangement and assigned office branch.</p>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="border-t border-[#1E1B4B]/[0.07] pt-5 space-y-4">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div className="space-y-2">
                   <label className="text-xs font-semibold text-slate-700">
                     Work Mode <span className="text-rose-500">*</span>
@@ -729,18 +725,19 @@ export default function JobForm({
                   </select>
                 </div>
               </div>
-            </section>
+              </div>
+            </WorkspaceCard>
 
-            {/* Shift & Break Policy */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+            {/* Merged: Schedule & Role Description */}
+            <WorkspaceCard variant="glass" className="p-6 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-base font-bold text-slate-900">Shift &amp; Break Policy</h2>
-                  <p className="text-xs text-slate-500">
+                  <h2 className="text-base font-bold text-[#1E1B4B]">Schedule &amp; Role Description</h2>
+                  <p className="text-xs text-text-muted">
                     Standard 08:00 AM – 05:00 PM (8 hrs paid + 1 hr unpaid lunch, 2 × 15-min paid breaks).
                   </p>
                 </div>
-                <span className="rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-[11px] font-bold text-indigo-700">
+                <span className="rounded-full border border-indigo-200 bg-[#ECEAF9] px-3 py-1 text-[11px] font-bold text-[#1E1B4B]">
                   8 hrs paid · 1 hr unpaid lunch · 2 × 15-min paid breaks
                 </span>
               </div>
@@ -912,13 +909,8 @@ export default function JobForm({
                   </div>
                 </div>
               )}
-            </section>
-
-            {/* Description, Requirements & Skills */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
-              <div>
-                <h2 className="text-base font-bold text-slate-900">Description, Requirements &amp; Skills</h2>
-              </div>
+              <div className="border-t border-[#1E1B4B]/[0.07] pt-5 space-y-4">
+                <h3 className="text-sm font-bold text-[#1E1B4B]">Description, Requirements &amp; Skills</h3>
 
               <div className="space-y-1">
                 <label htmlFor="description" className="text-xs font-semibold text-slate-700">
@@ -962,10 +954,11 @@ export default function JobForm({
                   className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-900 outline-none transition-colors focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
                 />
               </div>
-            </section>
+              </div>
+            </WorkspaceCard>
 
             {/* Tier 2 — Role-Specific Contract Policies & Clauses */}
-            <section className="rounded-2xl border border-indigo-200/80 bg-white p-6 shadow-sm space-y-5">
+            <WorkspaceCard variant="glass" className="p-6 space-y-5">
               {/* Tier 1 Inheritance Banner */}
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/85 px-3.5 py-2.5">
                 <div className="flex items-center gap-2 text-xs font-bold text-emerald-950">
@@ -1367,25 +1360,23 @@ export default function JobForm({
                   })()}
                 </div>
               )}
-            </section>
+            </WorkspaceCard>
 
             {/* Required Pre-Employment Documents */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-              <JobRequiredDocumentsEditor
-                name="required_documents_json"
-                initialDocuments={initialDocuments}
-              />
-            </section>
+            <JobRequiredDocumentsEditor
+              name="required_documents_json"
+              initialDocuments={initialDocuments}
+            />
           </div>
 
           {/* Right 4 Columns: Philippine Compensation Checklist, Offer Letter Terms, Publish CTA */}
           <div className="lg:col-span-4 space-y-6">
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+            <WorkspaceCard variant="glass" className="p-5 space-y-3">
               <div>
-                <h2 className="text-base font-bold text-slate-900">
+                <h2 className="text-base font-bold text-[#1E1B4B]">
                   Philippine Allowances &amp; Incentives
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-text-muted">
                   Carried automatically into Offer Drafts, Philippine Employment Contract PDFs, and Payroll.
                 </p>
               </div>
@@ -1395,15 +1386,15 @@ export default function JobForm({
                 hiddenInputName="compensation_package_json"
                 baseSalary={Number(baseSalaryInput) || 0}
               />
-            </section>
+            </WorkspaceCard>
 
             {/* Leave Credits & Benefits Policy Card */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3.5">
+            <WorkspaceCard variant="glass" className="p-5 space-y-3.5">
               <div>
-                <h2 className="text-base font-bold text-slate-900">
+                <h2 className="text-base font-bold text-[#1E1B4B]">
                   Leave Credits &amp; Benefits Policy
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-text-muted">
                   Auto-populated into job offers, Philippine Employment Contract PDFs, and employee leave ledgers on hire.
                 </p>
               </div>
@@ -1561,17 +1552,17 @@ export default function JobForm({
                 </div>
               )}
 
-              <div className="rounded-xl bg-slate-50 px-3 py-2 text-[11px] text-slate-600 border border-slate-200/80">
-                <span className="font-semibold text-slate-800">Contract preview: </span>
+              <WorkspaceCard variant="inset" className="px-3 py-2 text-[11px] text-slate-600">
+                <span className="font-semibold text-[#1E1B4B]">Contract preview: </span>
                 {leavePreviewSummary}
-              </div>
-            </section>
+              </WorkspaceCard>
+            </WorkspaceCard>
 
             {showOfferLetterSettings && (
-              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3.5">
+              <WorkspaceCard variant="glass" className="p-5 space-y-3.5">
                 <div>
-                  <h2 className="text-base font-bold text-slate-900">Offer Letter Terms</h2>
-                  <p className="text-xs text-slate-500">PH Labor Law defaults for generated contracts.</p>
+                  <h2 className="text-base font-bold text-[#1E1B4B]">Offer Letter Terms</h2>
+                  <p className="text-xs text-text-muted">PH Labor Law defaults for generated contracts.</p>
                 </div>
 
                 <div className="space-y-1">
@@ -1673,11 +1664,11 @@ export default function JobForm({
                     }`}
                   />
                 </div>
-              </section>
+              </WorkspaceCard>
             )}
 
             {showPublicationStatus && (
-              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-2">
+              <WorkspaceCard variant="glass" className="p-5 space-y-2">
                 <label htmlFor="is_published" className="text-xs font-semibold text-slate-700">
                   Publication Status
                 </label>
@@ -1690,7 +1681,7 @@ export default function JobForm({
                   <option value="true">Published</option>
                   <option value="false">Draft</option>
                 </select>
-              </section>
+              </WorkspaceCard>
             )}
 
             <button
@@ -1702,6 +1693,5 @@ export default function JobForm({
           </div>
         </form>
       </div>
-    </PageContainer>
   );
 }

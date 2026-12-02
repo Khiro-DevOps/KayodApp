@@ -1132,3 +1132,176 @@ export async function getApplicantDashboardData() {
     resumesCount: resumesResult.count ?? 0,
   };
 }
+
+export interface CreateWalkInInterviewPayload {
+  full_name: string;
+  email?: string;
+  phone?: string;
+  job_id: string;
+  interview_stage: "hr_interview" | "technical_interview";
+  modality: "in_person" | "online";
+  office_branch_id?: string | null;
+  interviewer_id: string;
+  date: string; // YYYY-MM-DD (PHT)
+  start_time: string; // HH:mm (PHT)
+  end_time: string; // HH:mm (PHT)
+  notes?: string;
+}
+
+export async function createWalkInInterviewSchedule(
+  payload: CreateWalkInInterviewPayload
+): Promise<ActionResponse<{ id: string; applicationId: string }>> {
+  try {
+    const fullName = payload.full_name.trim();
+    const email = (payload.email ?? "").trim().toLowerCase();
+    const phone = (payload.phone ?? "").trim();
+    const jobId = payload.job_id.trim();
+    const interviewerId = payload.interviewer_id.trim();
+
+    if (!fullName || !jobId || !interviewerId || !payload.date || !payload.start_time || !payload.end_time) {
+      return {
+        success: false,
+        error: "Please fill in candidate name, job posting, interviewer, date, and start/end times.",
+      };
+    }
+
+    if (!email && !phone) {
+      return {
+        success: false,
+        error: "Please provide at least an email address or phone number for the walk-in candidate.",
+      };
+    }
+
+    const startIso = phtInputToUtcIso(`${payload.date}T${payload.start_time}`);
+    const endIso = phtInputToUtcIso(`${payload.date}T${payload.end_time}`);
+    const durationMinutes = Math.round(
+      (new Date(endIso).getTime() - new Date(startIso).getTime()) / 60_000
+    );
+
+    if (!Number.isFinite(durationMinutes) || durationMinutes <= 0) {
+      return {
+        success: false,
+        error: "End time must be after start time.",
+      };
+    }
+
+    if (!isSlotInFuture(startIso)) {
+      return {
+        success: false,
+        error: "Interview date and time must be in the future.",
+      };
+    }
+
+    const supabase = await createClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return { success: false, error: "Unauthorized: User not authenticated." };
+    }
+
+    const { data: hrProfile } = await supabase
+      .from("profiles")
+      .select("role, tenant_id")
+      .eq("id", user.id)
+      .maybeSingle<{ role: string | null; tenant_id: string | null }>();
+
+    if (!hrProfile || !["hr", "hr_manager", "admin"].includes(hrProfile.role ?? "")) {
+      return { success: false, error: "Forbidden: HR permissions required." };
+    }
+
+    const admin = getAdminClient();
+
+    const { data: jobRow } = await admin
+      .from("job_postings")
+      .select("id, title, tenant_id")
+      .eq("id", jobId)
+      .maybeSingle<{ id: string; title: string | null; tenant_id: string | null }>();
+
+    if (!jobRow) {
+      return { success: false, error: "Selected job posting was not found." };
+    }
+
+    const resolvedTenantId = jobRow.tenant_id ?? hrProfile.tenant_id ?? null;
+
+    // Cross-modality time-slot conflict check across ALL active interviews (Online, In-Person, Walk-In)
+    const conflictCheck = await checkInterviewConflicts(
+      admin,
+      interviewerId,
+      "00000000-0000-0000-0000-000000000000",
+      "00000000-0000-0000-0000-000000000000",
+      [{ start_time: startIso, end_time: endIso }],
+      undefined,
+      resolvedTenantId ?? undefined
+    );
+
+    if (conflictCheck.conflict) {
+      return {
+        success: false,
+        error:
+          conflictCheck.error ||
+          "Conflict detected: Interviewer already has an overlapping interview at this time.",
+      };
+    }
+
+    const walkInContact = [email, phone].filter(Boolean).join(" · ");
+    const dbStage =
+      payload.interview_stage === "technical_interview" ? "technical" : "initial";
+    const isOnline = payload.modality === "online";
+    const provider = getDefaultVideoProvider();
+    const roomName = isOnline ? `kayod-interview-${crypto.randomUUID()}` : null;
+    const meetingLink =
+      isOnline && provider === "jitsi" && roomName ? `https://meet.jit.si/${roomName}` : null;
+
+    const { data: newSchedule, error: scheduleInsertErr } = await admin
+      .from("interview_schedules")
+      .insert({
+        application_id: null,
+        applicant_id: null,
+        job_id: jobId,
+        is_walk_in: true,
+        walk_in_candidate_name: fullName,
+        walk_in_contact: walkInContact || null,
+        interview_stage: dbStage,
+        interviewer_id: interviewerId,
+        panelist_user_id:
+          payload.interview_stage === "technical_interview" ? interviewerId : null,
+        interview_type: payload.interview_stage,
+        meeting_type: payload.modality,
+        modality: payload.modality,
+        office_branch_id: !isOnline ? payload.office_branch_id || null : null,
+        scheduled_at: startIso,
+        confirmed_slot: startIso,
+        duration_minutes: durationMinutes,
+        status: "confirmed",
+        negotiation_status: "CONFIRMED",
+        room_name: roomName,
+        meeting_link: meetingLink,
+        video_provider: isOnline ? provider : null,
+        interview_notes: payload.notes?.trim() || "Walk-In / External Candidate interview.",
+      })
+      .select("id")
+      .single<{ id: string }>();
+
+    if (scheduleInsertErr || !newSchedule?.id) {
+      return {
+        success: false,
+        error: scheduleInsertErr?.message || "Failed to create walk-in interview schedule.",
+      };
+    }
+
+    revalidatePath("/hr/interviews");
+
+    return {
+      success: true,
+      data: { id: newSchedule.id, applicationId: "" },
+    };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to schedule walk-in interview.",
+    };
+  }
+}

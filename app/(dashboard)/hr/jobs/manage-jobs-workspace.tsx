@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { PageHeroHeader, SolidSurfaceCard } from "@/components/ui/option-b-surfaces";
+import { PageHeroHeader } from "@/components/ui/option-b-surfaces";
+import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
 import { computeJobHeadcount, formatHeadcountPillText } from "@/lib/job-headcount";
 import { closeJobPosting, updateWalkInHireCount } from "./actions";
 
@@ -143,6 +144,17 @@ export default function ManageJobsWorkspace({
     setJobRows(jobs);
   }, [jobs]);
 
+  useEffect(() => {
+    if (!walkInModalJobId) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !isSavingWalkIn) {
+        setWalkInModalJobId(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [walkInModalJobId, isSavingWalkIn]);
+
   const normalizedSearch = search.trim().toLowerCase();
   const visibleJobs = useMemo(
     () => jobRows.filter((job) => matchesSearch(job, normalizedSearch)),
@@ -187,27 +199,30 @@ export default function ManageJobsWorkspace({
 
   if (jobs.length === 0) {
     return (
-      <SolidSurfaceCard className="flex items-center justify-center px-6 py-16 font-sans">
+      <WorkspaceCard variant="glass" className="flex items-center justify-center px-6 py-16 font-sans">
         <div className="max-w-xl space-y-5 text-center">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#EDE9F9] text-[#1E1B4B]">
+          <WorkspaceIconBadge tone="indigo" className="mx-auto h-14 w-14 rounded-2xl">
             <span className="material-symbols-outlined text-[28px]">work</span>
-          </div>
+          </WorkspaceIconBadge>
           <div className="space-y-2">
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+            <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#5B5896]">
+              RECRUITMENT &amp; HIRING
+            </p>
+            <h1 className="text-2xl font-bold tracking-tight text-[#1E1B4B] sm:text-3xl">
               Manage Jobs
             </h1>
             <p className="text-sm leading-6 text-text-muted">
-              No job postings found for this company workspace. Click &quot;New Job&quot; to create your first listing.
+              No job postings found for this company workspace. Click &quot;+ New Job&quot; to create your first listing.
             </p>
           </div>
           <Link
             href="/hr/jobs/new"
             className="inline-flex items-center justify-center rounded-xl bg-[#1E1B4B] px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-indigo-900"
           >
-            New Job
+            + New Job
           </Link>
         </div>
-      </SolidSurfaceCard>
+      </WorkspaceCard>
     );
   }
 
@@ -291,23 +306,31 @@ export default function ManageJobsWorkspace({
   };
 
   return (
-    <div className="flex flex-col gap-6 font-sans">
-      <PageHeroHeader
-        title="Manage Jobs"
-        subtitle="Create, publish, and manage open roles across your workspace"
-        actions={
-          <Link
-            href="/hr/jobs/new"
-            className="inline-flex shrink-0 items-center justify-center rounded-xl bg-[#1E1B4B] px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-indigo-900"
-          >
-            + New Job
-          </Link>
-        }
-      />
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.08em] text-[#5B5896]">
+            RECRUITMENT &amp; HIRING
+          </p>
+          <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-[#1E1B4B]">
+            Manage Jobs
+          </h1>
+          <p className="mt-1 text-sm text-text-muted">
+            Create, publish, and manage open roles across your workspace
+          </p>
+        </div>
+        <Link
+          href="/hr/jobs/new"
+          className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#1E1B4B] px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-indigo-900"
+        >
+          <span className="material-symbols-outlined text-[18px]">add</span>
+          New Job
+        </Link>
+      </div>
 
       <div className="grid gap-5 lg:grid-cols-[minmax(340px,400px)_minmax(0,1fr)] lg:items-start">
-        {/* Left Master List (Frosted Glass Rail, pinned search + 5-card scrollable window) */}
-        <aside className="flex min-w-0 flex-col gap-3.5 rounded-[24px] border border-indigo-100/80 bg-white/80 p-4 shadow-[0_8px_30px_rgb(30,27,75,0.04)] backdrop-blur-md">
+        {/* Left Master List */}
+        <aside className="flex min-w-0 flex-col gap-3.5">
           <div className="relative">
             <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-[18px] text-text-muted">
               search
@@ -315,7 +338,7 @@ export default function ManageJobsWorkspace({
             <input
               value={search}
               onChange={(event) => handleSearchChange(event.target.value)}
-              className="w-full rounded-xl border border-indigo-100 bg-white py-2.5 pl-9 pr-4 text-sm text-slate-900 outline-none transition-colors placeholder:text-text-muted/70 focus:border-[#1E1B4B] focus:ring-2 focus:ring-[#1E1B4B]/15"
+              className="w-full rounded-2xl border border-[#1E1B4B]/[0.08] bg-white py-2.5 pl-9 pr-4 text-sm text-slate-900 shadow-xs outline-none transition-colors placeholder:text-text-muted/70 focus:border-[#1E1B4B] focus:ring-2 focus:ring-[#1E1B4B]/15"
               placeholder="Search jobs..."
               type="text"
             />
@@ -323,83 +346,97 @@ export default function ManageJobsWorkspace({
 
           <div
             ref={listContainerRef}
-            className="modern-scrollbar max-h-[690px] space-y-2.5 overflow-y-auto pr-1.5 scrollbar-thin scrollbar-thumb-slate-200 scrollbar-track-transparent"
+            className="modern-scrollbar max-h-[690px] space-y-2.5 overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-slate-200 scrollbar-track-transparent"
           >
             {visibleJobs.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/60 p-6 text-center">
-                <p className="text-sm font-semibold text-slate-900">No matching jobs</p>
+              <WorkspaceCard variant="glass" className="border-dashed p-6 text-center">
+                <p className="text-sm font-semibold text-[#1E1B4B]">No matching jobs</p>
                 <p className="mt-1 text-xs text-text-muted">
                   Clear the search to view all listings.
                 </p>
-              </div>
+              </WorkspaceCard>
             ) : (
               <>
                 {paginatedJobs.map((job) => {
                   const departmentName = job.departments?.name?.trim() || "General";
                   const isActive = selectedJob?.id === job.id;
                   const workSetupLabel = formatWorkSetup(job.work_setup);
-                  const locationLabel = job.branch_name || job.location || "Location not set";
 
                   return (
                     <button
                       key={job.id}
                       type="button"
                       onClick={() => setActiveJobId(job.id)}
-                      className={`w-full rounded-2xl border p-3.5 text-left transition-all duration-150 ${
-                        isActive
-                          ? "border-[#1E1B4B]/40 bg-[#EDE9F9]/55 shadow-xs"
-                          : "border-slate-200/80 bg-white hover:border-[#1E1B4B]/25 hover:bg-slate-50/70"
-                      }`}
+                      className="w-full text-left block"
                     >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0 space-y-0.5">
-                          <p className="truncate text-sm font-semibold text-slate-900">{job.title}</p>
-                          <p className="truncate text-xs text-text-muted">
-                            {departmentName} · {formatEmploymentType(job.employment_type)}
-                          </p>
+                      <div
+                        className={`relative rounded-[24px] p-3.5 transition-all duration-150 ${
+                          isActive
+                            ? "bg-[#ECEAF9]/70 border-2 border-[#1E1B4B] shadow-[0_12px_28px_-8px_rgba(30,27,75,0.14)]"
+                            : "bg-white hover:bg-[#F8F9FC] border border-[#1E1B4B]/[0.08] shadow-[0_8px_24px_-8px_rgba(30,27,75,0.05)]"
+                        }`}
+                      >
+                        <div className="flex items-start gap-3">
+                          <div
+                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors ${
+                              isActive
+                                ? "bg-[#1E1B4B] text-white"
+                                : "bg-[#ECEAF9] text-[#1E1B4B]"
+                            }`}
+                          >
+                            <span className="material-symbols-outlined text-[18px]">work</span>
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-start justify-between gap-2">
+                              <p className="truncate text-[15px] font-semibold text-[#1E1B4B]">
+                                {job.title}
+                              </p>
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                {isActive && (
+                                  <span className="rounded-full bg-[#1E1B4B] px-2 py-0.5 text-[10px] font-semibold text-white whitespace-nowrap">
+                                    Viewing
+                                  </span>
+                                )}
+                                <span
+                                  className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                    job.is_published
+                                      ? "border border-emerald-200 bg-emerald-50 text-emerald-700"
+                                      : "border border-slate-200 bg-slate-100 text-slate-600"
+                                  }`}
+                                >
+                                  {job.is_published ? "Published" : "Draft"}
+                                </span>
+                              </div>
+                            </div>
+                            <p className="mt-0.5 truncate text-xs text-text-muted">
+                              {departmentName}
+                              {workSetupLabel ? ` · ${workSetupLabel}` : ""} ·{" "}
+                              {formatEmploymentType(job.employment_type)}
+                            </p>
+                          </div>
                         </div>
 
-                        <span
-                          className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                            job.is_published
-                              ? "border border-emerald-200 bg-emerald-50 text-emerald-700"
-                              : "border border-slate-200 bg-slate-100 text-slate-600"
-                          }`}
-                        >
-                          {job.is_published ? "Published" : "Draft"}
-                        </span>
-                      </div>
-
-                      <div className="mt-2.5 flex flex-wrap gap-1.5 text-xs text-text-muted">
-                        {workSetupLabel && (
-                          <span className="rounded-lg border border-indigo-100 bg-[#EDE9F9]/80 px-2 py-0.5 font-medium text-[#1E1B4B]">
-                            {workSetupLabel}
+                        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                          <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700 whitespace-nowrap">
+                            {formatCurrencyRange(job)}
                           </span>
-                        )}
-                        <span className="rounded-lg border border-slate-200/80 bg-slate-50 px-2 py-0.5">
-                          {locationLabel}
-                        </span>
-                        <span className="rounded-lg border border-slate-200/80 bg-slate-50 px-2 py-0.5">
-                          {formatCurrencyRange(job)}
-                        </span>
-                        <span className="rounded-lg border border-slate-200/80 bg-slate-50 px-2 py-0.5 font-medium text-slate-800">
-                          {job.applicantCount} active applicant{job.applicantCount === 1 ? "" : "s"}
-                        </span>
-                        <span className="rounded-lg border border-indigo-200/80 bg-indigo-50/70 px-2 py-0.5 font-semibold text-[#1E1B4B]">
-                          Owner: {job.ownerName?.trim() || "HR Team"}
-                        </span>
+                          <span className="rounded-full border border-[#1E1B4B]/[0.06] bg-[#F8F9FC] px-2 py-0.5 font-medium text-[#1E1B4B] whitespace-nowrap">
+                            {job.applicantCount} applicant{job.applicantCount === 1 ? "" : "s"}
+                          </span>
+                          <span className="rounded-full bg-[#ECEAF9]/70 px-2 py-0.5 font-medium text-[#1E1B4B] whitespace-nowrap">
+                            {job.ownerName?.trim() || "HR Team"}
+                          </span>
+                        </div>
                       </div>
-
-                      <p className="mt-2.5 text-[11px] font-medium text-text-muted">
-                        {formatDate(job.created_at)}
-                        {job.closes_at ? ` · Closes ${formatDate(job.closes_at)}` : ""}
-                      </p>
                     </button>
                   );
                 })}
 
                 <div ref={loadMoreRef} className="pt-1 text-center">
-                  <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-xs text-text-muted">
+                  <WorkspaceCard
+                    variant="inset"
+                    className="flex items-center justify-between gap-2 px-3 py-2 text-xs text-text-muted"
+                  >
                     <span>
                       Showing {paginatedJobs.length} of {visibleJobs.length} role{visibleJobs.length === 1 ? "" : "s"}
                     </span>
@@ -431,26 +468,26 @@ export default function ManageJobsWorkspace({
                         </Link>
                       ) : null}
                     </div>
-                  </div>
+                  </WorkspaceCard>
                 </div>
               </>
             )}
           </div>
         </aside>
 
-        {/* Right Detail Section (Sticky Option B Solid Surface) */}
-        <section className="flex min-w-0 flex-col rounded-[24px] border border-slate-200/80 bg-white shadow-xs lg:sticky lg:top-6">
+        {/* Right Detail Section */}
+        <WorkspaceCard variant="glass" className="flex min-w-0 flex-col lg:sticky lg:top-6 overflow-hidden">
           {selectedJob ? (
             <>
-              <div className="border-b border-slate-200/80 p-5 sm:p-6">
+              <div className="border-b border-[#1E1B4B]/[0.07] p-6">
                 <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="space-y-2">
+                  <div className="space-y-2 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-full bg-[#EDE9F9] px-2.5 py-0.5 text-xs font-semibold text-[#1E1B4B]">
+                      <span className="rounded-full bg-[#ECEAF9] px-2.5 py-0.5 text-xs font-semibold text-[#1E1B4B]">
                         {selectedJob.departments?.name?.trim() || "General"}
                       </span>
                       {formatWorkSetup(selectedJob.work_setup) && (
-                        <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
+                        <span className="rounded-full border border-[#1E1B4B]/10 bg-[#F8F9FC] px-2.5 py-0.5 text-xs font-semibold text-[#1E1B4B]">
                           {formatWorkSetup(selectedJob.work_setup)}
                         </span>
                       )}
@@ -463,26 +500,24 @@ export default function ManageJobsWorkspace({
                       >
                         {selectedJob.is_published ? "Published" : "Draft"}
                       </span>
-                      <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-[#1E1B4B]">
-                        Owner: {selectedJob.ownerName?.trim() || "HR Team"}
-                      </span>
                     </div>
 
-                    <h2 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+                    <h2 className="text-xl sm:text-[22px] font-bold tracking-tight text-[#1E1B4B]">
                       {selectedJob.title}
                     </h2>
                     <p className="text-xs font-medium text-text-muted">
-                      {formatDate(selectedJob.created_at)}
+                      Posted {formatDate(selectedJob.created_at)}
                       {selectedJob.closes_at ? ` · Closes ${formatDate(selectedJob.closes_at)}` : ""}
+                      {" · "}Owner: {selectedJob.ownerName?.trim() || "HR Team"}
                     </p>
                   </div>
 
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap gap-2 shrink-0">
                     {canManageWalkIn && !selectedJob.isLegacy && (
                       <button
                         type="button"
                         onClick={() => openWalkInModal(selectedJob)}
-                        className="rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-[#1E1B4B] transition-colors hover:bg-indigo-100"
+                        className="rounded-xl border border-[#1E1B4B]/15 bg-[#ECEAF9]/70 px-3.5 py-2 text-xs font-semibold text-[#1E1B4B] transition-colors hover:bg-[#ECEAF9]"
                       >
                         + Walk-In Hire
                       </button>
@@ -497,33 +532,27 @@ export default function ManageJobsWorkspace({
                 </div>
 
                 {selectedHeadcount && !selectedJob.isLegacy && (
-                  <div className="mt-4 flex flex-wrap items-center gap-2.5">
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${
-                        selectedHeadcount.isFull
-                          ? "border-amber-200 bg-amber-50 text-amber-800"
-                          : "border-emerald-200 bg-emerald-50 text-emerald-800"
-                      }`}
-                    >
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F8F9FC] border border-[#1E1B4B]/[0.06] px-3.5 py-2 text-xs">
+                    <span className="font-semibold text-[#1E1B4B]">
                       {formatHeadcountPillText(selectedHeadcount)}
+                    </span>
+                    <span className="text-text-muted">
+                      {selectedJob.applicantCount} active applicant{selectedJob.applicantCount === 1 ? "" : "s"}
                     </span>
                   </div>
                 )}
 
                 {selectedHeadcount?.isFull && selectedJob.is_published && !selectedJob.isLegacy && (
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-xs text-amber-900">
-                    <div>
-                      <p className="font-semibold">All {selectedHeadcount.slots} slots are filled.</p>
-                      <p className="text-amber-800/90">
-                        Moving new candidates into Offer/Hired is disabled until slots are increased. Mark this posting as closed?
-                      </p>
-                    </div>
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/90 px-4 py-2.5 text-xs text-amber-900">
+                    <p className="font-medium">
+                      All {selectedHeadcount.slots} slots filled — Offer/Hired moves are paused until slots increase.
+                    </p>
                     {canManageWalkIn && (
                       <button
                         type="button"
                         disabled={isClosingJob}
                         onClick={() => void handleCloseFullJob(selectedJob.id)}
-                        className="shrink-0 rounded-xl bg-amber-700 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-amber-800 disabled:opacity-60"
+                        className="shrink-0 rounded-lg bg-amber-700 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-amber-800 disabled:opacity-60"
                       >
                         {isClosingJob ? "Closing..." : "Mark as Closed"}
                       </button>
@@ -532,107 +561,96 @@ export default function ManageJobsWorkspace({
                 )}
               </div>
 
-              <div className="grid gap-3 border-b border-slate-200/80 p-5 sm:p-6 [grid-template-columns:repeat(auto-fit,minmax(160px,1fr))]">
-                <div className="min-w-0 rounded-2xl border border-slate-200/70 bg-slate-50/70 p-3.5">
+              {/* 4-Column Quick Stats Bar */}
+              <div className="grid grid-cols-2 gap-3 border-b border-[#1E1B4B]/[0.07] p-6 sm:grid-cols-4">
+                <WorkspaceCard variant="inset" className="min-w-0 p-3.5">
                   <p className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
                     Location
                   </p>
-                  <p className="mt-1 text-sm font-semibold text-slate-900">
+                  <p className="mt-1 truncate text-sm font-semibold text-[#1E1B4B]">
                     {selectedJob.branch_name || selectedJob.location || "Not specified"}
                   </p>
-                </div>
-                <div className="min-w-0 rounded-2xl border border-slate-200/70 bg-slate-50/70 p-3.5">
+                </WorkspaceCard>
+                <WorkspaceCard variant="inset" className="min-w-0 p-3.5">
                   <p className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
                     Salary Range
                   </p>
-                  <p className="mt-1 text-sm font-semibold text-slate-900">
+                  <p className="mt-1 truncate text-sm font-semibold text-emerald-700">
                     {formatCurrencyRange(selectedJob)}
                   </p>
-                </div>
-                <div className="min-w-0 rounded-2xl border border-slate-200/70 bg-slate-50/70 p-3.5">
+                </WorkspaceCard>
+                <WorkspaceCard variant="inset" className="min-w-0 p-3.5">
                   <p className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
                     Employment Type
                   </p>
-                  <p className="mt-1 text-sm font-semibold text-slate-900">
+                  <p className="mt-1 truncate text-sm font-semibold text-[#1E1B4B]">
                     {formatEmploymentType(selectedJob.employment_type)}
                   </p>
-                </div>
-                <div className="min-w-0 rounded-2xl border border-slate-200/70 bg-slate-50/70 p-3.5">
+                </WorkspaceCard>
+                <WorkspaceCard variant="inset" className="min-w-0 p-3.5">
                   <p className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
                     Available Slots
                   </p>
-                  <p className="mt-1 text-sm font-semibold text-slate-900">
+                  <p className="mt-1 text-sm font-semibold text-[#1E1B4B]">
                     {selectedJob.slots}
                   </p>
-                </div>
+                </WorkspaceCard>
               </div>
 
-              <div className="grid gap-4 p-5 sm:p-6 xl:grid-cols-[1.3fr_0.9fr]">
-                <div className="space-y-4">
-                  <div className="rounded-2xl border border-slate-200/80 bg-slate-50/60 p-4 sm:p-5">
-                    <div className="flex items-center justify-between gap-3">
-                      <h3 className="text-xs font-semibold uppercase tracking-wider text-text-muted">
-                        Job Description
-                      </h3>
-                      <span className="text-xs font-semibold text-[#1E1B4B]">
-                        {selectedJob.applicantCount} applicant{selectedJob.applicantCount === 1 ? "" : "s"}
-                      </span>
-                    </div>
-                    <p className="mt-2.5 whitespace-pre-wrap text-sm leading-relaxed text-slate-700">
+              {/* Clean Two-Column Body */}
+              <div className="grid gap-6 p-6 xl:grid-cols-[1.35fr_0.85fr]">
+                <div className="space-y-6 min-w-0">
+                  <div>
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-[#5B5896]">
+                      Job Description
+                    </h3>
+                    <p className="mt-2.5 whitespace-pre-wrap text-sm leading-relaxed text-[#4A477A]">
                       {selectedJob.description}
                     </p>
                   </div>
 
-                  <div className="rounded-2xl border border-slate-200/80 bg-slate-50/60 p-4 sm:p-5">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-text-muted">
+                  <div className="border-t border-[#1E1B4B]/[0.07] pt-5">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-[#5B5896]">
                       Requirements &amp; Qualifications
                     </h3>
-                    <p className="mt-2.5 whitespace-pre-wrap text-sm leading-relaxed text-slate-700">
+                    <p className="mt-2.5 whitespace-pre-wrap text-sm leading-relaxed text-[#4A477A]">
                       {selectedJob.requirements?.trim() || "No requirements were provided for this listing."}
                     </p>
                   </div>
                 </div>
 
-                <div className="space-y-4">
-                  <div className="rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-5 shadow-xs">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-text-muted">
-                      Quick Summary
+                <div className="space-y-5 xl:border-l xl:border-[#1E1B4B]/[0.07] xl:pl-6">
+                  <div>
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-[#5B5896]">
+                      Role Summary &amp; Skills
                     </h3>
                     <dl className="mt-3.5 space-y-3 text-sm">
-                      <div>
-                        <dt className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                          Department
-                        </dt>
-                        <dd className="mt-0.5 font-semibold text-slate-900">
+                      <div className="flex items-center justify-between gap-2 border-b border-[#1E1B4B]/[0.06] pb-2">
+                        <dt className="text-xs text-text-muted">Department</dt>
+                        <dd className="font-semibold text-[#1E1B4B]">
                           {selectedJob.departments?.name?.trim() || "General"}
                         </dd>
                       </div>
-                      <div>
-                        <dt className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                          Published
-                        </dt>
-                        <dd className="mt-0.5 font-semibold text-slate-900">
-                          {selectedJob.is_published ? "Yes" : "No"}
+                      <div className="flex items-center justify-between gap-2 border-b border-[#1E1B4B]/[0.06] pb-2">
+                        <dt className="text-xs text-text-muted">Status</dt>
+                        <dd className="font-semibold text-[#1E1B4B]">
+                          {selectedJob.is_published ? "Published" : "Draft"}
                         </dd>
                       </div>
-                      <div>
-                        <dt className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                          Closing Date
-                        </dt>
-                        <dd className="mt-0.5 font-semibold text-slate-900">
+                      <div className="flex items-center justify-between gap-2 border-b border-[#1E1B4B]/[0.06] pb-2">
+                        <dt className="text-xs text-text-muted">Closing Date</dt>
+                        <dd className="font-semibold text-[#1E1B4B]">
                           {selectedJob.closes_at ? formatDate(selectedJob.closes_at) : "Not set"}
                         </dd>
                       </div>
-                      <div>
-                        <dt className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                          Required Skills
-                        </dt>
+                      <div className="pt-1">
+                        <dt className="text-xs text-text-muted">Required Skills</dt>
                         <dd className="mt-2 flex flex-wrap gap-1.5">
                           {selectedSkills.length > 0 ? (
                             selectedSkills.map((skill) => (
                               <span
                                 key={skill}
-                                className="rounded-lg border border-indigo-100 bg-[#EDE9F9] px-2.5 py-0.5 text-xs font-semibold text-[#1E1B4B]"
+                                className="rounded-lg bg-[#ECEAF9] px-2.5 py-1 text-xs font-semibold text-[#1E1B4B]"
                               >
                                 {skill}
                               </span>
@@ -644,38 +662,33 @@ export default function ManageJobsWorkspace({
                       </div>
                     </dl>
                   </div>
-
-                  <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-4 sm:p-5">
-                    <p className="text-sm font-bold text-slate-900">Need to publish a new role?</p>
-                    <p className="mt-1 text-xs leading-relaxed text-text-muted">
-                      Create new postings scoped to your workspace without leaving the portal.
-                    </p>
-                    <Link
-                      href="/hr/jobs/new"
-                      className="mt-3 inline-flex rounded-xl bg-[#1E1B4B] px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-indigo-900"
-                    >
-                      + New Job
-                    </Link>
-                  </div>
                 </div>
               </div>
             </>
           ) : (
             <div className="flex min-h-[360px] items-center justify-center p-8 text-center">
               <div className="max-w-md space-y-2">
-                <p className="text-sm font-semibold text-slate-900">No job selected</p>
+                <p className="text-sm font-semibold text-[#1E1B4B]">No job selected</p>
                 <p className="text-xs text-text-muted">
                   Pick a job from the left pane to review full details.
                 </p>
               </div>
             </div>
           )}
-        </section>
+        </WorkspaceCard>
       </div>
 
       {walkInModalJob && walkInModalHeadcount && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl space-y-5">
+        <div
+          onClick={() => {
+            if (!isSavingWalkIn) setWalkInModalJobId(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl space-y-5"
+          >
             <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-bold text-slate-900">Walk-In Hire Counter</h3>

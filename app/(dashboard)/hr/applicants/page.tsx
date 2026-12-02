@@ -298,17 +298,15 @@ export default async function HRApplicantsHubPage({
   }
 
   return (
-    <div className="w-full px-4 sm:px-6 lg:px-8 py-6">
-      <ApplicationsHubClient
-        applications={applications}
-        activeJobs={activeJobs}
-        currentCompanyId={tenantId ?? ""}
-        currentUserId={user.id}
-        currentHrRole={ctx.hr_role ?? "recruiter"}
-        hasHrSignatureOnFile={hasHrSignatureOnFile}
-        initialScope={initialScope}
-        initialJobId={initialJobParam}
-      />
-    </div>
+    <ApplicationsHubClient
+      applications={applications}
+      activeJobs={activeJobs}
+      currentCompanyId={tenantId ?? ""}
+      currentUserId={user.id}
+      currentHrRole={ctx.hr_role ?? "recruiter"}
+      hasHrSignatureOnFile={hasHrSignatureOnFile}
+      initialScope={initialScope}
+      initialJobId={initialJobParam}
+    />
   );
 }

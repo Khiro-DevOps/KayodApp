@@ -7,9 +7,12 @@ import { HRInterviewClientView } from "./_components/HRInterviewClientView";
 type Candidate = { first_name?: string | null; last_name?: string | null; email?: string | null; avatar_url?: string | null };
 type ScheduleRecord = {
   id: string;
-  application_id: string;
+  application_id: string | null;
   applicant_id: string | null;
   interviewer_id: string | null;
+  is_walk_in?: boolean | null;
+  walk_in_candidate_name?: string | null;
+  walk_in_contact?: string | null;
   scheduled_at: string | null;
   duration_minutes: number | null;
   status: string;
@@ -26,6 +29,7 @@ type ScheduleRecord = {
   interview_notes: string | null;
   scorecard: Record<string, unknown> | null;
   direct_applicant?: Candidate | null;
+  direct_job?: { id?: string; title: string | null; work_setup: string | null; tenant_id?: string | null; created_by?: string | null } | null;
   application: {
     applicant_id: string;
     match_score: number | null;
@@ -39,10 +43,19 @@ type ScheduleRecord = {
 };
 type ApplicationRecord = {
   id: string;
+  status?: string | null;
   job: { title: string | null; tenant_id?: string | null; created_by?: string | null } | null;
   applicant: Candidate | null;
 };
-type InterviewerRecord = { id: string; first_name?: string | null; last_name?: string | null; email?: string | null; tenant_id?: string | null };
+type InterviewerRecord = {
+  id: string;
+  first_name?: string | null;
+  last_name?: string | null;
+  email?: string | null;
+  role?: string | null;
+  hr_role?: string | null;
+  tenant_id?: string | null;
+};
 
 export default async function HRInterviewsPage({
   searchParams,
@@ -61,14 +74,15 @@ export default async function HRInterviewsPage({
   const jobScope = await getHrJobScope(admin, user.id);
   const teamNamesMap = await getTenantTeamNamesMap(supabase, jobScope.tenantId);
 
-  const [{ data: schedulesData }, { data: applicationsData }, { data: interviewersData }] = await Promise.all([
+  const [{ data: schedulesData }, { data: applicationsData }, { data: interviewersData }, { data: currentProfileData }, { data: activeJobsData }] = await Promise.all([
     admin
       .from("interview_schedules")
       .select(`
-        id, application_id, interviewer_id, applicant_id, scheduled_at, duration_minutes,
+        id, application_id, interviewer_id, applicant_id, is_walk_in, walk_in_candidate_name, walk_in_contact, scheduled_at, duration_minutes,
         status, interview_type, negotiation_status, proposed_slots, proposal_expires_at, confirmed_slot, room_name, meeting_link, video_provider, interview_notes, scorecard, meeting_type, office_branch_id,
         office_branch:office_branches ( name, address ),
         direct_applicant:profiles!interview_schedules_applicant_id_fkey ( first_name, last_name, email, avatar_url ),
+        direct_job:job_postings!interview_schedules_job_id_fkey ( id, title, work_setup, tenant_id, created_by ),
         application:job_applications!interview_schedules_application_id_fkey (
           id, applicant_id, match_score, technical_alignment, role_fit,
           resume:resumes!job_applications_resume_id_fkey ( id, title, pdf_url ),
@@ -80,12 +94,23 @@ export default async function HRInterviewsPage({
       .order("scheduled_at", { ascending: true, nullsFirst: false }),
     admin
       .from("job_applications")
-      .select("id, job:job_postings!job_applications_job_id_fkey ( title, tenant_id, created_by ), applicant:profiles!job_applications_applicant_id_fkey ( first_name, last_name, email )")
+      .select("id, status, job:job_postings!job_applications_job_id_fkey ( title, tenant_id, created_by ), applicant:profiles!job_applications_applicant_id_fkey ( first_name, last_name, email )")
       .order("created_at", { ascending: false }),
     admin
       .from("profiles")
-      .select("id, first_name, last_name, email, role, tenant_id")
-      .in("role", ["hr", "hr_manager", "admin", "interviewer"]),
+      .select("id, first_name, last_name, email, role, hr_role, tenant_id")
+      .or("role.in.(hr,hr_manager,admin,hr_admin,hr_generalist,recruiter,interviewer),hr_role.in.(hr_admin,hr_generalist,recruiter)"),
+    admin
+      .from("profiles")
+      .select("id, first_name, last_name, email")
+      .eq("id", user.id)
+      .maybeSingle<{ id: string; first_name?: string | null; last_name?: string | null; email?: string | null }>(),
+    admin
+      .from("job_postings")
+      .select("id, title, is_published, tenant_id")
+      .or(jobScope.filter)
+      .eq("is_published", true)
+      .order("created_at", { ascending: false }),
   ]);
 
   const tenantFilteredSchedules = (schedulesData as ScheduleRecord[] | null || []).filter((item) => {
@@ -93,21 +118,24 @@ export default async function HRInterviewsPage({
       return false;
     }
     if (!jobScope.tenantId) return true;
-    const jobTenantId = item.application?.job?.tenant_id;
+    const jobTenantId = item.application?.job?.tenant_id ?? item.direct_job?.tenant_id;
     return !jobTenantId || jobTenantId === jobScope.tenantId;
   });
 
   const schedules = tenantFilteredSchedules.map((item) => {
     const application = item.application;
     const candidate = application?.applicant ?? item.direct_applicant;
-    const candidateName = candidate
-      ? `${candidate.first_name || ""} ${candidate.last_name || ""}`.trim() || candidate.email || "Applicant"
-      : "Applicant";
+    const resolvedJob = application?.job ?? item.direct_job;
+    const candidateName = item.is_walk_in && item.walk_in_candidate_name
+      ? item.walk_in_candidate_name
+      : candidate
+        ? `${candidate.first_name || ""} ${candidate.last_name || ""}`.trim() || candidate.email || "Applicant"
+        : "Applicant";
     const interviewer = item.interviewer;
 
     return {
       id: item.id,
-      application_id: item.application_id,
+      application_id: item.application_id ?? item.id,
       applicant_id: item.applicant_id,
       interviewer_id: item.interviewer_id,
       scheduled_at: item.scheduled_at,
@@ -127,24 +155,33 @@ export default async function HRInterviewsPage({
       interview_notes: item.interview_notes || "",
       scorecard: item.scorecard || {},
       candidateName,
-      candidateEmail: candidate?.email || null,
+      candidateEmail: item.is_walk_in ? item.walk_in_contact || null : candidate?.email || null,
       candidateAvatarUrl: candidate?.avatar_url || null,
-      candidateSlug: candidateName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") || item.application_id,
-      jobTitle: application?.job?.title || "Job Position",
+      candidateSlug: candidateName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") || (item.application_id ?? item.id),
+      jobTitle: resolvedJob?.title || "Job Position",
       interviewerName: interviewer ? `${interviewer.first_name || ""} ${interviewer.last_name || ""}`.trim() : null,
       matchScore: application?.match_score ?? null,
       technicalAlignment: application?.technical_alignment ?? null,
       roleFit: application?.role_fit ?? null,
-      workSetup: application?.job?.work_setup ?? null,
+      workSetup: resolvedJob?.work_setup ?? null,
       resumeTitle: application?.resume?.title ?? null,
       resumeUrl: application?.resume?.pdf_url ?? null,
-      jobCreatedBy: application?.job?.created_by ?? null,
-      ownerName: resolveOwnerName(teamNamesMap, application?.job?.created_by, "full"),
+      jobCreatedBy: resolvedJob?.created_by ?? null,
+      ownerName: resolveOwnerName(teamNamesMap, resolvedJob?.created_by, "full"),
     };
   });
 
+  const HR_INTERVIEW_STAGE_STATUSES = new Set([
+    "hr_interview",
+    "interview",
+    "interviewing",
+    "interview_scheduled",
+    "interviewed",
+  ]);
+
   const applications = (applicationsData as ApplicationRecord[] | null || [])
     .filter((app) => !jobScope.tenantId || !app.job?.tenant_id || app.job.tenant_id === jobScope.tenantId)
+    .filter((app) => HR_INTERVIEW_STAGE_STATUSES.has(String(app.status ?? "").toLowerCase()))
     .map((app) => {
       const candidate = app.applicant;
       return {
@@ -154,18 +191,39 @@ export default async function HRInterviewsPage({
       };
     });
 
-  const interviewers = (interviewersData as InterviewerRecord[] | null || [])
+  const currentHrFullName = currentProfileData
+    ? `${currentProfileData.first_name || ""} ${currentProfileData.last_name || ""}`.trim() ||
+      currentProfileData.email ||
+      "HR User"
+    : "HR User";
+
+  const otherInterviewers = (interviewersData as InterviewerRecord[] | null || [])
+    .filter((item) => item.id !== user.id)
     .filter((item) => !jobScope.tenantId || !item.tenant_id || item.tenant_id === jobScope.tenantId)
     .map((item) => ({
       id: item.id,
       name: `${item.first_name || ""} ${item.last_name || ""}`.trim() || item.email || "HR Member",
     }));
 
+  const interviewers = [
+    {
+      id: user.id,
+      name: `Current HR — ${currentHrFullName} (You)`,
+    },
+    ...otherInterviewers,
+  ];
+
+  const activeJobs = ((activeJobsData ?? []) as Array<{ id: string; title: string | null }>).map((j) => ({
+    id: j.id,
+    title: j.title || "Untitled Job",
+  }));
+
   return (
     <HRInterviewClientView
       schedules={schedules}
       applications={applications}
       interviewers={interviewers}
+      activeJobs={activeJobs}
       currentUserId={user.id}
       initialScope={initialScope}
     />
