@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -437,14 +438,15 @@ export default function JobsMasterDetailClient({
       </div>
 
       {/* Frosted Auth Modal for Logged-Out Applicants */}
-      {authModalJobId ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="apply-auth-modal-title"
-          onClick={() => setAuthModalJobId(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E1B4B]/45 p-4 backdrop-blur-md"
-        >
+      {authModalJobId && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="apply-auth-modal-title"
+              onClick={() => setAuthModalJobId(null)}
+              className="fixed inset-0 z-[100] flex items-center justify-center bg-[#1E1B4B]/45 p-4 backdrop-blur-md"
+            >
           <div
             onClick={(e) => e.stopPropagation()}
             className="relative w-full max-w-md rounded-[24px] border border-white/90 bg-white/90 p-7 shadow-[0_24px_60px_rgba(30,27,75,0.22)] backdrop-blur-xl"
@@ -491,8 +493,10 @@ export default function JobsMasterDetailClient({
               </Link>
             </div>
           </div>
-        </div>
-      ) : null}
+            </div>,
+            document.body
+          )
+        : null}
     </>
   );
 }
