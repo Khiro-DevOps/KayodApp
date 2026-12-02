@@ -25,6 +25,14 @@ export default function BranchMapPicker({ branch, onClose }: Props) {
   const [target, setTarget] = useState<[number, number] | null>(null);
 
   useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  useEffect(() => {
     if (search.trim().length < 3) { setResults([]); return; }
     const timer = window.setTimeout(() => { void fetch(`/api/geocode/search?q=${encodeURIComponent(search.trim())}`).then((response) => response.ok ? response.json() : null).then((data) => setResults(data?.data ?? [])); }, 500);
     return () => window.clearTimeout(timer);
@@ -57,16 +65,24 @@ export default function BranchMapPicker({ branch, onClose }: Props) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden bg-white shadow-xl rounded-2xl">
+    <div
+      role="dialog"
+      aria-modal="true"
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-8 bg-[#1E1B4B]/40 backdrop-blur-sm"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="flex max-h-[calc(100vh-4rem)] w-full max-w-2xl flex-col overflow-hidden bg-white shadow-2xl rounded-[24px] border border-[#1E1B4B]/10"
+      >
         {/* Header */}
-        <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-3">
+        <div className="flex shrink-0 items-center justify-between border-b border-[#1E1B4B]/[0.08] px-6 py-4">
           <div>
-            <h2 className="font-semibold text-text-main">{branch ? "Edit branch" : "Add branch"}</h2>
-            <p className="text-xs text-text-muted">Move the map under the fixed pin.</p>
+            <h2 className="text-base font-bold text-[#1E1B4B]">{branch ? "Edit Branch" : "Add Branch"}</h2>
+            <p className="text-xs text-[#5B5896]">Move the map under the fixed pin or search an address.</p>
           </div>
-          <button type="button" onClick={onClose} className="text-error hover:text-red-700 transition-colors flex items-center justify-center p-1">
-            <span className="material-symbols-outlined text-xl">close</span>
+          <button type="button" onClick={onClose} className="h-8 w-8 rounded-full flex items-center justify-center text-[#5B5896] hover:bg-[#ECEAF9] transition-colors" aria-label="Close modal">
+            <span className="material-symbols-outlined text-lg">close</span>
           </button>
         </div>
         

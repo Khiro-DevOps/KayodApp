@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { PageHeroHeader } from "@/components/ui/option-b-surfaces";
 import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
+import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
 import {
   createPreApprovedOvertimeAction,
   reviewAttendanceCorrectionAction,
@@ -1297,22 +1298,18 @@ export default function HRAttendanceClient({
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Employee
                 </label>
-                <select
+                <WorkspaceSelect
                   required
                   value={urgentEmpId}
-                  onChange={(e) => setUrgentEmpId(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:border-[#1E1B4B] focus:outline-none"
-                >
-                  <option value="" disabled>
-                    Select employee...
-                  </option>
-                  {activeEmployees.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.name}
-                      {emp.position ? ` — ${emp.position}` : ""}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setUrgentEmpId}
+                  placeholder="Select employee..."
+                  triggerClassName="py-2 text-xs"
+                  options={activeEmployees.map((emp) => ({
+                    value: emp.id,
+                    label: emp.name,
+                    description: emp.position ?? undefined,
+                  }))}
+                />
               </div>
 
               <div>

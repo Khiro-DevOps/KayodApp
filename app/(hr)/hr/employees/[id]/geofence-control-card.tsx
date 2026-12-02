@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { MapPin } from "lucide-react";
 import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
+import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
 import { updateEmployeeLocationAction } from "./employee-location-actions";
 import { reviewWfhLocationAction } from "@/app/(pwa)/employee/profile/wfh-actions";
 import type { OfficeBranch, EmployeeRemoteResidence, WorkSetup } from "@/lib/types";
@@ -184,20 +185,16 @@ export default function GeofenceControlCard({
             </button>
           </div>
           {departments.length > 0 && selectedDepartmentId !== "__new__" ? (
-            <select
+            <WorkspaceSelect
               name="department_id"
               value={selectedDepartmentId}
-              onChange={(e) => setSelectedDepartmentId(e.target.value)}
-              className="w-full rounded-lg border border-border bg-surface-bg px-3 py-2 text-sm text-text-main focus:outline-none focus:ring-2 focus:ring-primary/50"
-            >
-              <option value="">General (Unassigned)</option>
-              {departments.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-              <option value="__new__">+ Create new department...</option>
-            </select>
+              onChange={setSelectedDepartmentId}
+              options={[
+                { value: "", label: "General (Unassigned)" },
+                ...departments.map((d) => ({ value: d.id, label: d.name })),
+                { value: "__new__", label: "+ Create new department..." },
+              ]}
+            />
           ) : (
             <div className="space-y-1.5">
               <input
@@ -222,36 +219,34 @@ export default function GeofenceControlCard({
 
         <div className="space-y-3">
           <label className="text-sm font-medium text-text-main">Work Setup</label>
-          <select
+          <WorkspaceSelect
             name="work_mode"
             value={workMode}
-            onChange={(e) => setWorkMode(e.target.value)}
-            className="w-full rounded-lg border border-border bg-surface-bg px-3 py-2 text-sm text-text-main focus:outline-none focus:ring-2 focus:ring-primary/50"
-          >
-            <option value="onsite">On-site</option>
-            <option value="hybrid">Hybrid</option>
-            <option value="wfh">WFH</option>
-            <option value="remote">Remote</option>
-          </select>
+            onChange={setWorkMode}
+            options={[
+              { value: "onsite", label: "On-site" },
+              { value: "hybrid", label: "Hybrid" },
+              { value: "wfh", label: "WFH" },
+              { value: "remote", label: "Remote" },
+            ]}
+          />
         </div>
 
         {needsBranch && (
           <div className="space-y-3">
             <label className="text-sm font-medium text-text-main">Assigned Office Branch</label>
-            <select
+            <WorkspaceSelect
               name="work_location_id"
               value={selectedBranchId}
-              onChange={(e) => setSelectedBranchId(e.target.value)}
+              onChange={setSelectedBranchId}
               required={needsBranch}
-              className="w-full rounded-lg border border-border bg-surface-bg px-3 py-2 text-sm text-text-main focus:outline-none focus:ring-2 focus:ring-primary/50"
-            >
-              <option value="" disabled>Select a branch...</option>
-              {officeBranches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name} ({b.address})
-                </option>
-              ))}
-            </select>
+              placeholder="Select a branch..."
+              options={officeBranches.map((b) => ({
+                value: b.id,
+                label: b.name,
+                description: b.address,
+              }))}
+            />
           </div>
         )}
 

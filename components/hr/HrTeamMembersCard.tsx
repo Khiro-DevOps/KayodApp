@@ -2,6 +2,8 @@
 
 import { useState, useTransition } from "react";
 import { Crown, Loader2, Shield, Users } from "lucide-react";
+import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
+import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
 import {
   updateHrMemberRoleAction,
   type HrTeamMember,
@@ -60,22 +62,22 @@ export default function HrTeamMembersCard({
   }
 
   return (
-    <div className="space-y-4 rounded-xl border border-border bg-card-bg p-6 shadow-sm">
-      <div className="flex items-start justify-between gap-4">
+    <WorkspaceCard variant="glass" className="space-y-4 p-6">
+      <div className="flex items-start justify-between gap-4 border-b border-[#1E1B4B]/[0.08] pb-4">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
-            <Users className="h-5 w-5" />
-          </div>
+          <WorkspaceIconBadge tone="emerald">
+            <Users className="h-4 w-4" />
+          </WorkspaceIconBadge>
           <div>
-            <h2 className="text-base font-bold text-text-main">HR Team Members</h2>
-            <p className="text-xs text-text-muted">
+            <h2 className="text-base font-bold text-[#1E1B4B]">HR Team Members</h2>
+            <p className="text-xs text-[#5B5896]">
               {canManageRoles
                 ? "Manage workspace roles for active HR teammates. Workspace owners retain HR Admin access."
                 : "Active HR teammates and their assigned workspace roles."}
             </p>
           </div>
         </div>
-        <span className="rounded-full bg-surface-bg px-2.5 py-1 text-xs font-semibold text-text-muted border border-border">
+        <span className="rounded-full bg-[#F8F9FC] px-3 py-1 text-xs font-semibold text-[#1E1B4B] border border-[#1E1B4B]/10 whitespace-nowrap shrink-0">
           {members.length} {members.length === 1 ? "member" : "members"}
         </span>
       </div>
@@ -96,11 +98,11 @@ export default function HrTeamMembersCard({
       ) : null}
 
       {members.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-border bg-surface-bg/60 px-3 py-4 text-center text-xs text-text-muted">
+        <WorkspaceCard variant="inset" className="border-dashed px-3 py-4 text-center text-xs text-[#5B5896]">
           No active HR team members found.
-        </p>
+        </WorkspaceCard>
       ) : (
-        <div className="divide-y divide-border rounded-lg border border-border bg-surface-bg">
+        <WorkspaceCard variant="inset" className="divide-y divide-[#1E1B4B]/[0.06] overflow-hidden">
           {members.map((member) => {
             const effectiveRole = resolveEffectiveHrRole(
               member.hr_role,
@@ -117,15 +119,15 @@ export default function HrTeamMembersCard({
             return (
               <div
                 key={member.id}
-                className="flex flex-col gap-2.5 px-3.5 py-3 text-xs sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-col gap-2.5 px-4 py-3.5 text-xs sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="min-w-0 space-y-0.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <p className="truncate text-sm font-semibold text-text-main">
+                    <p className="truncate text-sm font-semibold text-[#1E1B4B]">
                       {fullName}
                     </p>
                     {isSelf ? (
-                      <span className="rounded-full bg-slate-200/80 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                      <span className="rounded-full bg-[#ECEAF9] px-2 py-0.5 text-[10px] font-semibold text-[#1E1B4B]">
                         You
                       </span>
                     ) : null}
@@ -137,31 +139,28 @@ export default function HrTeamMembersCard({
                     ) : null}
                   </div>
                   {member.email ? (
-                    <p className="truncate text-xs text-text-muted">{member.email}</p>
+                    <p className="truncate text-xs text-[#5B5896]">{member.email}</p>
                   ) : null}
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 shrink-0">
                   {canManageRoles && !isLockedOwner ? (
                     <div className="flex items-center gap-2">
                       {isUpdating ? (
-                        <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                        <Loader2 className="h-4 w-4 animate-spin text-[#1E1B4B]" />
                       ) : null}
-                      <select
-                        aria-label={`Workspace role for ${fullName}`}
+                      <WorkspaceSelect
+                        ariaLabel={`Workspace role for ${fullName}`}
                         value={effectiveRole}
                         disabled={isUpdating}
-                        onChange={(e) =>
-                          handleRoleChange(member, e.target.value as HrSubRole)
-                        }
-                        className="rounded-lg border border-border bg-card-bg px-2.5 py-1.5 text-xs font-medium text-text-main outline-none focus:border-primary disabled:opacity-60"
-                      >
-                        {HR_SUB_ROLES.map((roleKey) => (
-                          <option key={roleKey} value={roleKey}>
-                            {HR_ROLE_LABELS[roleKey]}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(val) => handleRoleChange(member, val as HrSubRole)}
+                        options={HR_SUB_ROLES.map((roleKey) => ({
+                          value: roleKey,
+                          label: HR_ROLE_LABELS[roleKey],
+                        }))}
+                        className="w-44"
+                        triggerClassName="py-1.5 text-xs"
+                      />
                     </div>
                   ) : (
                     <span
@@ -170,7 +169,7 @@ export default function HrTeamMembersCard({
                           ? "Workspace owner must remain HR Admin"
                           : undefined
                       }
-                      className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#ECEAF9] px-3 py-1 text-xs font-semibold text-[#1E1B4B]"
                     >
                       <Shield className="h-3 w-3" />
                       {HR_ROLE_LABELS[effectiveRole]}
@@ -180,8 +179,8 @@ export default function HrTeamMembersCard({
               </div>
             );
           })}
-        </div>
+        </WorkspaceCard>
       )}
-    </div>
+    </WorkspaceCard>
   );
 }

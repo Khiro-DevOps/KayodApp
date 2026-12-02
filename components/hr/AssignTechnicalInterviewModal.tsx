@@ -11,6 +11,7 @@ import {
 } from "@/app/actions/technical-interviews";
 import { getOfficeBranches } from "@/app/actions/interviews";
 import { utcToPhtInputString } from "@/lib/interview-date";
+import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
 
 interface AssignTechnicalInterviewModalProps {
   isOpen: boolean;
@@ -216,19 +217,18 @@ export default function AssignTechnicalInterviewModal({
                 <span>Loading supervisors...</span>
               </div>
             ) : (
-              <select
+              <WorkspaceSelect
                 value={panelistUserId}
-                onChange={(e) => setPanelistUserId(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs font-medium text-slate-900 focus:border-[#1C1A4E] focus:outline-none"
+                onChange={setPanelistUserId}
                 required
-              >
-                <option value="">Select a Supervisor or Team Lead...</option>
-                {supervisors.map((sup) => (
-                  <option key={sup.userId} value={sup.userId}>
-                    {sup.fullName} — {sup.jobTitle}
-                  </option>
-                ))}
-              </select>
+                placeholder="Select a Supervisor or Team Lead..."
+                triggerClassName="py-2.5 text-xs"
+                options={supervisors.map((sup) => ({
+                  value: sup.userId,
+                  label: sup.fullName,
+                  description: sup.jobTitle,
+                }))}
+              />
             )}
           </div>
 
@@ -303,19 +303,17 @@ export default function AssignTechnicalInterviewModal({
                   <label className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
                     Office Branch
                   </label>
-                  <select
+                  <WorkspaceSelect
                     value={officeBranchId}
-                    onChange={(e) => setOfficeBranchId(e.target.value)}
+                    onChange={setOfficeBranchId}
                     required
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#1C1A4E] focus:outline-none"
-                  >
-                    <option value="">Select office branch</option>
-                    {branches.map((branch) => (
-                      <option key={branch.id} value={branch.id}>
-                        {branch.name}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="Select office branch"
+                    triggerClassName="py-2 text-xs bg-white"
+                    options={branches.map((branch) => ({
+                      value: branch.id,
+                      label: branch.name,
+                    }))}
+                  />
                 </div>
               ) : null}
 
@@ -338,15 +336,16 @@ export default function AssignTechnicalInterviewModal({
                     <Clock className="h-3.5 w-3.5 text-[#1C1A4E]" />
                     <span>Duration</span>
                   </label>
-                  <select
-                    value={durationMinutes}
-                    onChange={(e) => setDurationMinutes(Number(e.target.value))}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#1C1A4E] focus:outline-none"
-                  >
-                    <option value={45}>45 mins</option>
-                    <option value={60}>60 mins</option>
-                    <option value={90}>90 mins</option>
-                  </select>
+                  <WorkspaceSelect
+                    value={String(durationMinutes)}
+                    onChange={(val) => setDurationMinutes(Number(val))}
+                    triggerClassName="py-2 text-xs bg-white"
+                    options={[
+                      { value: "45", label: "45 mins" },
+                      { value: "60", label: "60 mins" },
+                      { value: "90", label: "90 mins" },
+                    ]}
+                  />
                 </div>
               </div>
             </div>

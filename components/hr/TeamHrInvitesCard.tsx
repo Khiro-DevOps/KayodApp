@@ -2,6 +2,8 @@
 
 import { useState, useTransition } from "react";
 import { Check, Copy, Link2, Loader2, Trash2, UserPlus } from "lucide-react";
+import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
+import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
 import {
   generateHrInviteAction,
   revokeHrInviteAction,
@@ -92,15 +94,15 @@ export default function TeamHrInvitesCard({ initialInvites }: TeamHrInvitesCardP
   }
 
   return (
-    <div className="space-y-4 rounded-xl border border-border bg-card-bg p-6 shadow-sm">
-      <div className="flex items-start justify-between gap-4">
+    <WorkspaceCard variant="glass" className="space-y-4 p-6">
+      <div className="flex items-start justify-between gap-4 border-b border-[#1E1B4B]/[0.08] pb-4">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
-            <UserPlus className="h-5 w-5" />
-          </div>
+          <WorkspaceIconBadge tone="violet">
+            <UserPlus className="h-4 w-4" />
+          </WorkspaceIconBadge>
           <div>
-            <h2 className="text-base font-bold text-text-main">Team &amp; HR Invites</h2>
-            <p className="text-xs text-text-muted">
+            <h2 className="text-base font-bold text-[#1E1B4B]">Team &amp; HR Invites</h2>
+            <p className="text-xs text-[#5B5896]">
               Invite another HR Manager to your company workspace. Links expire in 7 days and are shown only once.
             </p>
           </div>
@@ -108,13 +110,13 @@ export default function TeamHrInvitesCard({ initialInvites }: TeamHrInvitesCardP
       </div>
 
       {error ? (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
           {error}
         </div>
       ) : null}
 
       <form onSubmit={handleGenerate} className="space-y-2.5">
-        <div className="flex flex-col gap-2.5 sm:flex-row">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
           <input
             type="email"
             required
@@ -122,24 +124,23 @@ export default function TeamHrInvitesCard({ initialInvites }: TeamHrInvitesCardP
             value={emailInput}
             onChange={(e) => setEmailInput(e.target.value)}
             placeholder="colleague@company.com"
-            className="flex-1 rounded-lg border border-border bg-surface-bg px-3 py-2 text-sm text-text-main outline-none focus:border-primary"
+            className="flex-1 rounded-xl border border-[#1E1B4B]/12 bg-[#F8F9FC] px-3.5 py-2.5 text-sm text-[#1E1B4B] outline-none focus:border-[#1E1B4B] focus:bg-white"
           />
-          <select
-            aria-label="Workspace Role"
+          <WorkspaceSelect
+            ariaLabel="Workspace Role"
             value={selectedRole}
-            onChange={(e) => setSelectedRole(e.target.value as HrSubRole)}
-            className="rounded-lg border border-border bg-surface-bg px-3 py-2 text-sm font-medium text-text-main outline-none focus:border-primary sm:w-48"
-          >
-            {HR_SUB_ROLES.map((roleKey) => (
-              <option key={roleKey} value={roleKey}>
-                {HR_ROLE_LABELS[roleKey]}
-              </option>
-            ))}
-          </select>
+            onChange={(val) => setSelectedRole(val as HrSubRole)}
+            options={HR_SUB_ROLES.map((roleKey) => ({
+              value: roleKey,
+              label: HR_ROLE_LABELS[roleKey],
+              description: HR_ROLE_DESCRIPTIONS[roleKey],
+            }))}
+            className="sm:w-52 shrink-0"
+          />
           <button
             type="submit"
             disabled={isPending}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-white transition-colors hover:bg-primary-dark disabled:opacity-60"
+            className="inline-flex h-[42px] items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-xl bg-[#1E1B4B] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#1E1B4B]/90 disabled:opacity-60"
           >
             {isPending && !revokingId ? (
               <>
@@ -196,15 +197,15 @@ export default function TeamHrInvitesCard({ initialInvites }: TeamHrInvitesCardP
       ) : null}
 
       <div className="space-y-2 pt-2">
-        <p className="text-xs font-semibold uppercase tracking-wider text-text-muted">
+        <p className="text-xs font-semibold uppercase tracking-wider text-[#5B5896]">
           Pending Invites ({invites.length})
         </p>
         {invites.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-border bg-surface-bg/60 px-3 py-4 text-center text-xs text-text-muted">
+          <WorkspaceCard variant="inset" className="border-dashed px-3 py-4 text-center text-xs text-[#5B5896]">
             No pending HR invites.
-          </p>
+          </WorkspaceCard>
         ) : (
-          <div className="divide-y divide-border rounded-lg border border-border bg-surface-bg">
+          <WorkspaceCard variant="inset" className="divide-y divide-[#1E1B4B]/[0.06] overflow-hidden">
             {invites.map((inv) => {
               const roleKey: HrSubRole = isHrSubRole(inv.invited_hr_role)
                 ? inv.invited_hr_role
@@ -212,18 +213,18 @@ export default function TeamHrInvitesCard({ initialInvites }: TeamHrInvitesCardP
               return (
                 <div
                   key={inv.id}
-                  className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
+                  className="flex items-center justify-between gap-3 px-4 py-3 text-xs"
                 >
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="truncate font-semibold text-text-main">
+                      <p className="truncate font-semibold text-[#1E1B4B]">
                         {inv.invited_email}
                       </p>
-                      <span className="inline-flex items-center rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">
+                      <span className="inline-flex items-center rounded-full bg-[#ECEAF9] px-2.5 py-0.5 text-[11px] font-semibold text-[#1E1B4B]">
                         {HR_ROLE_LABELS[roleKey]}
                       </span>
                     </div>
-                    <p className="text-[11px] text-text-muted">
+                    <p className="text-[11px] text-[#5B5896]">
                       Expires {new Date(inv.expires_at).toLocaleDateString()}
                     </p>
                   </div>
@@ -231,7 +232,7 @@ export default function TeamHrInvitesCard({ initialInvites }: TeamHrInvitesCardP
                     type="button"
                     onClick={() => handleRevoke(inv.id)}
                     disabled={isPending && revokingId === inv.id}
-                    className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-white px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
+                    className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     <span>Revoke</span>
@@ -239,9 +240,9 @@ export default function TeamHrInvitesCard({ initialInvites }: TeamHrInvitesCardP
                 </div>
               );
             })}
-          </div>
+          </WorkspaceCard>
         )}
       </div>
-    </div>
+    </WorkspaceCard>
   );
 }

@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Building2, FileCheck2, Users } from "lucide-react";
+import { WorkspaceCard } from "@/components/hr/WorkspaceCard";
 
 export type HrSettingsTabKey = "branches" | "team";
 
@@ -42,12 +43,15 @@ export default function HrSettingsTabsClient({
 
   return (
     <div className="space-y-6">
-      <div
-        role="tablist"
-        aria-label="Workspace Settings Tabs"
-        className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-indigo-100/80 bg-white/85 p-2 shadow-xs backdrop-blur-md"
+      <WorkspaceCard
+        variant="glass"
+        className="flex flex-wrap items-center justify-between gap-2 p-2.5"
       >
-        <div className="flex flex-wrap items-center gap-2">
+        <div
+          role="tablist"
+          aria-label="Workspace Settings Tabs"
+          className="flex flex-wrap items-center gap-2"
+        >
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.key;
@@ -60,8 +64,8 @@ export default function HrSettingsTabsClient({
                 onClick={() => setActiveTab(tab.key)}
                 className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-colors ${
                   isActive
-                    ? "bg-[#1C1A4E] text-white shadow-xs"
-                    : "text-slate-600 hover:bg-slate-100 hover:text-[#1C1A4E]"
+                    ? "bg-[#1E1B4B] text-white shadow-xs"
+                    : "text-[#5B5896] hover:bg-[#F5F6FB] hover:text-[#1E1B4B]"
                 }`}
               >
                 <Icon className="h-4 w-4" />
@@ -73,12 +77,12 @@ export default function HrSettingsTabsClient({
 
         <Link
           href="/hr/policies"
-          className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2 text-xs font-bold text-[#1C1A4E] hover:bg-indigo-100/80 transition-colors"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-[#1E1B4B]/15 bg-[#ECEAF9]/70 px-3.5 py-2 text-xs font-bold text-[#1E1B4B] hover:bg-[#ECEAF9] transition-colors"
         >
           <FileCheck2 className="h-3.5 w-3.5" />
-          Go to Policies & Clauses
+          Go to Policies &amp; Clauses
         </Link>
-      </div>
+      </WorkspaceCard>
 
       {activeTab === "branches" && branchesSlot}
       {activeTab === "team" && teamSlot}

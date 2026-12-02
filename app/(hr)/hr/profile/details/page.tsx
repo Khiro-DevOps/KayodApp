@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
-import PageContainer from "@/components/ui/page-container";
 import { effectiveRole, isHRRole } from "@/lib/roles";
 import type { Profile } from "@/lib/types";
 import HrProfileDetailsClient from "./hr-profile-details-client";
@@ -33,27 +33,29 @@ export default async function HrProfileDetailsPage() {
   }
 
   return (
-    <PageContainer>
-      <div className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
-          <div>
-            <Link
-              href="/hr/profile"
-              className="inline-flex items-center gap-1 text-xs font-bold text-[#1C1A4E] hover:underline"
-            >
-              ← Back to HR Profile
-            </Link>
-            <h1 className="mt-1 font-h1 text-2xl font-bold text-text-main">
-              HR Personal &amp; Account Details
-            </h1>
-          </div>
+    <div className="space-y-6">
+      <div className="flex items-center gap-3.5 border-b border-[#1E1B4B]/[0.08] pb-5">
+        <Link
+          href="/hr/profile"
+          aria-label="Back to HR Profile"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#1E1B4B]/10 bg-white text-[#1E1B4B] shadow-xs transition-colors hover:bg-[#ECEAF9]"
+        >
+          <ArrowLeft className="h-4 w-4" />
+        </Link>
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#5B5896]">
+            ACCOUNT SETTINGS
+          </p>
+          <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-[#1E1B4B]">
+            HR Personal &amp; Account Details
+          </h1>
         </div>
-
-        <HrProfileDetailsClient
-          profile={profile ?? null}
-          email={profile?.email || user.email || ""}
-        />
       </div>
-    </PageContainer>
+
+      <HrProfileDetailsClient
+        profile={profile ?? null}
+        email={profile?.email || user.email || ""}
+      />
+    </div>
   );
 }

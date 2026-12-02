@@ -13,6 +13,7 @@ import {
   type JobLevel,
   type SupervisorCandidate,
 } from "@/lib/workforce-hierarchy";
+import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
 
 interface PromoteModalProps {
   isOpen: boolean;
@@ -230,42 +231,45 @@ export default function PromoteCandidateModal({
             <label htmlFor="promote_job_level" className="block text-xs font-semibold text-text-main">
               Job Level
             </label>
-            <select
+            <WorkspaceSelect
               id="promote_job_level"
               value={selectedJobLevel}
-              onChange={(e) => setSelectedJobLevel(normalizeJobLevel(e.target.value))}
+              onChange={(val) => setSelectedJobLevel(normalizeJobLevel(val))}
               disabled={isPromoting || isLoadingSupervisors}
-              className="w-full rounded-xl border border-border bg-card-bg px-3 py-2.5 text-xs text-text-main outline-none focus:border-primary"
-            >
-              {(["staff", "team_lead", "supervisor", "manager"] as const).map((level) => (
-                <option key={level} value={level}>
-                  {JOB_LEVEL_LABELS[level]}
-                </option>
-              ))}
-            </select>
+              triggerClassName="py-2 text-xs"
+              options={(["staff", "team_lead", "supervisor", "manager"] as const).map((level) => ({
+                value: level,
+                label: JOB_LEVEL_LABELS[level],
+              }))}
+            />
           </div>
 
           <div className="space-y-1.5">
             <label htmlFor="promote_reports_to" className="block text-xs font-semibold text-text-main">
               Direct Supervisor / Team Lead
             </label>
-            <select
+            <WorkspaceSelect
               id="promote_reports_to"
               value={selectedReportsTo}
-              onChange={(e) => setSelectedReportsTo(e.target.value)}
+              onChange={setSelectedReportsTo}
               disabled={isPromoting || isLoadingSupervisors}
-              className="w-full rounded-xl border border-border bg-card-bg px-3 py-2.5 text-xs text-text-main outline-none focus:border-primary"
-            >
-              <option value="">
-                {isLoadingSupervisors ? "Loading supervisors..." : "No direct supervisor assigned"}
-              </option>
-              {sortedSupervisors.map((candidate) => (
-                <option key={candidate.id} value={candidate.id}>
-                  {candidate.full_name} — {JOB_LEVEL_LABELS[candidate.job_level]} ({candidate.job_title})
-                  {candidate.department_name ? ` · ${candidate.department_name}` : ""}
-                </option>
-              ))}
-            </select>
+              triggerClassName="py-2 text-xs"
+              options={[
+                {
+                  value: "",
+                  label: isLoadingSupervisors
+                    ? "Loading supervisors..."
+                    : "No direct supervisor assigned",
+                },
+                ...sortedSupervisors.map((candidate) => ({
+                  value: candidate.id,
+                  label: candidate.full_name,
+                  description: `${JOB_LEVEL_LABELS[candidate.job_level]} (${candidate.job_title})${
+                    candidate.department_name ? ` · ${candidate.department_name}` : ""
+                  }`,
+                })),
+              ]}
+            />
           </div>
         </div>
 

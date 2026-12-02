@@ -12,6 +12,7 @@ import { createClient } from "@/lib/supabase/client";
 import ApplicationsKanbanBoard, { type ApplicationHubCard } from "./applications-kanban-board";
 import { PageHeroHeader, SolidSurfaceCard } from "@/components/ui/option-b-surfaces";
 import { MatchScorePill } from "@/components/ui/match-score-pill";
+import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
 
 type ApplicationsListItem = {
   id: string;
@@ -448,28 +449,34 @@ export function ApplicationsHubClient({
               <span className="hidden shrink-0 text-xs font-semibold uppercase tracking-wider text-text-muted md:inline">
                 Role
               </span>
-              <div className="relative min-w-0 flex-1 sm:max-w-lg">
-                <select
-                  aria-label="Select job posting"
+              <div className="min-w-0 flex-1 sm:max-w-lg">
+                <WorkspaceSelect
+                  ariaLabel="Select job posting"
                   value={effectiveSelectedJobId}
-                  onChange={(e) => handleSelectJob(e.target.value)}
-                  className="h-9 w-full appearance-none truncate rounded-xl border border-indigo-100 bg-white pl-3 pr-9 text-xs font-semibold text-[#1E1B4B] outline-none transition-colors hover:border-indigo-200 focus:border-[#1E1B4B] focus:ring-2 focus:ring-[#1E1B4B]/15"
-                >
-                  {scopedJobs.length > 1 ? (
-                    <option value="all">All Roles ({totalScopedActiveCount})</option>
-                  ) : null}
-                  {scopedJobs.map((job) => {
-                    const activeCount = activeCountByJobId[job.id] ?? 0;
-                    const ownerSuffix =
-                      scope === "all" ? ` · Owner: ${job.ownerFirstName || "HR Team"}` : "";
-                    return (
-                      <option key={job.id} value={job.id}>
-                        {job.title} ({activeCount}){ownerSuffix}
-                      </option>
-                    );
-                  })}
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  onChange={handleSelectJob}
+                  triggerClassName="h-9 py-1.5 text-xs font-semibold bg-white"
+                  options={[
+                    ...(scopedJobs.length > 1
+                      ? [
+                          {
+                            value: "all",
+                            label: `All Roles (${totalScopedActiveCount})`,
+                          },
+                        ]
+                      : []),
+                    ...scopedJobs.map((job) => {
+                      const activeCount = activeCountByJobId[job.id] ?? 0;
+                      const ownerSuffix =
+                        scope === "all"
+                          ? ` · Owner: ${job.ownerFirstName || "HR Team"}`
+                          : "";
+                      return {
+                        value: job.id,
+                        label: `${job.title} (${activeCount})${ownerSuffix}`,
+                      };
+                    }),
+                  ]}
+                />
               </div>
             </div>
 

@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { requireHrPermission } from "@/lib/rbac/server";
-import PageContainer from "@/components/ui/page-container";
 import BranchManager from "./branch-manager";
 import type { OfficeBranch } from "@/lib/types";
 import { canHr } from "@/lib/rbac/permissions";
@@ -59,30 +58,28 @@ export default async function BranchesSettingsPage({
   const { data: branches } = await branchesQuery.returns<OfficeBranch[]>();
 
   return (
-    <PageContainer>
-      <div className="space-y-6">
-        <PageHeroHeader
-          eyebrow="Workspace Settings"
-          title="Office Branches & HR Team"
-          subtitle="Manage designated office branches with geofence coordinates and HR team access."
-        />
-        <HrSettingsTabsClient
-          initialTab={initialTab}
-          branchesSlot={<BranchManager initialBranches={branches || []} />}
-          teamSlot={
-            <div className="space-y-6">
-              {canManageRoles ? (
-                <TeamHrInvitesCard initialInvites={pendingInvites} />
-              ) : null}
-              <HrTeamMembersCard
-                initialMembers={teamMembers}
-                currentUserId={ctx.id}
-                canManageRoles={canManageRoles}
-              />
-            </div>
-          }
-        />
-      </div>
-    </PageContainer>
+    <div className="space-y-6">
+      <PageHeroHeader
+        eyebrow="Workspace Settings"
+        title="Office Branches & HR Team"
+        subtitle="Manage designated office branches with geofence coordinates and HR team access."
+      />
+      <HrSettingsTabsClient
+        initialTab={initialTab}
+        branchesSlot={<BranchManager initialBranches={branches || []} />}
+        teamSlot={
+          <div className="space-y-6">
+            {canManageRoles ? (
+              <TeamHrInvitesCard initialInvites={pendingInvites} />
+            ) : null}
+            <HrTeamMembersCard
+              initialMembers={teamMembers}
+              currentUserId={ctx.id}
+              canManageRoles={canManageRoles}
+            />
+          </div>
+        }
+      />
+    </div>
   );
 }

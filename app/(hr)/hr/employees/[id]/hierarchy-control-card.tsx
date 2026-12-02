@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
+import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
 import {
   JOB_LEVEL_LABELS,
   type JobLevel,
@@ -235,20 +236,17 @@ export default function HierarchyControlCard({
             >
               Job Level
             </label>
-            <select
+            <WorkspaceSelect
               id="hierarchy-job-level"
               name="job_level"
               disabled={!canManage || isPending}
               value={jobLevel}
-              onChange={(e) => setJobLevel(normalizeJobLevel(e.target.value))}
-              className="w-full rounded-xl border border-[#e6e4f0] bg-[#fcfbfe] px-3 py-2.5 text-sm text-[#171542] focus:border-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#1E1B4B]/15 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {JOB_LEVEL_OPTIONS.map((lvl) => (
-                <option key={lvl} value={lvl}>
-                  {lvl === "manager" ? "Department Manager" : JOB_LEVEL_LABELS[lvl]}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setJobLevel(normalizeJobLevel(val))}
+              options={JOB_LEVEL_OPTIONS.map((lvl) => ({
+                value: lvl,
+                label: lvl === "manager" ? "Department Manager" : JOB_LEVEL_LABELS[lvl],
+              }))}
+            />
           </div>
 
           {/* Searchable Reports To Dropdown */}
@@ -387,20 +385,17 @@ export default function HierarchyControlCard({
             >
               Employment Status
             </label>
-            <select
+            <WorkspaceSelect
               id="hierarchy-employment-status"
               name="employment_status"
               disabled={!canManage || isPending}
               value={employmentStatus}
-              onChange={(e) => setEmploymentStatus(e.target.value)}
-              className="w-full rounded-xl border border-[#e6e4f0] bg-[#fcfbfe] px-3 py-2.5 text-sm text-[#171542] focus:border-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#1E1B4B]/15 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {EMPLOYMENT_STATUS_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+              onChange={setEmploymentStatus}
+              options={EMPLOYMENT_STATUS_OPTIONS.map((opt) => ({
+                value: opt.value,
+                label: opt.label,
+              }))}
+            />
           </div>
         </div>
 

@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Building2, Home, Laptop, Users } from "lucide-react";
 import { PageHeroHeader } from "@/components/ui/option-b-surfaces";
 import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
+import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
 import { reviewWfhLocationAction } from "@/app/(pwa)/employee/profile/wfh-actions";
 import type { ContractWorkSetup } from "@/lib/work-arrangement";
 import { JOB_LEVEL_LABELS, type JobLevel } from "@/lib/rbac/permissions";
@@ -265,19 +266,17 @@ export default function EmployeesDirectoryClient({
             />
           </div>
 
-          <select
-            aria-label="Filter by department"
+          <WorkspaceSelect
+            ariaLabel="Filter by department"
             value={departmentFilter}
-            onChange={(e) => setDepartmentFilter(e.target.value)}
-            className="rounded-xl border border-[#1E1B4B]/10 bg-[#F8F9FC] px-3 py-2 text-xs font-semibold text-[#1E1B4B] focus:border-[#1E1B4B] focus:bg-white focus:outline-none sm:w-52"
-          >
-            <option value="All">All Departments</option>
-            {departments.map((dept) => (
-              <option key={dept} value={dept}>
-                {dept}
-              </option>
-            ))}
-          </select>
+            onChange={setDepartmentFilter}
+            options={[
+              { value: "All", label: "All Departments" },
+              ...departments.map((dept) => ({ value: dept, label: dept })),
+            ]}
+            className="sm:w-52"
+            triggerClassName="py-2 text-xs font-semibold"
+          />
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">

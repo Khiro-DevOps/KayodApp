@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Banknote } from "lucide-react";
 import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
+import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
 import { updateEmployeeCompensationAction } from "./employee-compensation-actions";
 
 interface CompensationEditorCardProps {
@@ -169,16 +170,16 @@ export default function CompensationEditorCard({
             >
               Pay Frequency
             </label>
-            <select
+            <WorkspaceSelect
               id="pay_frequency"
               name="pay_frequency"
               value={payFrequency}
-              onChange={(e) => setPayFrequency(e.target.value)}
-              className="w-full min-w-[160px] rounded-xl border border-[#e6e4f0] bg-[#f7f6fc] px-3.5 py-2.5 text-sm font-semibold text-[#171542] outline-none focus:border-[#2d2b68] focus:bg-white"
-            >
-              <option value="monthly">Monthly</option>
-              <option value="semi_monthly">Semi-Monthly</option>
-            </select>
+              onChange={setPayFrequency}
+              options={[
+                { value: "monthly", label: "Monthly" },
+                { value: "semi_monthly", label: "Semi-Monthly" },
+              ]}
+            />
           </div>
         </div>
 

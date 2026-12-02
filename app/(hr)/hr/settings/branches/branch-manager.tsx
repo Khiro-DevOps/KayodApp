@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { Building2, Plus } from "lucide-react";
 import type { OfficeBranch } from "@/lib/types";
+import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
 import { createBranchAction, updateBranchAction, deleteBranchAction } from "./branch-actions";
 import BranchMapPicker from "./branch-map-picker";
 
@@ -54,69 +56,90 @@ export default function BranchManager({ initialBranches }: BranchManagerProps) {
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">
-        <button
-          className="rounded-xl bg-[#1E1B4B] text-white px-4 py-2.5 text-sm font-semibold hover:bg-indigo-900 transition-colors shadow-xs"
-          onClick={() => {
-            setEditingBranch(null);
-            setIsModalOpen(true);
-          }}
-        >
-          + Add Branch
-        </button>
-      </div>
+      <WorkspaceCard variant="glass" className="p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1E1B4B]/[0.08] pb-4">
+          <div className="flex items-center gap-3">
+            <WorkspaceIconBadge tone="indigo">
+              <Building2 className="h-4 w-4" />
+            </WorkspaceIconBadge>
+            <div>
+              <h2 className="text-base font-bold text-[#1E1B4B]">
+                Designated Office Branches
+              </h2>
+              <p className="text-xs text-[#5B5896]">
+                Configure geofenced office locations for onsite and hybrid attendance verification.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1E1B4B] text-white px-4 py-2.5 text-xs font-semibold hover:bg-[#1E1B4B]/90 transition-colors shadow-xs whitespace-nowrap"
+            onClick={() => {
+              setEditingBranch(null);
+              setIsModalOpen(true);
+            }}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Add Branch
+          </button>
+        </div>
 
-      <div className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-xs">
-        <table className="min-w-full text-sm text-left">
-          <thead className="bg-surface-bg border-b border-border text-text-muted">
-            <tr>
-              <th className="px-6 py-3 font-medium">Name</th>
-              <th className="px-6 py-3 font-medium">Address</th>
-              <th className="px-6 py-3 font-medium">Coordinates</th>
-              <th className="px-6 py-3 font-medium">Radius (m)</th>
-              <th className="px-6 py-3 font-medium text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border bg-card-bg">
-            {branches.map(branch => (
-              <tr key={branch.id} className="hover:bg-surface-bg/50 transition-colors">
-                <td className="px-6 py-4 text-text-main font-medium">{branch.name}</td>
-                <td className="px-6 py-4 text-text-muted truncate max-w-xs">{branch.address}</td>
-                <td className="px-6 py-4 text-text-muted">
-                  {branch.latitude.toFixed(4)}, {branch.longitude.toFixed(4)}
-                </td>
-                <td className="px-6 py-4 text-text-muted">{branch.radius_meters}m</td>
-                <td className="px-6 py-4 text-right">
-                  <div className="flex justify-end gap-2">
-                    <button
-                      className="text-primary hover:text-primary-dark text-sm px-2 py-1"
-                      onClick={() => {
-                        setEditingBranch(branch);
-                        setIsModalOpen(true);
-                      }}
-                    >
-                      Edit
-                    </button>
-                    <button
-                      className="text-red-600 hover:text-red-700 text-sm px-2 py-1"
-                      onClick={() => handleDelete(branch.id)}
-                    >
-                      Delete
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-            {branches.length === 0 && (
+        <div className="overflow-x-auto rounded-[18px] border border-[#1E1B4B]/[0.08] bg-white">
+          <table className="min-w-full text-sm text-left">
+            <thead className="bg-[#F8F9FC] border-b border-[#1E1B4B]/[0.08] text-xs font-semibold uppercase tracking-wider text-[#5B5896]">
               <tr>
-                <td colSpan={5} className="px-6 py-8 text-center text-text-muted">
-                  No branches configured.
-                </td>
+                <th className="px-5 py-3">Name</th>
+                <th className="px-5 py-3">Address</th>
+                <th className="px-5 py-3">Coordinates</th>
+                <th className="px-5 py-3">Radius (m)</th>
+                <th className="px-5 py-3 text-right">Actions</th>
               </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody className="divide-y divide-[#1E1B4B]/[0.06] bg-white">
+              {branches.map((branch) => (
+                <tr key={branch.id} className="hover:bg-[#F8F9FC]/70 transition-colors">
+                  <td className="px-5 py-4 text-[#1E1B4B] font-semibold">{branch.name}</td>
+                  <td className="px-5 py-4 text-[#5B5896] truncate max-w-xs">{branch.address}</td>
+                  <td className="px-5 py-4 text-[#5B5896] tabular-nums">
+                    {branch.latitude.toFixed(4)}, {branch.longitude.toFixed(4)}
+                  </td>
+                  <td className="px-5 py-4 text-[#1E1B4B] font-medium tabular-nums">
+                    {branch.radius_meters}m
+                  </td>
+                  <td className="px-5 py-4 text-right">
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        className="rounded-lg border border-[#1E1B4B]/10 bg-[#F8F9FC] px-3 py-1 text-xs font-semibold text-[#1E1B4B] hover:bg-[#ECEAF9] transition-colors"
+                        onClick={() => {
+                          setEditingBranch(branch);
+                          setIsModalOpen(true);
+                        }}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition-colors"
+                        onClick={() => handleDelete(branch.id)}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {branches.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="px-6 py-8 text-center text-xs text-[#5B5896]">
+                    No branches configured.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </WorkspaceCard>
 
       {isModalOpen && (
         <BranchMapPicker branch={editingBranch} onClose={() => { setIsModalOpen(false); setEditingBranch(null); }} />

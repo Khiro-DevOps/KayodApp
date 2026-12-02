@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { PageHeroHeader } from "@/components/ui/option-b-surfaces";
 import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
+import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
 import ContractPdfPreviewModal from "@/components/job-offer/ContractPdfPreviewModal";
 import {
   countersignAndConfirmHireAction,
@@ -457,20 +458,18 @@ export default function HROffersListClient({
                 All Company
               </button>
             </div>
-            <select
+            <WorkspaceSelect
               id="hr-offers-job-filter"
-              aria-label="Filter by role"
+              ariaLabel="Filter by role"
               value={selectedJobId}
-              onChange={(event) => setSelectedJobId(event.target.value)}
-              className="rounded-xl border border-[#1E1B4B]/10 bg-white px-3 py-2 text-xs font-semibold text-[#1E1B4B] focus:border-[#1E1B4B] focus:outline-none"
-            >
-              <option value="all">All Job Postings</option>
-              {jobOptions.map((job) => (
-                <option key={job.id} value={job.id}>
-                  {job.title}
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedJobId}
+              options={[
+                { value: "all", label: "All Job Postings" },
+                ...jobOptions.map((job) => ({ value: job.id, label: job.title })),
+              ]}
+              className="sm:w-56"
+              triggerClassName="py-2 text-xs font-semibold bg-white"
+            />
           </div>
         }
       />

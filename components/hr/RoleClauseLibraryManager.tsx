@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { WorkspaceCard } from "@/components/hr/WorkspaceCard";
+import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
 import {
   Check,
   Edit3,
@@ -274,19 +275,15 @@ export default function RoleClauseLibraryManager({
               <label className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-700">
                 Target Contract PDF Section
               </label>
-              <select
+              <WorkspaceSelect
                 value={draftSection}
-                onChange={(e) =>
-                  setDraftSection(e.target.value as PolicyContractSection)
-                }
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 outline-none focus:border-[#1C1A4E]"
-              >
-                {SECTION_KEYS.map((secKey) => (
-                  <option key={secKey} value={secKey}>
-                    {POLICY_CONTRACT_SECTION_META[secKey].label}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setDraftSection(val as PolicyContractSection)}
+                triggerClassName="py-2 text-xs sm:text-sm font-semibold bg-white"
+                options={SECTION_KEYS.map((secKey) => ({
+                  value: secKey,
+                  label: POLICY_CONTRACT_SECTION_META[secKey].label,
+                }))}
+              />
             </div>
           </div>
 

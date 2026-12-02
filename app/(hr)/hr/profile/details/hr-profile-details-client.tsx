@@ -3,6 +3,8 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { UserCog } from "lucide-react";
+import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
 import type { Profile } from "@/lib/types";
 
 function calculateAgeFromBirthdate(value: string): string {
@@ -76,126 +78,130 @@ export default function HrProfileDetailsClient({
   }
 
   return (
-    <form
-      onSubmit={onSubmit}
-      className="rounded-2xl border border-border bg-white p-6 shadow-sm space-y-5"
-    >
-      <div className="border-b border-border pb-4">
-        <h2 className="text-base font-bold text-[#1C1A4E]">
-          Personal &amp; Account Details
-        </h2>
-        <p className="mt-0.5 text-xs text-text-muted">
-          Update your HR profile identity, contact information, and personal address.
-        </p>
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div className="space-y-1">
-          <label className="text-xs font-semibold text-text-secondary">First Name</label>
-          <input
-            type="text"
-            required
-            value={firstName}
-            onChange={(e) => setFirstName(e.target.value)}
-            className="w-full rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-[#1C1A4E] focus:ring-2 focus:ring-[#1C1A4E]/15"
-          />
+    <WorkspaceCard variant="glass" className="p-6">
+      <form onSubmit={onSubmit} className="space-y-5">
+        <div className="flex items-center gap-3 border-b border-[#1E1B4B]/[0.08] pb-4">
+          <WorkspaceIconBadge tone="indigo">
+            <UserCog className="h-4 w-4" />
+          </WorkspaceIconBadge>
+          <div>
+            <h2 className="text-base font-bold text-[#1E1B4B]">
+              Personal &amp; Account Details
+            </h2>
+            <p className="mt-0.5 text-xs text-[#5B5896]">
+              Update your HR profile identity, contact information, and personal address.
+            </p>
+          </div>
         </div>
 
-        <div className="space-y-1">
-          <label className="text-xs font-semibold text-text-secondary">Last Name</label>
-          <input
-            type="text"
-            required
-            value={lastName}
-            onChange={(e) => setLastName(e.target.value)}
-            className="w-full rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-[#1C1A4E] focus:ring-2 focus:ring-[#1C1A4E]/15"
-          />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-[#1E1B4B]">First Name</label>
+            <input
+              type="text"
+              required
+              value={firstName}
+              onChange={(e) => setFirstName(e.target.value)}
+              className="w-full rounded-xl border border-[#1E1B4B]/12 bg-[#F8F9FC] px-3.5 py-2.5 text-sm text-[#1E1B4B] outline-none focus:border-[#1E1B4B] focus:bg-white focus:ring-2 focus:ring-[#1E1B4B]/15"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-[#1E1B4B]">Last Name</label>
+            <input
+              type="text"
+              required
+              value={lastName}
+              onChange={(e) => setLastName(e.target.value)}
+              className="w-full rounded-xl border border-[#1E1B4B]/12 bg-[#F8F9FC] px-3.5 py-2.5 text-sm text-[#1E1B4B] outline-none focus:border-[#1E1B4B] focus:bg-white focus:ring-2 focus:ring-[#1E1B4B]/15"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-[#1E1B4B]">Email Address</label>
+            <input
+              type="email"
+              disabled
+              value={email}
+              className="w-full rounded-xl border border-[#1E1B4B]/10 bg-[#F8F9FC] px-3.5 py-2.5 text-sm text-[#5B5896] opacity-80"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-[#1E1B4B]">Contact Phone</label>
+            <input
+              type="text"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="+63 9XX XXX XXXX"
+              className="w-full rounded-xl border border-[#1E1B4B]/12 bg-[#F8F9FC] px-3.5 py-2.5 text-sm text-[#1E1B4B] outline-none focus:border-[#1E1B4B] focus:bg-white focus:ring-2 focus:ring-[#1E1B4B]/15"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-[#1E1B4B]">Birthdate</label>
+            <input
+              type="date"
+              value={dateOfBirth}
+              onChange={(e) => onBirthdateChange(e.target.value)}
+              className="w-full rounded-xl border border-[#1E1B4B]/12 bg-[#F8F9FC] px-3.5 py-2.5 text-sm text-[#1E1B4B] outline-none focus:border-[#1E1B4B] focus:bg-white focus:ring-2 focus:ring-[#1E1B4B]/15"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-[#1E1B4B]">Age</label>
+            <input
+              type="text"
+              readOnly
+              value={age ? `${age} years old` : ""}
+              placeholder="Auto-calculated from birthdate"
+              className="w-full rounded-xl border border-[#1E1B4B]/10 bg-[#F8F9FC] px-3.5 py-2.5 text-sm text-[#5B5896]"
+            />
+          </div>
+
+          <div className="space-y-1.5 sm:col-span-2">
+            <label className="text-xs font-semibold text-[#1E1B4B]">Address</label>
+            <input
+              type="text"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              placeholder="Street, Barangay"
+              className="w-full rounded-xl border border-[#1E1B4B]/12 bg-[#F8F9FC] px-3.5 py-2.5 text-sm text-[#1E1B4B] outline-none focus:border-[#1E1B4B] focus:bg-white focus:ring-2 focus:ring-[#1E1B4B]/15"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-[#1E1B4B]">City</label>
+            <input
+              type="text"
+              value={city}
+              onChange={(e) => setCity(e.target.value)}
+              placeholder="e.g., Cebu City"
+              className="w-full rounded-xl border border-[#1E1B4B]/12 bg-[#F8F9FC] px-3.5 py-2.5 text-sm text-[#1E1B4B] outline-none focus:border-[#1E1B4B] focus:bg-white focus:ring-2 focus:ring-[#1E1B4B]/15"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-[#1E1B4B]">Country</label>
+            <input
+              type="text"
+              value={country}
+              onChange={(e) => setCountry(e.target.value)}
+              className="w-full rounded-xl border border-[#1E1B4B]/12 bg-[#F8F9FC] px-3.5 py-2.5 text-sm text-[#1E1B4B] outline-none focus:border-[#1E1B4B] focus:bg-white focus:ring-2 focus:ring-[#1E1B4B]/15"
+            />
+          </div>
         </div>
 
-        <div className="space-y-1">
-          <label className="text-xs font-semibold text-text-secondary">Email Address</label>
-          <input
-            type="email"
-            disabled
-            value={email}
-            className="w-full rounded-xl border border-border bg-slate-50 px-3.5 py-2.5 text-sm text-slate-500"
-          />
+        <div className="flex justify-end border-t border-[#1E1B4B]/[0.08] pt-4">
+          <button
+            type="submit"
+            disabled={saving}
+            className="rounded-xl bg-[#1E1B4B] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#1E1B4B]/90 disabled:opacity-50 transition-colors shadow-xs"
+          >
+            {saving ? "Saving..." : "Save Changes"}
+          </button>
         </div>
-
-        <div className="space-y-1">
-          <label className="text-xs font-semibold text-text-secondary">Contact Phone</label>
-          <input
-            type="text"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            placeholder="+63 9XX XXX XXXX"
-            className="w-full rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-[#1C1A4E] focus:ring-2 focus:ring-[#1C1A4E]/15"
-          />
-        </div>
-
-        <div className="space-y-1">
-          <label className="text-xs font-semibold text-text-secondary">Birthdate</label>
-          <input
-            type="date"
-            value={dateOfBirth}
-            onChange={(e) => onBirthdateChange(e.target.value)}
-            className="w-full rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-[#1C1A4E] focus:ring-2 focus:ring-[#1C1A4E]/15"
-          />
-        </div>
-
-        <div className="space-y-1">
-          <label className="text-xs font-semibold text-text-secondary">Age</label>
-          <input
-            type="text"
-            readOnly
-            value={age ? `${age} years old` : ""}
-            placeholder="Auto-calculated from birthdate"
-            className="w-full rounded-xl border border-border bg-slate-50 px-3.5 py-2.5 text-sm text-slate-600"
-          />
-        </div>
-
-        <div className="space-y-1 sm:col-span-2">
-          <label className="text-xs font-semibold text-text-secondary">Address</label>
-          <input
-            type="text"
-            value={address}
-            onChange={(e) => setAddress(e.target.value)}
-            placeholder="Street, Barangay"
-            className="w-full rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-[#1C1A4E] focus:ring-2 focus:ring-[#1C1A4E]/15"
-          />
-        </div>
-
-        <div className="space-y-1">
-          <label className="text-xs font-semibold text-text-secondary">City</label>
-          <input
-            type="text"
-            value={city}
-            onChange={(e) => setCity(e.target.value)}
-            placeholder="e.g., Cebu City"
-            className="w-full rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-[#1C1A4E] focus:ring-2 focus:ring-[#1C1A4E]/15"
-          />
-        </div>
-
-        <div className="space-y-1">
-          <label className="text-xs font-semibold text-text-secondary">Country</label>
-          <input
-            type="text"
-            value={country}
-            onChange={(e) => setCountry(e.target.value)}
-            className="w-full rounded-xl border border-border px-3.5 py-2.5 text-sm outline-none focus:border-[#1C1A4E] focus:ring-2 focus:ring-[#1C1A4E]/15"
-          />
-        </div>
-      </div>
-
-      <div className="flex justify-end pt-2">
-        <button
-          type="submit"
-          disabled={saving}
-          className="rounded-xl bg-[#1C1A4E] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#2a276d] disabled:opacity-50 transition-colors"
-        >
-          {saving ? "Saving..." : "Save Changes"}
-        </button>
-      </div>
-    </form>
+      </form>
+    </WorkspaceCard>
   );
 }

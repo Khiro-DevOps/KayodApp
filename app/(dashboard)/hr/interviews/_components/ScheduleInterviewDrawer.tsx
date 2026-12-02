@@ -14,6 +14,7 @@ import {
   utcToPhtInputString,
 } from "@/lib/interview-date";
 import { DEFAULT_DURATION_MINUTES } from "@/lib/interview-schedule-config";
+import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
 
 interface ApplicationOption {
   id: string;
@@ -459,33 +460,32 @@ export function ScheduleInterviewDrawer({
                   <label className="text-xs font-semibold text-slate-700">
                     Job Posting <span className="text-rose-500">*</span>
                   </label>
-                  <select
+                  <WorkspaceSelect
                     value={walkInJobId}
-                    onChange={(e) => setWalkInJobId(e.target.value)}
+                    onChange={setWalkInJobId}
                     required
-                    className="w-full rounded-xl border border-slate-200 bg-[#F8F9FC] p-2.5 text-xs text-slate-900 focus:border-[#1E1B4B] focus:bg-white focus:outline-hidden"
-                  >
-                    <option value="">-- Select Active Job --</option>
-                    {activeJobs.map((job) => (
-                      <option key={job.id} value={job.id}>
-                        {job.title}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="-- Select Active Job --"
+                    triggerClassName="py-2 text-xs"
+                    options={activeJobs.map((job) => ({
+                      value: job.id,
+                      label: job.title,
+                    }))}
+                  />
                 </div>
 
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-slate-700">Interview Stage</label>
-                  <select
+                  <WorkspaceSelect
                     value={walkInStage}
-                    onChange={(e) =>
-                      setWalkInStage(e.target.value as "hr_interview" | "technical_interview")
+                    onChange={(val) =>
+                      setWalkInStage(val as "hr_interview" | "technical_interview")
                     }
-                    className="w-full rounded-xl border border-slate-200 bg-[#F8F9FC] p-2.5 text-xs text-slate-900 focus:border-[#1E1B4B] focus:bg-white focus:outline-hidden"
-                  >
-                    <option value="hr_interview">Initial HR Interview</option>
-                    <option value="technical_interview">Technical Interview</option>
-                  </select>
+                    triggerClassName="py-2 text-xs"
+                    options={[
+                      { value: "hr_interview", label: "Initial HR Interview" },
+                      { value: "technical_interview", label: "Technical Interview" },
+                    ]}
+                  />
                 </div>
               </div>
 
@@ -494,19 +494,17 @@ export function ScheduleInterviewDrawer({
                   <label className="text-xs font-semibold text-slate-700">
                     Interviewer / Panelist <span className="text-rose-500">*</span>
                   </label>
-                  <select
+                  <WorkspaceSelect
                     value={interviewerId}
-                    onChange={(e) => setInterviewerId(e.target.value)}
+                    onChange={setInterviewerId}
                     required
-                    className="w-full rounded-xl border border-slate-200 bg-[#F8F9FC] p-2.5 text-xs text-slate-900 focus:border-[#1E1B4B] focus:bg-white focus:outline-hidden"
-                  >
-                    <option value="">-- Choose Interviewer --</option>
-                    {interviewers.map((inv) => (
-                      <option key={inv.id} value={inv.id}>
-                        {inv.name}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="-- Choose Interviewer --"
+                    triggerClassName="py-2 text-xs"
+                    options={interviewers.map((inv) => ({
+                      value: inv.id,
+                      label: inv.name,
+                    }))}
+                  />
                 </div>
 
                 <div className="space-y-1.5">
@@ -541,18 +539,16 @@ export function ScheduleInterviewDrawer({
               {walkInModality === "in_person" && branches.length > 0 && (
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-slate-700">Office Branch</label>
-                  <select
+                  <WorkspaceSelect
                     value={officeBranchId}
-                    onChange={(e) => setOfficeBranchId(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-[#F8F9FC] p-2.5 text-xs text-slate-900 focus:border-[#1E1B4B] focus:bg-white focus:outline-hidden"
-                  >
-                    <option value="">Select office branch</option>
-                    {branches.map((branch) => (
-                      <option key={branch.id} value={branch.id}>
-                        {branch.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setOfficeBranchId}
+                    placeholder="Select office branch"
+                    triggerClassName="py-2 text-xs"
+                    options={branches.map((branch) => ({
+                      value: branch.id,
+                      label: branch.name,
+                    }))}
+                  />
                 </div>
               )}
 
@@ -626,19 +622,17 @@ export function ScheduleInterviewDrawer({
                   <label className="text-xs font-semibold text-slate-700">
                     Select Candidate &amp; Job Application (HR Interview Stage)
                   </label>
-                  <select
+                  <WorkspaceSelect
                     value={applicationId}
-                    onChange={(e) => setApplicationId(e.target.value)}
+                    onChange={setApplicationId}
                     required
-                    className="w-full rounded-xl border border-slate-200 bg-[#F8F9FC] p-3 text-xs text-slate-900 focus:border-[#1E1B4B] focus:bg-white focus:outline-hidden"
-                  >
-                    <option value="">-- Choose Candidate --</option>
-                    {applications.map((app) => (
-                      <option key={app.id} value={app.id}>
-                        {app.candidateName} – {app.jobTitle}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="-- Choose Candidate --"
+                    triggerClassName="py-2.5 text-xs"
+                    options={applications.map((app) => ({
+                      value: app.id,
+                      label: `${app.candidateName} – ${app.jobTitle}`,
+                    }))}
+                  />
                 </div>
               )}
 
@@ -647,36 +641,35 @@ export function ScheduleInterviewDrawer({
                   <label className="text-xs font-semibold text-slate-700">
                     Assigned Interviewer
                   </label>
-                  <select
+                  <WorkspaceSelect
                     value={interviewerId}
-                    onChange={(e) => setInterviewerId(e.target.value)}
+                    onChange={setInterviewerId}
                     required
-                    className="w-full rounded-xl border border-slate-200 bg-[#F8F9FC] p-3 text-xs text-slate-900 focus:border-[#1E1B4B] focus:bg-white focus:outline-hidden"
-                  >
-                    <option value="">-- Choose Interviewer --</option>
-                    {interviewers.map((inv) => (
-                      <option key={inv.id} value={inv.id}>
-                        {inv.name}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="-- Choose Interviewer --"
+                    triggerClassName="py-2.5 text-xs"
+                    options={interviewers.map((inv) => ({
+                      value: inv.id,
+                      label: inv.name,
+                    }))}
+                  />
                 </div>
 
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-slate-700">
                     Interview Duration
                   </label>
-                  <select
-                    value={durationMinutes}
-                    onChange={(e) => handleDurationChange(Number(e.target.value))}
-                    className="w-full rounded-xl border border-slate-200 bg-[#F8F9FC] p-3 text-xs text-slate-900 focus:border-[#1E1B4B] focus:bg-white focus:outline-hidden"
-                  >
-                    <option value={30}>30 minutes</option>
-                    <option value={45}>45 minutes</option>
-                    <option value={60}>60 minutes (1 hour)</option>
-                    <option value={90}>90 minutes (1.5 hours)</option>
-                    <option value={120}>120 minutes (2 hours)</option>
-                  </select>
+                  <WorkspaceSelect
+                    value={String(durationMinutes)}
+                    onChange={(val) => handleDurationChange(Number(val))}
+                    triggerClassName="py-2.5 text-xs"
+                    options={[
+                      { value: "30", label: "30 minutes" },
+                      { value: "45", label: "45 minutes" },
+                      { value: "60", label: "60 minutes (1 hour)" },
+                      { value: "90", label: "90 minutes (1.5 hours)" },
+                      { value: "120", label: "120 minutes (2 hours)" },
+                    ]}
+                  />
                 </div>
               </div>
 
@@ -733,19 +726,17 @@ export function ScheduleInterviewDrawer({
               {(meetingType === "in_person" || meetingType === "hybrid") && (
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-slate-700">Office Branch</label>
-                  <select
+                  <WorkspaceSelect
                     value={officeBranchId}
-                    onChange={(e) => setOfficeBranchId(e.target.value)}
+                    onChange={setOfficeBranchId}
                     required
-                    className="w-full rounded-xl border border-slate-200 bg-[#F8F9FC] p-3 text-xs text-slate-900 focus:border-[#1E1B4B] focus:bg-white focus:outline-hidden"
-                  >
-                    <option value="">Select office branch</option>
-                    {branches.map((branch) => (
-                      <option key={branch.id} value={branch.id}>
-                        {branch.name}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="Select office branch"
+                    triggerClassName="py-2.5 text-xs"
+                    options={branches.map((branch) => ({
+                      value: branch.id,
+                      label: branch.name,
+                    }))}
+                  />
                 </div>
               )}
 

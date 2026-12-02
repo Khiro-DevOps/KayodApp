@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
+import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -588,22 +589,20 @@ export default function IncidentsClient({
 
             <form onSubmit={handleCreateIr} className="mt-5 space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700">
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                   Employee
                 </label>
-                <select
+                <WorkspaceSelect
                   value={newEmployeeId}
-                  onChange={(e) => setNewEmployeeId(e.target.value)}
+                  onChange={setNewEmployeeId}
                   required
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#5B4FE9] focus:outline-none"
-                >
-                  <option value="">Select employee...</option>
-                  {employees.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.fullName} — {emp.jobTitle} ({emp.departmentName})
-                    </option>
-                  ))}
-                </select>
+                  placeholder="Select employee..."
+                  options={employees.map((emp) => ({
+                    value: emp.id,
+                    label: emp.fullName,
+                    description: `${emp.jobTitle} (${emp.departmentName})`,
+                  }))}
+                />
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -620,21 +619,18 @@ export default function IncidentsClient({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                     Offense Category
                   </label>
-                  <select
+                  <WorkspaceSelect
                     value={newOffenseCategory}
-                    onChange={(e) => setNewOffenseCategory(e.target.value)}
+                    onChange={setNewOffenseCategory}
                     required
-                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#5B4FE9] focus:outline-none"
-                  >
-                    {OFFENSE_CATEGORIES.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
+                    options={OFFENSE_CATEGORIES.map((cat) => ({
+                      value: cat,
+                      label: cat,
+                    }))}
+                  />
                 </div>
               </div>
 
@@ -1045,55 +1041,44 @@ export default function IncidentsClient({
 
                           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <div>
-                              <label className="block text-xs font-semibold text-slate-700">
+                              <label className="block text-xs font-semibold text-slate-700 mb-1">
                                 Case Outcome
                               </label>
-                              <select
+                              <WorkspaceSelect
                                 value={decisionOutcome}
-                                onChange={(e) => {
-                                  const val = e.target.value as
-                                    | "resolved"
-                                    | "dismissed";
-                                  setDecisionOutcome(val);
-                                  if (val === "dismissed") {
+                                onChange={(val) => {
+                                  const next = val as "resolved" | "dismissed";
+                                  setDecisionOutcome(next);
+                                  if (next === "dismissed") {
                                     setDecisionSanction("none");
                                   }
                                 }}
-                                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"
-                              >
-                                <option value="resolved">
-                                  Resolved (With Findings)
-                                </option>
-                                <option value="dismissed">
-                                  Dismissed / Exonerated
-                                </option>
-                              </select>
+                                options={[
+                                  { value: "resolved", label: "Resolved (With Findings)" },
+                                  { value: "dismissed", label: "Dismissed / Exonerated" },
+                                ]}
+                              />
                             </div>
 
                             <div>
-                              <label className="block text-xs font-semibold text-slate-700">
+                              <label className="block text-xs font-semibold text-slate-700 mb-1">
                                 Sanction Type
                               </label>
-                              <select
+                              <WorkspaceSelect
                                 value={
                                   decisionOutcome === "dismissed"
                                     ? "none"
                                     : decisionSanction
                                 }
                                 disabled={decisionOutcome === "dismissed"}
-                                onChange={(e) =>
-                                  setDecisionSanction(
-                                    e.target.value as DisciplinarySanction
-                                  )
+                                onChange={(val) =>
+                                  setDecisionSanction(val as DisciplinarySanction)
                                 }
-                                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 disabled:bg-slate-100"
-                              >
-                                {DISCIPLINARY_SANCTIONS.map((s) => (
-                                  <option key={s} value={s}>
-                                    {SANCTION_META[s].label}
-                                  </option>
-                                ))}
-                              </select>
+                                options={DISCIPLINARY_SANCTIONS.map((s) => ({
+                                  value: s,
+                                  label: SANCTION_META[s].label,
+                                }))}
+                              />
                             </div>
                           </div>
 
