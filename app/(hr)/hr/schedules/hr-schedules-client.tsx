@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { saveAndPublishEmployeeSchedule } from "./actions";
-import { GlassStatTile, PageHeroHeader } from "@/components/ui/option-b-surfaces";
+import { PageHeroHeader } from "@/components/ui/option-b-surfaces";
+import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
 
 export type HRScheduleEmployee = {
   id: string;
@@ -72,6 +73,17 @@ export default function HRSchedulesClient({
   const [hybridDayModes, setHybridDayModes] = useState<Record<string, HybridDayMode>>({});
   const [notes, setNotes] = useState<string>("");
   const [isPending, startTransition] = useTransition();
+
+  useEffect(() => {
+    if (!editingEmp) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setEditingEmp(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [editingEmp]);
 
   const buildHybridModesForEmployee = (emp: HRScheduleEmployee): Record<string, HybridDayMode> => {
     const onsiteNorm = (emp.hybrid_onsite_days || []).map((d) => d.trim().toLowerCase());
@@ -277,30 +289,76 @@ export default function HRSchedulesClient({
 
       {/* Quick Summary Stat Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <GlassStatTile
-          icon={<span className="material-symbols-outlined text-[20px]">group</span>}
-          label="Total Employees"
-          value={totalEmployees}
-        />
-        <GlassStatTile
-          icon={<span className="material-symbols-outlined text-[20px]">domain</span>}
-          label="Onsite Today"
-          value={onsiteTodayCount}
-        />
-        <GlassStatTile
-          icon={<span className="material-symbols-outlined text-[20px]">home</span>}
-          label="WFH Today"
-          value={wfhTodayCount}
-        />
-        <GlassStatTile
-          icon={<span className="material-symbols-outlined text-[20px]">published_with_changes</span>}
-          label="Hybrid Total"
-          value={hybridTotalCount}
-        />
+        <WorkspaceCard variant="glass" className="p-4">
+          <div className="mb-3 flex items-start justify-between gap-2">
+            <WorkspaceIconBadge tone="indigo">
+              <span className="material-symbols-outlined text-[20px]">group</span>
+            </WorkspaceIconBadge>
+          </div>
+          <WorkspaceCard variant="inset" className="px-4 py-3">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+              Total Employees
+            </h3>
+            <p className="mt-1 text-2xl font-bold tracking-tight text-[#1E1B4B]">
+              {totalEmployees}
+            </p>
+          </WorkspaceCard>
+        </WorkspaceCard>
+
+        <WorkspaceCard variant="glass" className="p-4">
+          <div className="mb-3 flex items-start justify-between gap-2">
+            <WorkspaceIconBadge tone="violet">
+              <span className="material-symbols-outlined text-[20px]">domain</span>
+            </WorkspaceIconBadge>
+          </div>
+          <WorkspaceCard variant="inset" className="px-4 py-3">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+              Onsite Today
+            </h3>
+            <p className="mt-1 text-2xl font-bold tracking-tight text-[#1E1B4B]">
+              {onsiteTodayCount}
+            </p>
+          </WorkspaceCard>
+        </WorkspaceCard>
+
+        <WorkspaceCard variant="glass" className="p-4">
+          <div className="mb-3 flex items-start justify-between gap-2">
+            <WorkspaceIconBadge tone="emerald">
+              <span className="material-symbols-outlined text-[20px]">home</span>
+            </WorkspaceIconBadge>
+          </div>
+          <WorkspaceCard variant="inset" className="px-4 py-3">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+              WFH Today
+            </h3>
+            <p className="mt-1 text-2xl font-bold tracking-tight text-[#1E1B4B]">
+              {wfhTodayCount}
+            </p>
+          </WorkspaceCard>
+        </WorkspaceCard>
+
+        <WorkspaceCard variant="glass" className="p-4">
+          <div className="mb-3 flex items-start justify-between gap-2">
+            <WorkspaceIconBadge tone="amber">
+              <span className="material-symbols-outlined text-[20px]">published_with_changes</span>
+            </WorkspaceIconBadge>
+          </div>
+          <WorkspaceCard variant="inset" className="px-4 py-3">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+              Hybrid Total
+            </h3>
+            <p className="mt-1 text-2xl font-bold tracking-tight text-[#1E1B4B]">
+              {hybridTotalCount}
+            </p>
+          </WorkspaceCard>
+        </WorkspaceCard>
       </div>
 
       {/* Filter and Search Bar (Frosted Glass) */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 rounded-2xl border border-indigo-100/80 bg-white/75 p-4 shadow-[0_8px_30px_rgb(30,27,75,0.04)] backdrop-blur-md">
+      <WorkspaceCard
+        variant="glass"
+        className="flex flex-col sm:flex-row items-center justify-between gap-3 p-4"
+      >
         <div className="relative w-full sm:w-80">
           <span className="material-symbols-outlined absolute left-3 top-2.5 text-text-muted text-[20px]">
             search
@@ -310,7 +368,7 @@ export default function HRSchedulesClient({
             placeholder="Search by employee name or role..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full rounded-xl border border-indigo-100 bg-white pl-10 pr-4 py-2 text-xs font-medium text-text-main outline-none focus:border-[#1E1B4B]"
+            className="w-full rounded-xl border border-[#1E1B4B]/10 bg-white pl-10 pr-4 py-2 text-xs font-medium text-text-main outline-none focus:border-[#1E1B4B]"
           />
         </div>
 
@@ -319,7 +377,7 @@ export default function HRSchedulesClient({
           <select
             value={modelFilter}
             onChange={(e) => setModelFilter(e.target.value as "All" | "Onsite" | "WFH" | "Hybrid")}
-            className="rounded-lg border border-border bg-surface-bg px-3 py-2 text-xs font-semibold text-text-main outline-none focus:border-primary focus:bg-card-bg"
+            className="rounded-xl border border-[#1E1B4B]/10 bg-white px-3 py-2 text-xs font-semibold text-text-main outline-none focus:border-[#1E1B4B]"
           >
             <option value="All">All Setups</option>
             <option value="Onsite">Onsite</option>
@@ -327,10 +385,10 @@ export default function HRSchedulesClient({
             <option value="Hybrid">Hybrid</option>
           </select>
         </div>
-      </div>
+      </WorkspaceCard>
 
       {/* Weekly Master Grid Table */}
-      <div className="overflow-x-auto rounded-xl border border-border bg-card-bg shadow-xs">
+      <WorkspaceCard variant="glass" className="overflow-x-auto">
         <table className="w-full text-left text-xs">
           <thead className="border-b border-border bg-surface-bg uppercase font-semibold text-text-muted">
             <tr>
@@ -431,12 +489,18 @@ export default function HRSchedulesClient({
             )}
           </tbody>
         </table>
-      </div>
+      </WorkspaceCard>
 
       {/* Edit & Publish Schedule Modal */}
       {editingEmp && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-          <div className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-xl">
+        <div
+          onClick={() => setEditingEmp(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-xl"
+          >
             <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 bg-white px-6 py-4">
               <div>
                 <h3 className="text-base font-bold text-[#1E1B4B]">

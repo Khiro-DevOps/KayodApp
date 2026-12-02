@@ -25,7 +25,7 @@ type NavItem = {
   icon: string;
   exact?: boolean;
   badge?: string;
-  requiredPermission: Permission;
+  requiredPermission?: Permission;
 };
 
 type NavGroup = {
@@ -42,7 +42,6 @@ const navGroups: NavGroup[] = [
         href: "/hr",
         icon: "dashboard",
         exact: true,
-        requiredPermission: "settings:manage_roles",
       },
       {
         label: "Schedule",
@@ -440,7 +439,9 @@ export default function HrDashboardShell({
               .map((group) => ({
                 ...group,
                 items: group.items.filter((item) =>
-                  canHr(effectiveHrRole, item.requiredPermission, isTenantOwner)
+                  item.requiredPermission
+                    ? canHr(effectiveHrRole, item.requiredPermission, isTenantOwner)
+                    : true
                 ),
               }))
               .filter((group) => group.items.length > 0)
@@ -542,9 +543,11 @@ export default function HrDashboardShell({
         </aside>
 
         {/* Main Content Area */}
-        <main className="relative flex-1 w-full min-w-0 min-h-0 p-4 sm:p-6 lg:p-8 overflow-y-auto bg-[#F6F5FC]">
+        <main className="relative flex-1 w-full min-w-0 min-h-0 overflow-y-auto bg-[#F5F6FB]">
           <AmbientCanvas />
-          <div className="relative z-10">{children}</div>
+          <div className="relative z-10 max-w-[1440px] mx-auto px-6 sm:px-8 py-7 space-y-6">
+            {children}
+          </div>
         </main>
       </div>
     </div>

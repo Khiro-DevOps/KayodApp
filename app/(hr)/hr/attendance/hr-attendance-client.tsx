@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
-import { GlassStatTile, PageHeroHeader, SolidSurfaceCard } from "@/components/ui/option-b-surfaces";
+import { PageHeroHeader } from "@/components/ui/option-b-surfaces";
+import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
 import {
   createPreApprovedOvertimeAction,
   reviewAttendanceCorrectionAction,
@@ -147,9 +148,9 @@ function ZoneBadge({ status }: { status: AttendanceRow["zoneStatus"] }) {
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${cls}`}
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${cls}`}
     >
-      <span className={`h-1.5 w-1.5 rounded-full ${dot}`} />
+      <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${dot}`} />
       {label}
     </span>
   );
@@ -179,7 +180,7 @@ function WorkModelBadge({
   const displayLabel = workSetup === "hybrid" ? `Hybrid: ${label}` : label;
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-wide ${cls}`}
+      className={`inline-flex items-center whitespace-nowrap shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-wide ${cls}`}
     >
       {displayLabel}
     </span>
@@ -253,9 +254,9 @@ export default function HRAttendanceClient({
   const [search, setSearch] = useState("");
   const [flaggedOnly, setFlaggedOnly] = useState(false);
   const [todayOnly, setTodayOnly] = useState(hasTodayLogs);
-  const [showCorrections, setShowCorrections] = useState(false);
-  const [showOvertimeQueue, setShowOvertimeQueue] = useState(false);
-  const [showUndertimeQueue, setShowUndertimeQueue] = useState(false);
+  const [activeTab, setActiveTab] = useState<
+    "logs" | "overtime" | "undertime" | "corrections"
+  >("logs");
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const hasActiveBreaks = rows.some((r) => Boolean(r.activeBreakStartedAt));
@@ -279,6 +280,17 @@ export default function HRAttendanceClient({
   const [urgentEndTime, setUrgentEndTime] = useState("17:00");
   const [urgentReason, setUrgentReason] = useState("");
   const [submittingUrgentOt, setSubmittingUrgentOt] = useState(false);
+
+  useEffect(() => {
+    if (!showUrgentOtModal) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setShowUrgentOtModal(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [showUrgentOtModal]);
 
   useEffect(() => {
     const supabase = createClient();
@@ -419,13 +431,11 @@ export default function HRAttendanceClient({
         title="Attendance Operations"
         subtitle="Monitor clock-ins, geofence flags, and zone status — last 30 days"
         actions={
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="flex items-center gap-2 rounded-full border border-indigo-100 bg-white/80 px-3.5 py-2 text-xs font-semibold text-[#1E1B4B] shadow-xs backdrop-blur-md">
-              <span className="material-symbols-outlined text-[16px] text-[#1E1B4B]">
-                update
-              </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="inline-flex items-center gap-2 text-xs font-medium text-[#5B5896] select-none">
+              <span className="h-2 w-2 rounded-full bg-emerald-500" />
               Live attendance data
-            </div>
+            </span>
             <button
               type="button"
               onClick={() => {
@@ -445,108 +455,132 @@ export default function HRAttendanceClient({
 
       {/* ── Metric Cards ────────────────────────────────────────────────────── */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-        <GlassStatTile
-          icon={<span className="material-symbols-outlined text-[20px]">how_to_reg</span>}
-          label="Present Today"
-          value={metrics.presentToday}
-        />
-        <GlassStatTile
-          icon={<span className="material-symbols-outlined text-[20px]">schedule</span>}
-          label="Late Today"
-          value={metrics.lateToday}
-        />
-        <GlassStatTile
-          icon={<span className="material-symbols-outlined text-[20px]">person_off</span>}
-          label="Absent Today"
-          value={metrics.absentToday}
-          badge={
-            metrics.absentToday > 0 ? (
+        <WorkspaceCard variant="glass" className="p-4">
+          <div className="mb-3 flex items-start justify-between gap-2">
+            <WorkspaceIconBadge tone="emerald">
+              <span className="material-symbols-outlined text-[20px]">how_to_reg</span>
+            </WorkspaceIconBadge>
+          </div>
+          <WorkspaceCard variant="inset" className="px-4 py-3">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+              Present Today
+            </h3>
+            <p className="mt-1 text-2xl font-bold tracking-tight text-[#1E1B4B]">
+              {metrics.presentToday}
+            </p>
+          </WorkspaceCard>
+        </WorkspaceCard>
+
+        <WorkspaceCard variant="glass" className="p-4">
+          <div className="mb-3 flex items-start justify-between gap-2">
+            <WorkspaceIconBadge tone="amber">
+              <span className="material-symbols-outlined text-[20px]">schedule</span>
+            </WorkspaceIconBadge>
+          </div>
+          <WorkspaceCard variant="inset" className="px-4 py-3">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+              Late Today
+            </h3>
+            <p className="mt-1 text-2xl font-bold tracking-tight text-[#1E1B4B]">
+              {metrics.lateToday}
+            </p>
+          </WorkspaceCard>
+        </WorkspaceCard>
+
+        <WorkspaceCard variant="glass" className="p-4">
+          <div className="mb-3 flex items-start justify-between gap-2">
+            <WorkspaceIconBadge tone={metrics.absentToday > 0 ? "rose" : "indigo"}>
+              <span className="material-symbols-outlined text-[20px]">person_off</span>
+            </WorkspaceIconBadge>
+            {metrics.absentToday > 0 ? (
               <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
                 Alert
               </span>
-            ) : undefined
-          }
-        />
-        <GlassStatTile
-          icon={<span className="material-symbols-outlined text-[20px]">location_off</span>}
-          label="Outside Zone Flags"
-          value={metrics.outsideZoneFlags}
-          badge={
-            metrics.outsideZoneFlags > 0 ? (
+            ) : null}
+          </div>
+          <WorkspaceCard variant="inset" className="px-4 py-3">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+              Absent Today
+            </h3>
+            <p className="mt-1 text-2xl font-bold tracking-tight text-[#1E1B4B]">
+              {metrics.absentToday}
+            </p>
+          </WorkspaceCard>
+        </WorkspaceCard>
+
+        <WorkspaceCard variant="glass" className="p-4">
+          <div className="mb-3 flex items-start justify-between gap-2">
+            <WorkspaceIconBadge tone={metrics.outsideZoneFlags > 0 ? "rose" : "indigo"}>
+              <span className="material-symbols-outlined text-[20px]">location_off</span>
+            </WorkspaceIconBadge>
+            {metrics.outsideZoneFlags > 0 ? (
               <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
                 Flagged
               </span>
-            ) : undefined
-          }
-        />
-        <GlassStatTile
-          icon={<span className="material-symbols-outlined text-[20px]">beach_access</span>}
-          label="On Leave"
-          value={metrics.onLeave}
-        />
+            ) : null}
+          </div>
+          <WorkspaceCard variant="inset" className="px-4 py-3">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+              Outside Zone Flags
+            </h3>
+            <p className="mt-1 text-2xl font-bold tracking-tight text-[#1E1B4B]">
+              {metrics.outsideZoneFlags}
+            </p>
+          </WorkspaceCard>
+        </WorkspaceCard>
+
+        <WorkspaceCard variant="glass" className="p-4">
+          <div className="mb-3 flex items-start justify-between gap-2">
+            <WorkspaceIconBadge tone="violet">
+              <span className="material-symbols-outlined text-[20px]">beach_access</span>
+            </WorkspaceIconBadge>
+          </div>
+          <WorkspaceCard variant="inset" className="px-4 py-3">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+              On Leave
+            </h3>
+            <p className="mt-1 text-2xl font-bold tracking-tight text-[#1E1B4B]">
+              {metrics.onLeave}
+            </p>
+          </WorkspaceCard>
+        </WorkspaceCard>
       </div>
 
-      {/* ── Filter / Search Bar (Frosted Glass) ──────────────────────────────── */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between rounded-2xl border border-indigo-100/80 bg-white/75 p-3.5 shadow-[0_8px_30px_rgb(30,27,75,0.04)] backdrop-blur-md">
-        {/* Search */}
-        <div className="relative w-full lg:w-72 shrink-0">
-          <span className="material-symbols-outlined absolute left-3 top-2.5 text-text-muted text-[18px]">
-            search
-          </span>
-          <input
-            id="attendance-search"
-            type="text"
-            placeholder="Search employee name or role..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full rounded-xl border border-indigo-100 bg-white pl-9 pr-4 py-2 text-xs font-medium text-text-main outline-none focus:border-[#1E1B4B] transition-colors"
-          />
-        </div>
+      {/* ── Segmented Tabs + Filter Bar ──────────────────────────────────────── */}
+      <WorkspaceCard
+        variant="glass"
+        className="flex flex-col gap-3 p-3.5 lg:flex-row lg:items-center lg:justify-between"
+      >
+        <div className="flex flex-wrap items-center gap-1.5 rounded-2xl bg-[#F5F6FB] p-1 border border-[#1E1B4B]/[0.06]">
+          <button
+            type="button"
+            onClick={() => setActiveTab("logs")}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all whitespace-nowrap ${
+              activeTab === "logs"
+                ? "bg-[#1E1B4B] text-white shadow-xs"
+                : "text-text-muted hover:text-[#1E1B4B]"
+            }`}
+          >
+            <span className="material-symbols-outlined text-[15px]">fact_check</span>
+            Attendance Logs
+          </button>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Today / All (30d) Quick Toggle */}
-          <div className="inline-flex rounded-xl border border-border bg-surface-bg p-0.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setTodayOnly(true)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                todayOnly
-                  ? "bg-white text-slate-900 shadow-xs"
-                  : "text-text-muted hover:text-text-main"
-              }`}
-            >
-              Today
-            </button>
-            <button
-              type="button"
-              onClick={() => setTodayOnly(false)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                !todayOnly
-                  ? "bg-white text-slate-900 shadow-xs"
-                  : "text-text-muted hover:text-text-main"
-              }`}
-            >
-              All (30d)
-            </button>
-          </div>
-
-          {/* Overtime Requests Toggle */}
           <button
             id="attendance-overtime-toggle"
             type="button"
-            onClick={() => setShowOvertimeQueue((p) => !p)}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-all whitespace-nowrap ${
-              showOvertimeQueue
-                ? "border-[#1E1B4B] bg-[#1E1B4B] text-white shadow-sm"
-                : "border-indigo-200 bg-indigo-50/70 text-[#1E1B4B] hover:bg-indigo-100"
+            onClick={() => setActiveTab("overtime")}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all whitespace-nowrap ${
+              activeTab === "overtime"
+                ? "bg-[#1E1B4B] text-white shadow-xs"
+                : "text-text-muted hover:text-[#1E1B4B]"
             }`}
           >
             <span className="material-symbols-outlined text-[15px]">more_time</span>
             Overtime Requests
             {pendingOtCount > 0 && (
               <span
-                className={`ml-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-bold ${
-                  showOvertimeQueue
+                className={`ml-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold ${
+                  activeTab === "overtime"
                     ? "bg-amber-400 text-slate-900"
                     : "bg-[#1E1B4B] text-white"
                 }`}
@@ -556,23 +590,22 @@ export default function HRAttendanceClient({
             )}
           </button>
 
-          {/* Undertime Requests Toggle */}
           <button
             id="attendance-undertime-toggle"
             type="button"
-            onClick={() => setShowUndertimeQueue((p) => !p)}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-all whitespace-nowrap ${
-              showUndertimeQueue
-                ? "border-[#1E1B4B] bg-[#1E1B4B] text-white shadow-sm"
-                : "border-indigo-200 bg-indigo-50/70 text-[#1E1B4B] hover:bg-indigo-100"
+            onClick={() => setActiveTab("undertime")}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all whitespace-nowrap ${
+              activeTab === "undertime"
+                ? "bg-[#1E1B4B] text-white shadow-xs"
+                : "text-text-muted hover:text-[#1E1B4B]"
             }`}
           >
             <span className="material-symbols-outlined text-[15px]">schedule_send</span>
             Undertime
             {pendingUtCount > 0 && (
               <span
-                className={`ml-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-bold ${
-                  showUndertimeQueue
+                className={`ml-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold ${
+                  activeTab === "undertime"
                     ? "bg-amber-400 text-slate-900"
                     : "bg-[#1E1B4B] text-white"
                 }`}
@@ -582,23 +615,22 @@ export default function HRAttendanceClient({
             )}
           </button>
 
-          {/* Correction Requests Toggle */}
           <button
             id="attendance-corrections-toggle"
             type="button"
-            onClick={() => setShowCorrections((p) => !p)}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-all whitespace-nowrap ${
-              showCorrections
-                ? "border-[#1E1B4B] bg-[#1E1B4B] text-white shadow-sm"
-                : "border-indigo-200 bg-indigo-50/70 text-[#1E1B4B] hover:bg-indigo-100"
+            onClick={() => setActiveTab("corrections")}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all whitespace-nowrap ${
+              activeTab === "corrections"
+                ? "bg-[#1E1B4B] text-white shadow-xs"
+                : "text-text-muted hover:text-[#1E1B4B]"
             }`}
           >
             <span className="material-symbols-outlined text-[15px]">edit_calendar</span>
             Correction Requests
             {pendingCorrectionCount > 0 && (
               <span
-                className={`ml-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-bold ${
-                  showCorrections
+                className={`ml-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold ${
+                  activeTab === "corrections"
                     ? "bg-amber-400 text-slate-900"
                     : "bg-[#1E1B4B] text-white"
                 }`}
@@ -607,51 +639,101 @@ export default function HRAttendanceClient({
               </span>
             )}
           </button>
-
-          {/* Flagged Toggle */}
-          <button
-            id="attendance-flagged-toggle"
-            type="button"
-            onClick={() => setFlaggedOnly((p) => !p)}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-all whitespace-nowrap ${
-              flaggedOnly
-                ? "border-rose-300 bg-rose-50 text-rose-700 shadow-sm ring-1 ring-rose-300"
-                : "border-border bg-surface-bg text-text-muted hover:bg-rose-50 hover:border-rose-300 hover:text-rose-700"
-            }`}
-          >
-            <span className="material-symbols-outlined text-[15px]">
-              {flaggedOnly ? "filter_alt_off" : "filter_alt"}
-            </span>
-            {flaggedOnly ? "Flagged Only" : "Flagged"}
-            {flaggedCount > 0 && (
-              <span className="ml-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-[9px] font-bold text-white">
-                {flaggedCount > 99 ? "99+" : flaggedCount}
-              </span>
-            )}
-          </button>
         </div>
-      </div>
 
-      {/* ── Overtime Requests Review Queue ─────────────────────────────────── */}
-      {(showUndertimeQueue || pendingUtCount > 0) && (
-        <SolidSurfaceCard className="p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-[#1E1B4B]">
-              Undertime Verification Queue
-            </h2>
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Search */}
+          <div className="relative w-full sm:w-64 shrink-0">
+            <span className="material-symbols-outlined absolute left-3 top-2.5 text-text-muted text-[18px]">
+              search
+            </span>
+            <input
+              id="attendance-search"
+              type="text"
+              placeholder="Search employee name or role..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full rounded-xl border border-[#1E1B4B]/10 bg-white pl-9 pr-4 py-2 text-xs font-medium text-text-main outline-none focus:border-[#1E1B4B] transition-colors"
+            />
+          </div>
+
+          {activeTab === "logs" && (
+            <>
+              <div className="inline-flex rounded-xl border border-[#1E1B4B]/10 bg-[#F5F6FB] p-0.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setTodayOnly(true)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    todayOnly
+                      ? "bg-white text-slate-900 shadow-xs"
+                      : "text-text-muted hover:text-text-main"
+                  }`}
+                >
+                  Today
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTodayOnly(false)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    !todayOnly
+                      ? "bg-white text-slate-900 shadow-xs"
+                      : "text-text-muted hover:text-text-main"
+                  }`}
+                >
+                  All (30d)
+                </button>
+              </div>
+
+              <button
+                id="attendance-flagged-toggle"
+                type="button"
+                onClick={() => setFlaggedOnly((p) => !p)}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-all whitespace-nowrap ${
+                  flaggedOnly
+                    ? "border-rose-300 bg-rose-50 text-rose-700 shadow-sm ring-1 ring-rose-300"
+                    : "border-[#1E1B4B]/10 bg-white text-text-muted hover:bg-rose-50 hover:border-rose-300 hover:text-rose-700"
+                }`}
+              >
+                <span className="material-symbols-outlined text-[15px]">
+                  {flaggedOnly ? "filter_alt_off" : "filter_alt"}
+                </span>
+                {flaggedOnly ? "Flagged Only" : "Flagged"}
+                {flaggedCount > 0 && (
+                  <span className="ml-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-[9px] font-bold text-white">
+                    {flaggedCount > 99 ? "99+" : flaggedCount}
+                  </span>
+                )}
+              </button>
+            </>
+          )}
+        </div>
+      </WorkspaceCard>
+
+      {/* ── Active Tab View ──────────────────────────────────────────────────── */}
+      {activeTab === "undertime" && (
+        <WorkspaceCard variant="glass" className="p-6 space-y-4">
+          <div className="flex items-center justify-between border-b border-[#1E1B4B]/[0.06] pb-3">
+            <div>
+              <h2 className="text-sm font-bold text-[#1E1B4B]">
+                Undertime Verification Queue
+              </h2>
+              <p className="text-xs text-text-muted mt-0.5">
+                Review employee early-out and undertime offset requests.
+              </p>
+            </div>
           </div>
           <HrUndertimeQueue items={undertimeRequests} />
-        </SolidSurfaceCard>
+        </WorkspaceCard>
       )}
 
-      {(showOvertimeQueue || pendingOtCount > 0) && (
-        <SolidSurfaceCard className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border pb-3">
+      {activeTab === "overtime" && (
+        <WorkspaceCard variant="glass" className="p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#1E1B4B]/[0.06] pb-3">
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-bold text-[#1E1B4B]">Overtime Requests</h2>
                 {pendingOtCount > 0 && (
-                  <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
+                  <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold text-amber-800 whitespace-nowrap">
                     {pendingOtCount} Pending
                   </span>
                 )}
@@ -660,15 +742,6 @@ export default function HRAttendanceClient({
                 Approve or decline rest-day overtime passes before employees can clock in.
               </p>
             </div>
-            {!showOvertimeQueue && overtimeRequests.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setShowOvertimeQueue(true)}
-                className="text-xs font-semibold text-[#1E1B4B] hover:underline self-start sm:self-center"
-              >
-                View all ({overtimeRequests.length})
-              </button>
-            )}
           </div>
 
           {filteredOvertime.length === 0 ? (
@@ -677,12 +750,7 @@ export default function HRAttendanceClient({
             </p>
           ) : (
             <div className="space-y-3">
-              {(showOvertimeQueue
-                ? filteredOvertime
-                : filteredOvertime.filter((r) =>
-                    ["pending", "pending_hr", "pending_supervisor"].includes(r.status)
-                  )
-              ).map((ot) => {
+              {filteredOvertime.map((ot) => {
                 const isBusy = actingOtId === ot.id;
                 return (
                   <div
@@ -786,20 +854,20 @@ export default function HRAttendanceClient({
               })}
             </div>
           )}
-        </SolidSurfaceCard>
+        </WorkspaceCard>
       )}
 
       {/* ── Attendance Correction Requests Review Queue ─────────────────────── */}
-      {(showCorrections || pendingCorrectionCount > 0) && (
-        <SolidSurfaceCard className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border pb-3">
+      {activeTab === "corrections" && (
+        <WorkspaceCard variant="glass" className="p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#1E1B4B]/[0.06] pb-3">
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-bold text-[#1E1B4B]">
                   Attendance Correction Requests
                 </h2>
                 {pendingCorrectionCount > 0 && (
-                  <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
+                  <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold text-amber-800 whitespace-nowrap">
                     {pendingCorrectionCount} Pending
                   </span>
                 )}
@@ -808,15 +876,6 @@ export default function HRAttendanceClient({
                 Review employee clock-in/out correction requests and apply approved changes to attendance logs.
               </p>
             </div>
-            {!showCorrections && correctionRequests.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setShowCorrections(true)}
-                className="text-xs font-semibold text-[#1E1B4B] hover:underline self-start sm:self-center"
-              >
-                View all ({correctionRequests.length})
-              </button>
-            )}
           </div>
 
           {filteredCorrections.length === 0 ? (
@@ -825,10 +884,7 @@ export default function HRAttendanceClient({
             </p>
           ) : (
             <div className="space-y-3">
-              {(showCorrections
-                ? filteredCorrections
-                : filteredCorrections.filter((r) => r.status === "pending")
-              ).map((req) => {
+              {filteredCorrections.map((req) => {
                 const isBusy = actingRequestId === req.id;
                 return (
                   <div
@@ -939,11 +995,12 @@ export default function HRAttendanceClient({
               })}
             </div>
           )}
-        </SolidSurfaceCard>
+        </WorkspaceCard>
       )}
 
       {/* ── Attendance Log Table ─────────────────────────────────────────────── */}
-      <SolidSurfaceCard className="overflow-x-auto p-0">
+      {activeTab === "logs" && (
+      <WorkspaceCard variant="glass" className="overflow-x-auto p-0">
         <table className="w-full text-left text-xs">
           <thead className="border-b border-border bg-surface-bg">
             <tr>
@@ -1032,7 +1089,7 @@ export default function HRAttendanceClient({
                   {/* Clock In */}
                   <td className="px-4 py-3.5 whitespace-nowrap">
                     {row.isAbsent ? (
-                      <span className="inline-flex items-center rounded-full border border-rose-200 bg-rose-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-rose-700">
+                      <span className="inline-flex items-center whitespace-nowrap shrink-0 rounded-full border border-rose-200 bg-rose-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-rose-700">
                         Absent
                       </span>
                     ) : row.clockIn ? (
@@ -1041,20 +1098,20 @@ export default function HRAttendanceClient({
                           {row.clockIn}
                         </span>
                         {row.isOvertime ? (
-                          <span className="inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-[#1E1B4B]">
+                          <span className="inline-flex items-center whitespace-nowrap shrink-0 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-[#1E1B4B]">
                             Overtime
                           </span>
                         ) : row.isLate ? (
-                          <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
+                          <span className="inline-flex items-center whitespace-nowrap shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
                             Late (+{row.lateMinutes}m)
                           </span>
                         ) : (
-                          <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                          <span className="inline-flex items-center whitespace-nowrap shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
                             On Time
                           </span>
                         )}
                         {row.outsideApprovedWindow && (
-                          <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                          <span className="inline-flex items-center whitespace-nowrap shrink-0 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
                             Outside Window
                           </span>
                         )}
@@ -1104,7 +1161,7 @@ export default function HRAttendanceClient({
                       return (
                         <div className="flex flex-col items-start gap-0.5">
                           <span
-                            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${
+                            className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${
                               effectiveStatusLabel === "Working"
                                 ? "border-emerald-200 bg-emerald-50 text-emerald-700"
                                 : effectiveStatusLabel === "On Lunch"
@@ -1139,7 +1196,7 @@ export default function HRAttendanceClient({
                   </td>
 
                   {/* Work Model */}
-                  <td className="px-4 py-3.5">
+                  <td className="px-4 py-3.5 whitespace-nowrap">
                     <WorkModelBadge workModel={row.workModel} workSetup={row.workSetup} />
                   </td>
 
@@ -1206,12 +1263,19 @@ export default function HRAttendanceClient({
             )}
           </div>
         )}
-      </SolidSurfaceCard>
+      </WorkspaceCard>
+      )}
 
       {/* Assign Urgent Pre-Approved Overtime Modal */}
       {showUrgentOtModal && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
-          <div className="w-[92vw] max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4 text-slate-900 max-h-[90vh] overflow-y-auto">
+        <div
+          onClick={() => setShowUrgentOtModal(false)}
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl rounded-2xl bg-white p-6 shadow-2xl space-y-4 text-slate-900 max-h-[90vh] overflow-y-auto"
+          >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-base font-bold text-[#1E1B4B]">Assign Urgent Overtime</h3>
