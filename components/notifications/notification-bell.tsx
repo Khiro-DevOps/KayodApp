@@ -314,7 +314,7 @@ export default function NotificationBell({ userId }: { userId?: string | null })
       </button>
 
       {isOpen && (
-        <div className="fixed inset-x-3 top-[78px] sm:inset-x-auto sm:top-full sm:absolute sm:right-0 sm:mt-4 sm:w-96 bg-white shadow-xl rounded-2xl border border-gray-100 z-50 overflow-hidden text-gray-900">
+        <div className="fixed right-4 top-[74px] w-[min(320px,calc(100vw-2rem))] sm:absolute sm:right-0 sm:top-full sm:mt-3 sm:w-80 bg-white shadow-xl rounded-2xl border border-[#1E1B4B]/10 z-50 overflow-hidden text-gray-900">
           {/* Header Bar */}
           <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 bg-gray-50/50">
             <div className="flex items-center gap-2">
