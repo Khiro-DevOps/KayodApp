@@ -70,6 +70,7 @@ export interface ComputeEmployeeDemoPayslipInput {
   hrBonuses?: number;
   hrOtherDeductions?: number;
   customRemarks?: string;
+  simulateFullMonth?: boolean;
 }
 
 export interface ComputedDemoPayslip {
@@ -244,34 +245,52 @@ export function computeEmployeeDemoPayslip(
   const freq = String(input.payFrequency ?? "monthly").toLowerCase();
   const isSemiOrBiweekly = freq === "semi_monthly" || freq === "biweekly";
   const freqDivisor = isSemiOrBiweekly ? 2 : 1;
+  const simulateFullMonth = Boolean(input.simulateFullMonth);
 
-  // Mid-cutoff pro-rata calculation
+  // Mid-cutoff & period working-day pro-rata calculation
   const rawEffectiveStart = input.startDate ?? input.hireDate ?? null;
   const startDateIso = rawEffectiveStart ? String(rawEffectiveStart).slice(0, 10) : null;
-  let isProrated = false;
-  let prorateFactor = 1;
+  const totalScheduledWorkdays = countScheduledWorkdays(
+    input.periodStart,
+    input.periodEnd,
+    input.workDays
+  );
+
+  let effectiveWorkingDays = totalScheduledWorkdays;
+  let isMidCutoffProrated = false;
+  let midCutoffProrateFactor = 1;
+
   if (startDateIso && startDateIso > input.periodStart) {
-    isProrated = true;
+    isMidCutoffProrated = true;
     if (startDateIso > input.periodEnd) {
-      prorateFactor = 0;
+      effectiveWorkingDays = 0;
+      midCutoffProrateFactor = 0;
     } else {
-      const totalScheduled = countScheduledWorkdays(
-        input.periodStart,
-        input.periodEnd,
-        input.workDays
-      );
-      const fromStartScheduled = countScheduledWorkdays(
+      effectiveWorkingDays = countScheduledWorkdays(
         startDateIso,
         input.periodEnd,
         input.workDays
       );
-      prorateFactor = totalScheduled > 0 ? fromStartScheduled / totalScheduled : 1;
+      midCutoffProrateFactor =
+        totalScheduledWorkdays > 0 ? effectiveWorkingDays / totalScheduledWorkdays : 1;
     }
   }
 
+  // When simulateFullMonth is false (default), strictly pro-rate to actual working days / 22
+  const periodProRataFactor = simulateFullMonth
+    ? midCutoffProrateFactor
+    : Math.min(1, effectiveWorkingDays / 22);
+  const compScaleFactor = simulateFullMonth
+    ? midCutoffProrateFactor / freqDivisor
+    : periodProRataFactor;
+  const isProrated = simulateFullMonth
+    ? isMidCutoffProrated
+    : isMidCutoffProrated || periodProRataFactor < 1;
+  const prorateFactor = simulateFullMonth ? midCutoffProrateFactor : periodProRataFactor;
+
   const dailyRate = monthlyBase / 22;
   const hourlyRate = dailyRate / 8;
-  const basicPay = round2((monthlyBase / freqDivisor) * prorateFactor);
+  const basicPay = round2(monthlyBase * compScaleFactor);
 
   const [shiftStartH, shiftStartM] = parseHm(input.shiftStart, 8, 0);
   const [shiftEndH, shiftEndM] = parseHm(input.shiftEnd, 17, 0);
@@ -430,9 +449,7 @@ export function computeEmployeeDemoPayslip(
       ? itemizedAllowances.reduce((sum, a) => sum + Math.max(0, a.amount), 0)
       : Math.max(0, Number(input.contractMonthlyAllowance ?? 0));
 
-  const periodContractAllowance = round2(
-    (allowanceSumMonthly / freqDivisor) * prorateFactor
-  );
+  const periodContractAllowance = round2(allowanceSumMonthly * compScaleFactor);
 
   const oneTimeAllowances = round2(Math.max(0, Number(input.allowances ?? 0)));
   const allowances = round2(periodContractAllowance + oneTimeAllowances);
@@ -459,7 +476,7 @@ export function computeEmployeeDemoPayslip(
 
   if (itemizedIncentives.length > 0) {
     for (const inc of itemizedIncentives) {
-      const periodAmt = round2((inc.amount / freqDivisor) * prorateFactor);
+      const periodAmt = round2(inc.amount * compScaleFactor);
       const isAttendanceType =
         inc.type === "attendance" ||
         inc.label.toLowerCase().includes("attendance");
@@ -478,7 +495,7 @@ export function computeEmployeeDemoPayslip(
   } else {
     const contractAttendanceIncentive = Math.max(0, Number(input.contractAttendanceIncentive ?? 0));
     const periodAttendanceIncentive = round2(
-      (contractAttendanceIncentive / freqDivisor) * prorateFactor
+      contractAttendanceIncentive * compScaleFactor
     );
     if (periodAttendanceIncentive > 0) {
       if (totalLateMinutes === 0 && unexcusedAbsentDays === 0) {
@@ -523,37 +540,38 @@ export function computeEmployeeDemoPayslip(
       ? Math.min(35_000, Math.max(5_000, Math.round(monthlyBase / 500) * 500))
       : 0;
   const monthlySss = monthlyMsc > 0 ? round2(monthlyMsc * 0.05) : 0;
-  const sss = round2(monthlySss / freqDivisor);
+  const statutoryScale = simulateFullMonth ? 1 / freqDivisor : periodProRataFactor;
+  const sss = round2(monthlySss * statutoryScale);
 
   // 2. PhilHealth: 5% total / 2.5% EE share, ₱10,000 floor (₱250/mo) and ₱100,000 ceiling (₱2,500/mo)
   const monthlyPhilhealth =
     monthlyBase > 0
       ? round2(Math.min(2_500, Math.max(250, monthlyBase * 0.025)))
       : 0;
-  const philhealth = round2(monthlyPhilhealth / freqDivisor);
+  const philhealth = round2(monthlyPhilhealth * statutoryScale);
 
   // 3. Pag-IBIG: 2% EE share capped at ₱200.00/mo (₱100/cutoff on semi-monthly)
   const monthlyPagibig =
     monthlyBase > 0 ? round2(Math.min(200, monthlyBase * 0.02)) : 0;
-  const pagibig = round2(monthlyPagibig / freqDivisor);
+  const pagibig = round2(monthlyPagibig * statutoryScale);
 
   // 4. De Minimis Tax Shield (BIR statutory exemptions)
   const monthlyDeMinimisExempt = itemizedAllowances.reduce(
     (sum, item) => sum + computeDeMinimisMonthlyExempt(item.label, item.amount),
     0
   );
-  const deMinimisExemptAmount = round2(
-    (monthlyDeMinimisExempt / freqDivisor) * prorateFactor
-  );
+  const deMinimisExemptAmount = round2(monthlyDeMinimisExempt * compScaleFactor);
 
-  // 5. BIR TRAIN Withholding Tax (annualized/monthly brackets scaled by pay frequency)
+  // 5. BIR TRAIN Withholding Tax (annualized/monthly brackets scaled proportionally)
   const taxableIncome = round2(
     Math.max(0, grossPay - deMinimisExemptAmount - sss - philhealth - pagibig)
   );
-  const monthlyEquivalentTaxable = taxableIncome * freqDivisor;
-  const withholdingTax = round2(
-    computeMonthlyBirTrainTax(monthlyEquivalentTaxable) / freqDivisor
-  );
+  const withholdingTax =
+    statutoryScale > 0 && taxableIncome > 0
+      ? round2(
+          computeMonthlyBirTrainTax(taxableIncome / statutoryScale) * statutoryScale
+        )
+      : 0;
 
   const otherDeductions = round2(
     lateDeduction +
@@ -568,8 +586,11 @@ export function computeEmployeeDemoPayslip(
   const netPay = round2(Math.max(0, grossPay - totalDeductions));
 
   const rdotTotalHours = round2((rdotRegularMinutes + rdotExcessMinutes) / 60);
+  const computationLabel = simulateFullMonth
+    ? "Demo Computation (Full Month Simulation)"
+    : `Pro-Rated Period Computation (${effectiveWorkingDays} working day(s))`;
   const remarksParts = [
-    `Demo Computation (${freq})`,
+    computationLabel,
     `OT: ${round2(eligibleOtMinutes / 60).toFixed(2)}h (₱${regularOtPay.toFixed(2)})`,
     ...(rdotTotalHours > 0
       ? [
@@ -584,7 +605,7 @@ export function computeEmployeeDemoPayslip(
     `Late: ${totalLateMinutes}m (-₱${lateDeduction.toFixed(2)})`,
     `Absent: ${unexcusedAbsentDays}d (-₱${absenceDeduction.toFixed(2)})`,
   ];
-  if (isProrated && startDateIso) {
+  if (isMidCutoffProrated && startDateIso) {
     remarksParts.push(`Prorated from start date ${startDateIso}`);
   }
   if (totalApprovedUndertimeMinutes > 0) {
@@ -597,7 +618,7 @@ export function computeEmployeeDemoPayslip(
   }
   if (itemizedAllowances.length > 0) {
     const itemizedText = itemizedAllowances
-      .map((a) => `${a.label} (+₱${round2((a.amount / freqDivisor) * prorateFactor).toFixed(2)})`)
+      .map((a) => `${a.label} (+₱${round2(a.amount * compScaleFactor).toFixed(2)})`)
       .join(", ");
     remarksParts.push(`Allowances: ${itemizedText}`);
   } else if (periodContractAllowance > 0) {

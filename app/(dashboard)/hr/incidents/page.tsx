@@ -1,6 +1,5 @@
 import { getAdminClient } from "@/lib/supabase/admin";
 import { requireHrPermission } from "@/lib/rbac/server";
-import PageContainer from "@/components/ui/page-container";
 import IncidentsClient, {
   type HrEmployeeOption,
   type IncidentCaseRow,
@@ -211,13 +210,11 @@ export default async function HrIncidentsPage({
   });
 
   return (
-    <PageContainer>
-      <IncidentsClient
-        initialCases={cases}
-        employees={employeeOptions}
-        initialCaseId={initialCaseId}
-        currentHrName={currentHrName}
-      />
-    </PageContainer>
+    <IncidentsClient
+      initialCases={cases}
+      employees={employeeOptions}
+      initialCaseId={initialCaseId}
+      currentHrName={currentHrName}
+    />
   );
 }

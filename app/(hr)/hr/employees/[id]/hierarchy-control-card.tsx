@@ -7,11 +7,13 @@ import {
   AlertTriangle,
   Check,
   ChevronDown,
+  Network,
   Search,
   UserCheck,
   Users,
   X,
 } from "lucide-react";
+import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
 import {
   JOB_LEVEL_LABELS,
   type JobLevel,
@@ -165,15 +167,20 @@ export default function HierarchyControlCard({
   };
 
   return (
-    <section className="rounded-2xl border border-[#e6e4f0] bg-white p-6 shadow-xs space-y-5">
-      <div className="flex flex-col gap-2 border-b border-[#e6e4f0] pb-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-base font-bold text-[#171542]">
-            Organization Hierarchy &amp; Status
-          </h2>
-          <p className="text-xs text-[#5d5a75]">
-            Assign job level, reporting supervisor/team lead, and employment status.
-          </p>
+    <WorkspaceCard variant="glass" className="p-6 space-y-5">
+      <div className="flex flex-col gap-3 border-b border-[#1E1B4B]/[0.08] pb-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-3">
+          <WorkspaceIconBadge tone="indigo">
+            <Network className="h-4 w-4" />
+          </WorkspaceIconBadge>
+          <div>
+            <h2 className="text-base font-bold text-[#1E1B4B]">
+              Organization Hierarchy &amp; Status
+            </h2>
+            <p className="text-xs text-[#5B5896]">
+              Assign job level, reporting supervisor/team lead, and employment status.
+            </p>
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <span
@@ -465,6 +472,6 @@ export default function HierarchyControlCard({
           </div>
         </div>
       ) : null}
-    </section>
+    </WorkspaceCard>
   );
 }

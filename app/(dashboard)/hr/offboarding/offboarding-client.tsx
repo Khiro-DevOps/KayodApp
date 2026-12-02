@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
 import {
   AlertTriangle,
   Banknote,
@@ -298,15 +299,29 @@ export default function HrOffboardingClient({
     selectedCase.clearanceItems.length > 0 &&
     selectedCase.clearanceItems.every((i) => i.status === "cleared");
 
+  useEffect(() => {
+    if (!selectedCaseId) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setSelectedCaseId(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectedCaseId]);
+
   return (
-    <div className="w-full px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+    <div className="space-y-6">
       {/* Page Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-[#1C1A4E]">
-            Offboarding & Final Pay
+          <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#5B5896]">
+            ORGANIZATION &amp; EXIT
+          </p>
+          <h1 className="mt-1 text-2xl sm:text-[26px] font-bold tracking-tight text-[#1E1B4B]">
+            Offboarding &amp; Final Pay
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-sm text-text-muted">
             Philippine resignation notices, just-cause terminations, departmental exit clearances,
             and DOLE Labor Advisory No. 06-20 final pay releases.
           </p>
@@ -315,56 +330,76 @@ export default function HrOffboardingClient({
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-3xl border border-indigo-100 bg-white p-5 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+        <WorkspaceCard variant="glass" className="p-4">
+          <div className="mb-3 flex items-start justify-between gap-2">
+            <WorkspaceIconBadge tone="indigo">
+              <UserCheck className="h-5 w-5" />
+            </WorkspaceIconBadge>
+          </div>
+          <WorkspaceCard variant="inset" className="px-4 py-3">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
               Active Offboarding Cases
-            </span>
-            <UserCheck className="h-5 w-5 text-[#1C1A4E]" />
-          </div>
-          <p className="mt-2 text-3xl font-extrabold text-[#1C1A4E]">{kpis.activeCount}</p>
-        </div>
+            </h3>
+            <p className="mt-1 text-2xl font-bold tracking-tight text-[#1E1B4B]">
+              {kpis.activeCount}
+            </p>
+          </WorkspaceCard>
+        </WorkspaceCard>
 
-        <div className="rounded-3xl border border-indigo-100 bg-white p-5 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+        <WorkspaceCard variant="glass" className="p-4">
+          <div className="mb-3 flex items-start justify-between gap-2">
+            <WorkspaceIconBadge tone="amber">
+              <ClipboardCheck className="h-5 w-5" />
+            </WorkspaceIconBadge>
+          </div>
+          <WorkspaceCard variant="inset" className="px-4 py-3">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
               Pending Clearances
-            </span>
-            <ClipboardCheck className="h-5 w-5 text-amber-600" />
-          </div>
-          <p className="mt-2 text-3xl font-extrabold text-[#1C1A4E]">
-            {kpis.pendingClearances}
-          </p>
-        </div>
+            </h3>
+            <p className="mt-1 text-2xl font-bold tracking-tight text-[#1E1B4B]">
+              {kpis.pendingClearances}
+            </p>
+          </WorkspaceCard>
+        </WorkspaceCard>
 
-        <div className="rounded-3xl border border-amber-200 bg-amber-50/40 p-5 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-amber-900">
+        <WorkspaceCard variant="glass" className="p-4">
+          <div className="mb-3 flex items-start justify-between gap-2">
+            <WorkspaceIconBadge tone="rose">
+              <CalendarClock className="h-5 w-5" />
+            </WorkspaceIconBadge>
+            <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+              30d DOLE
+            </span>
+          </div>
+          <WorkspaceCard variant="inset" className="px-4 py-3">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
               Final Pay Due &le; 7 Days
-            </span>
-            <CalendarClock className="h-5 w-5 text-amber-700" />
-          </div>
-          <p className="mt-2 text-3xl font-extrabold text-amber-900">
-            {kpis.dueWithin7Days}
-          </p>
-          <p className="mt-1 text-[11px] font-medium text-amber-800">
-            DOLE 30-day statutory deadline
-          </p>
-        </div>
+            </h3>
+            <p className="mt-1 text-2xl font-bold tracking-tight text-[#1E1B4B]">
+              {kpis.dueWithin7Days}
+            </p>
+          </WorkspaceCard>
+        </WorkspaceCard>
 
-        <div className="rounded-3xl border border-emerald-100 bg-white p-5 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Completed Separations
-            </span>
-            <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+        <WorkspaceCard variant="glass" className="p-4">
+          <div className="mb-3 flex items-start justify-between gap-2">
+            <WorkspaceIconBadge tone="emerald">
+              <CheckCircle2 className="h-5 w-5" />
+            </WorkspaceIconBadge>
           </div>
-          <p className="mt-2 text-3xl font-extrabold text-emerald-700">{kpis.completed}</p>
-        </div>
+          <WorkspaceCard variant="inset" className="px-4 py-3">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+              Completed Separations
+            </h3>
+            <p className="mt-1 text-2xl font-bold tracking-tight text-[#1E1B4B]">
+              {kpis.completed}
+            </p>
+          </WorkspaceCard>
+        </WorkspaceCard>
       </div>
 
       {/* Filters & Search */}
-      <div className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-xs space-y-4">
+      <WorkspaceCard variant="glass" className="p-4 space-y-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap gap-1.5">
             {(
@@ -556,14 +591,22 @@ export default function HrOffboardingClient({
             </div>
           </>
         )}
-      </div>
+      </WorkspaceCard>
 
-      {/* Case Drawer */}
+      {/* Case Modal */}
       {mounted &&
         selectedCase &&
         createPortal(
-          <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/50 backdrop-blur-xs">
-            <div className="relative flex h-full w-full max-w-2xl flex-col bg-white shadow-2xl">
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setSelectedCaseId(null)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E1B4B]/40 p-4 sm:p-8 backdrop-blur-sm"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="relative flex max-h-[calc(100vh-4rem)] w-full max-w-2xl flex-col overflow-hidden rounded-[24px] bg-white shadow-2xl"
+            >
               {/* Drawer Header */}
               <div className="flex items-start justify-between gap-3 border-b border-slate-200 bg-[#1C1A4E] px-5 py-4 text-white">
                 <div>

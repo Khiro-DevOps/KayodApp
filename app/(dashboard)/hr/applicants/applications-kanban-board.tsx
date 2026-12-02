@@ -90,6 +90,8 @@ export type ApplicationHubCard = {
   offer_expires_at?: string | null;
   offer_candidate_signed_at?: string | null;
   offer_hr_countersigned_at?: string | null;
+  onboarding_approved_count?: number | null;
+  onboarding_total_count?: number | null;
   // Supabase .select('*, candidate:profiles(*), job:job_postings(*)')
   candidate?: CandidateProfile | CandidateProfile[] | null;
   job?: JobPostingSummary | JobPostingSummary[] | null;
@@ -212,6 +214,15 @@ function groupApplicationsByStage(items: ApplicationHubCard[]): GroupedApplicati
 
   for (const item of items) {
     const stageKey = getStageForStatus(item.status);
+    if (
+      stageKey === "hired" &&
+      typeof item.onboarding_total_count === "number" &&
+      item.onboarding_total_count > 0 &&
+      typeof item.onboarding_approved_count === "number" &&
+      item.onboarding_approved_count >= item.onboarding_total_count
+    ) {
+      continue;
+    }
     grouped[stageKey].push(item);
   }
 
@@ -478,8 +489,13 @@ function ApplicationCard({
       };
     }
     if (stageKey === "hired") {
+      const hasOnboardingCounts =
+        typeof application.onboarding_total_count === "number" &&
+        application.onboarding_total_count > 0;
       return {
-        label: "Hired",
+        label: hasOnboardingCounts
+          ? `Onboarding ${application.onboarding_approved_count ?? 0}/${application.onboarding_total_count}`
+          : "Hired",
         cls: "border-emerald-200 bg-emerald-50 text-emerald-700",
       };
     }

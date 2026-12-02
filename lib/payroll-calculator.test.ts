@@ -17,7 +17,10 @@ describe("Philippine Labor Code & BIR TRAIN Payroll Calculator", () => {
         },
       ],
       approvedLeaves: [],
+      simulateFullMonth: true,
     });
+
+    expect(slip.remarks).toContain("Demo Computation (Full Month Simulation)");
 
     expect(slip.basic_pay).toBe(18_000);
     // SSS: 5% of ₱18,000 MSC = ₱900.00
@@ -52,6 +55,7 @@ describe("Philippine Labor Code & BIR TRAIN Payroll Calculator", () => {
         { label: "Uniform / Clothing Allowance", amount: 500 },
         { label: "Medical Allowance", amount: 833.33 },
       ],
+      simulateFullMonth: true,
     });
 
     expect(slip.sss_contribution).toBe(1_750);
@@ -79,6 +83,7 @@ describe("Philippine Labor Code & BIR TRAIN Payroll Calculator", () => {
         },
       ],
       approvedLeaves: [],
+      simulateFullMonth: true,
     });
 
     expect(slip.basic_pay).toBe(20_000);
@@ -151,5 +156,72 @@ describe("Philippine Labor Code & BIR TRAIN Payroll Calculator", () => {
     // NSD: 7h * 125 * 0.10 = 87.50
     expect(slip.breakdown.nightDiffHours).toBe(7);
     expect(slip.breakdown.nightDiffPay).toBe(87.5);
+  });
+
+  it("strictly pro-rates basic pay, allowances, and statutory deductions on a 1-day period by default", () => {
+    const slip = computeEmployeeDemoPayslip({
+      monthlyBaseSalary: 120_000,
+      payFrequency: "monthly",
+      periodStart: "2026-12-01",
+      periodEnd: "2026-12-01",
+      workDays: ["Mon", "Tue", "Wed", "Thu", "Fri"],
+      attendanceLogs: [
+        {
+          date: "2026-12-01",
+          clock_in: "2026-12-01T00:00:00Z",
+          clock_out: "2026-12-01T09:00:00Z",
+        },
+      ],
+      approvedLeaves: [],
+      contractAllowances: [{ label: "Rice Subsidy", amount: 2_200 }],
+    });
+
+    // 1 working day / 22 = 1/22
+    expect(slip.basic_pay).toBe(5_454.55);
+    expect(slip.allowances).toBe(100);
+    // Statutory deductions scaled by 1/22: SSS 1,750/22=79.55, PhilHealth 2,500/22=113.64, Pag-IBIG 200/22=9.09
+    expect(slip.sss_contribution).toBe(79.55);
+    expect(slip.philhealth_contrib).toBe(113.64);
+    expect(slip.pagibig_contrib).toBe(9.09);
+    expect(slip.remarks).toContain("Pro-Rated Period Computation (1 working day(s))");
+    expect(slip.net_pay).toBeLessThan(6_000);
+  });
+
+  it("returns ₱0.00 net pay on a 1-day period when the employee is absent", () => {
+    const slip = computeEmployeeDemoPayslip({
+      monthlyBaseSalary: 120_000,
+      payFrequency: "monthly",
+      periodStart: "2026-12-01",
+      periodEnd: "2026-12-01",
+      workDays: ["Mon", "Tue", "Wed", "Thu", "Fri"],
+      attendanceLogs: [],
+      approvedLeaves: [],
+    });
+
+    expect(slip.breakdown.unexcusedAbsentDays).toBe(1);
+    expect(slip.net_pay).toBe(0);
+    expect(slip.remarks).toContain("Pro-Rated Period Computation (1 working day(s))");
+  });
+
+  it("strictly pro-rates a 5-working-day period (5/22) by default", () => {
+    const slip = computeEmployeeDemoPayslip({
+      monthlyBaseSalary: 22_000,
+      payFrequency: "semi_monthly",
+      periodStart: "2026-12-01", // Tue
+      periodEnd: "2026-12-07",   // Mon -> 5 weekdays (Tue, Wed, Thu, Fri, Mon)
+      workDays: ["Mon", "Tue", "Wed", "Thu", "Fri"],
+      attendanceLogs: [
+        { date: "2026-12-01", clock_in: "2026-12-01T00:00:00Z", clock_out: "2026-12-01T09:00:00Z" },
+        { date: "2026-12-02", clock_in: "2026-12-02T00:00:00Z", clock_out: "2026-12-02T09:00:00Z" },
+        { date: "2026-12-03", clock_in: "2026-12-03T00:00:00Z", clock_out: "2026-12-03T09:00:00Z" },
+        { date: "2026-12-04", clock_in: "2026-12-04T00:00:00Z", clock_out: "2026-12-04T09:00:00Z" },
+        { date: "2026-12-07", clock_in: "2026-12-07T00:00:00Z", clock_out: "2026-12-07T09:00:00Z" },
+      ],
+      approvedLeaves: [],
+    });
+
+    expect(slip.basic_pay).toBe(5_000);
+    expect(slip.breakdown.unexcusedAbsentDays).toBe(0);
+    expect(slip.remarks).toContain("Pro-Rated Period Computation (5 working day(s))");
   });
 });

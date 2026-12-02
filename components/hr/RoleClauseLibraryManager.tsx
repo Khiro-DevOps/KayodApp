@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
+import { WorkspaceCard } from "@/components/hr/WorkspaceCard";
 import {
   Check,
   Edit3,
@@ -175,9 +176,10 @@ export default function RoleClauseLibraryManager({
   };
 
   return (
-    <section
+    <WorkspaceCard
+      variant="glass"
       id="role-clause-library"
-      className="rounded-3xl border border-slate-200/80 bg-white p-5 sm:p-6 shadow-xs space-y-6"
+      className="p-5 sm:p-6 space-y-6"
     >
       <div className="flex flex-col gap-4 border-b border-slate-100 pb-5 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-1.5">
@@ -422,6 +424,6 @@ export default function RoleClauseLibraryManager({
           );
         })}
       </div>
-    </section>
+    </WorkspaceCard>
   );
 }

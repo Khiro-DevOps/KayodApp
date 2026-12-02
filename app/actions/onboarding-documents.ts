@@ -1,5 +1,8 @@
 "use server";
 
+import { isHRRole } from "@/lib/roles";
+import { sendNotification } from "@/lib/notifications";
+
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { revalidatePath } from "next/cache";
@@ -321,7 +324,7 @@ export async function reviewOnboardingDocument(
     .eq("id", user.id)
     .single();
 
-  const isHR = hrProfile?.role === "hr_manager" || hrProfile?.role === "admin";
+  const isHR = isHRRole(hrProfile?.role);
   if (!isHR) {
     return {
       success: false,
@@ -352,8 +355,42 @@ export async function reviewOnboardingDocument(
       };
     }
 
+    if (status === "rejected" && updatedDoc.employee_id) {
+      const [{ data: empRow }, { data: reqRow }] = await Promise.all([
+        admin
+          .from("employees")
+          .select("profile_id")
+          .eq("id", updatedDoc.employee_id)
+          .maybeSingle(),
+        admin
+          .from("onboarding_document_requirements")
+          .select("document_name")
+          .eq("id", updatedDoc.requirement_id)
+          .maybeSingle(),
+      ]);
+
+      if (empRow?.profile_id) {
+        const docName = reqRow?.document_name || "Onboarding document";
+        await sendNotification({
+          recipientId: empRow.profile_id,
+          type: "onboarding_document_rejected",
+          title: `${docName} requires re-upload`,
+          body: `Your ${docName} submission was rejected: ${reviewData.rejection_reason}. Please upload a new copy.`,
+          actionUrl: "/employee/onboarding",
+          senderId: user.id,
+          portalScope: "employee",
+          metadata: {
+            document_id: updatedDoc.id,
+            requirement_id: updatedDoc.requirement_id,
+            employee_id: updatedDoc.employee_id,
+          },
+        });
+      }
+    }
+
     revalidatePath("/employee/onboarding");
     revalidatePath(`/hr/employees/${updatedDoc.employee_id}`);
+    revalidatePath("/hr/applicants");
 
     return {
       success: true,

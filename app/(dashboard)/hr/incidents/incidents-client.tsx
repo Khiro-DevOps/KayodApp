@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -351,18 +352,30 @@ export default function IncidentsClient({
     });
   };
 
+  useEffect(() => {
+    if (!isLogModalOpen && !selectedCaseId) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsLogModalOpen(false);
+        setSelectedCaseId(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isLogModalOpen, selectedCaseId]);
+
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#5B4FE9]">
+          <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#5B5896]">
             PH Labor Code Twin-Notice Due Process
           </p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
-            Incident Reports & Notices to Explain
+          <h1 className="mt-1 text-2xl sm:text-[26px] font-bold tracking-tight text-[#1E1B4B]">
+            Incident Reports &amp; Notices to Explain
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-sm text-text-muted">
             Review supervisor incident logs, issue 5-calendar-day Notices to
             Explain (NTE), and render formal Notices of Decision.
           </p>
@@ -379,7 +392,10 @@ export default function IncidentsClient({
       </div>
 
       {/* Filter Tabs + Search */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+      <WorkspaceCard
+        variant="glass"
+        className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+      >
         <div className="flex flex-wrap gap-1.5">
           {FILTER_TABS.map((tab) => {
             const active = activeTab === tab.key;
@@ -388,10 +404,10 @@ export default function IncidentsClient({
                 key={tab.key}
                 type="button"
                 onClick={() => setActiveTab(tab.key)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
                   active
                     ? "bg-[#1E1B4B] text-white"
-                    : "bg-slate-100 text-slate-600 hover:bg-slate-200/70"
+                    : "bg-[#F8F9FC] text-slate-600 hover:bg-[#ECEAF9]/70 hover:text-[#1E1B4B]"
                 }`}
               >
                 <span>{tab.label}</span>
@@ -414,22 +430,22 @@ export default function IncidentsClient({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search case #, employee..."
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#5B4FE9] focus:bg-white focus:outline-none"
+            className="w-full rounded-xl border border-[#1E1B4B]/10 bg-[#F8F9FC] py-2 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#1E1B4B] focus:bg-white focus:outline-none"
           />
         </div>
-      </div>
+      </WorkspaceCard>
 
       {/* Cases Table */}
-      <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+      <WorkspaceCard variant="glass" className="overflow-hidden">
         {filteredCases.length === 0 ? (
           <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-500">
+            <WorkspaceIconBadge tone="indigo" className="h-12 w-12 rounded-2xl">
               <Gavel className="h-6 w-6" />
-            </div>
-            <h3 className="mt-4 text-sm font-semibold text-slate-900">
+            </WorkspaceIconBadge>
+            <h3 className="mt-4 text-sm font-semibold text-[#1E1B4B]">
               No incident reports found
             </h3>
-            <p className="mt-1 max-w-sm text-xs text-slate-500">
+            <p className="mt-1 max-w-sm text-xs text-text-muted">
               Adjust your filter or click &ldquo;Log Incident Report&rdquo; to
               start a new disciplinary case.
             </p>
@@ -538,7 +554,7 @@ export default function IncidentsClient({
             </table>
           </div>
         )}
-      </div>
+      </WorkspaceCard>
 
       {/* Log Incident Report Modal */}
       {mounted &&
@@ -548,9 +564,9 @@ export default function IncidentsClient({
             onClick={(e) => {
               if (e.target === e.currentTarget) setIsLogModalOpen(false);
             }}
-            className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs"
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-[#1E1B4B]/40 p-4 sm:p-8 backdrop-blur-sm"
           >
-            <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="max-h-[calc(100vh-4rem)] w-full max-w-2xl overflow-y-auto rounded-[24px] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
               <div>
                 <h2 className="text-lg font-bold text-slate-900">
@@ -694,9 +710,9 @@ export default function IncidentsClient({
             onClick={(e) => {
               if (e.target === e.currentTarget) setSelectedCaseId(null);
             }}
-            className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[1px]"
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-[#1E1B4B]/40 p-4 sm:p-8 backdrop-blur-sm"
           >
-            <div className="w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="w-full max-w-2xl max-h-[calc(100vh-4rem)] overflow-y-auto rounded-[24px] border border-slate-200 bg-white shadow-2xl">
               {/* Modal Header */}
               <div className="flex items-start justify-between gap-3 border-b border-slate-100 bg-white px-6 py-4">
                 <div className="min-w-0">

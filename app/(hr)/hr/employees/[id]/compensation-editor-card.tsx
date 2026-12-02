@@ -3,6 +3,8 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { Banknote } from "lucide-react";
+import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
 import { updateEmployeeCompensationAction } from "./employee-compensation-actions";
 
 interface CompensationEditorCardProps {
@@ -80,104 +82,111 @@ export default function CompensationEditorCard({
   };
 
   return (
-    <section className="rounded-2xl border border-[#e6e4f0] bg-white p-6 shadow-xs space-y-4">
-      <div className="flex flex-col gap-1 border-b border-[#e6e4f0] pb-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-base font-bold text-[#171542]">
-            Compensation &amp; Pay Frequency
-          </h2>
-          <p className="text-xs text-[#5d5a75]">
-            Configure monthly base salary and payroll release cadence for this employee.
-          </p>
+    <WorkspaceCard variant="glass" className="p-6 space-y-5">
+      <div className="flex flex-col gap-3 border-b border-[#1E1B4B]/[0.08] pb-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-3">
+          <WorkspaceIconBadge tone="emerald">
+            <Banknote className="h-4 w-4" />
+          </WorkspaceIconBadge>
+          <div>
+            <h2 className="text-base font-bold text-[#1E1B4B]">
+              Compensation &amp; Pay Frequency
+            </h2>
+            <p className="text-xs text-[#5B5896]">
+              Configure monthly base salary and payroll release cadence for this employee.
+            </p>
+          </div>
         </div>
-        <span className="inline-flex w-fit items-center rounded-full border border-[#e6e4f0] bg-[#f7f6fc] px-3 py-1 text-[11px] font-semibold text-[#2d2b68]">
+        <span className="inline-flex w-fit items-center rounded-full border border-[#1E1B4B]/10 bg-[#F8F9FC] px-3 py-1 text-[11px] font-semibold text-[#1E1B4B]">
           {currency}
         </span>
       </div>
 
-      <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5 sm:items-end">
-        <div>
-          <label
-            htmlFor="base_salary"
-            className="block text-xs font-semibold uppercase tracking-wider text-[#5d5a75] mb-1.5"
-          >
-            Monthly Base Salary (₱)
-          </label>
-          <input
-            id="base_salary"
-            name="base_salary"
-            type="number"
-            min={0}
-            step="0.01"
-            required
-            value={baseSalary}
-            onChange={(e) => setBaseSalary(e.target.value)}
-            className="w-full rounded-xl border border-[#e6e4f0] bg-[#f7f6fc] px-3.5 py-2.5 text-sm font-semibold text-[#171542] outline-none focus:border-[#2d2b68] focus:bg-white"
-          />
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label
+              htmlFor="base_salary"
+              className="block text-xs font-semibold uppercase tracking-wider text-[#5d5a75] mb-1.5"
+            >
+              Monthly Base Salary (₱)
+            </label>
+            <input
+              id="base_salary"
+              name="base_salary"
+              type="number"
+              min={0}
+              step="0.01"
+              required
+              value={baseSalary}
+              onChange={(e) => setBaseSalary(e.target.value)}
+              className="w-full rounded-xl border border-[#e6e4f0] bg-[#f7f6fc] px-3.5 py-2.5 text-sm font-semibold text-[#171542] outline-none focus:border-[#2d2b68] focus:bg-white"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="monthly_allowance"
+              className="block text-xs font-semibold uppercase tracking-wider text-[#5d5a75] mb-1.5"
+            >
+              Monthly Allowance (₱)
+            </label>
+            <input
+              id="monthly_allowance"
+              name="monthly_allowance"
+              type="number"
+              min={0}
+              step="0.01"
+              value={monthlyAllowance}
+              onChange={(e) => setMonthlyAllowance(e.target.value)}
+              className="w-full rounded-xl border border-[#e6e4f0] bg-[#f7f6fc] px-3.5 py-2.5 text-sm font-semibold text-[#171542] outline-none focus:border-[#2d2b68] focus:bg-white"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="attendance_incentive"
+              className="block text-xs font-semibold uppercase tracking-wider text-[#5d5a75] mb-1.5"
+            >
+              Perfect Attendance Incentive (₱)
+            </label>
+            <input
+              id="attendance_incentive"
+              name="attendance_incentive"
+              type="number"
+              min={0}
+              step="0.01"
+              value={attendanceIncentive}
+              onChange={(e) => setAttendanceIncentive(e.target.value)}
+              className="w-full rounded-xl border border-[#e6e4f0] bg-[#f7f6fc] px-3.5 py-2.5 text-sm font-semibold text-[#171542] outline-none focus:border-[#2d2b68] focus:bg-white"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="pay_frequency"
+              className="block text-xs font-semibold uppercase tracking-wider text-[#5d5a75] mb-1.5"
+            >
+              Pay Frequency
+            </label>
+            <select
+              id="pay_frequency"
+              name="pay_frequency"
+              value={payFrequency}
+              onChange={(e) => setPayFrequency(e.target.value)}
+              className="w-full min-w-[160px] rounded-xl border border-[#e6e4f0] bg-[#f7f6fc] px-3.5 py-2.5 text-sm font-semibold text-[#171542] outline-none focus:border-[#2d2b68] focus:bg-white"
+            >
+              <option value="monthly">Monthly</option>
+              <option value="semi_monthly">Semi-Monthly</option>
+            </select>
+          </div>
         </div>
 
-        <div>
-          <label
-            htmlFor="monthly_allowance"
-            className="block text-xs font-semibold uppercase tracking-wider text-[#5d5a75] mb-1.5"
-          >
-            Monthly Allowance (₱)
-          </label>
-          <input
-            id="monthly_allowance"
-            name="monthly_allowance"
-            type="number"
-            min={0}
-            step="0.01"
-            value={monthlyAllowance}
-            onChange={(e) => setMonthlyAllowance(e.target.value)}
-            className="w-full rounded-xl border border-[#e6e4f0] bg-[#f7f6fc] px-3.5 py-2.5 text-sm font-semibold text-[#171542] outline-none focus:border-[#2d2b68] focus:bg-white"
-          />
-        </div>
-
-        <div>
-          <label
-            htmlFor="attendance_incentive"
-            className="block text-xs font-semibold uppercase tracking-wider text-[#5d5a75] mb-1.5"
-          >
-            Perfect Attendance Incentive (₱)
-          </label>
-          <input
-            id="attendance_incentive"
-            name="attendance_incentive"
-            type="number"
-            min={0}
-            step="0.01"
-            value={attendanceIncentive}
-            onChange={(e) => setAttendanceIncentive(e.target.value)}
-            className="w-full rounded-xl border border-[#e6e4f0] bg-[#f7f6fc] px-3.5 py-2.5 text-sm font-semibold text-[#171542] outline-none focus:border-[#2d2b68] focus:bg-white"
-          />
-        </div>
-
-        <div>
-          <label
-            htmlFor="pay_frequency"
-            className="block text-xs font-semibold uppercase tracking-wider text-[#5d5a75] mb-1.5"
-          >
-            Pay Frequency
-          </label>
-          <select
-            id="pay_frequency"
-            name="pay_frequency"
-            value={payFrequency}
-            onChange={(e) => setPayFrequency(e.target.value)}
-            className="w-full rounded-xl border border-[#e6e4f0] bg-[#f7f6fc] px-3.5 py-2.5 text-sm font-semibold text-[#171542] outline-none focus:border-[#2d2b68] focus:bg-white"
-          >
-            <option value="monthly">Monthly</option>
-            <option value="semi_monthly">Semi-Monthly</option>
-          </select>
-        </div>
-
-        <div>
+        <div className="flex justify-end pt-1">
           <button
             type="submit"
             disabled={isPending}
-            className="w-full rounded-xl bg-[#2d2b68] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#1e1b4b] disabled:opacity-50"
+            className="whitespace-nowrap shrink-0 rounded-xl bg-[#1E1B4B] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#1E1B4B]/90 disabled:opacity-50"
           >
             {isPending ? "Saving..." : "Save Compensation"}
           </button>
@@ -201,6 +210,6 @@ export default function CompensationEditorCard({
           {savedNotice}
         </div>
       )}
-    </section>
+    </WorkspaceCard>
   );
 }

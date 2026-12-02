@@ -211,6 +211,96 @@ export default async function HRApplicantsHubPage({
       }
     }
 
+    // Attach onboarding document progress for Hired candidates
+    const hiredApps = applications.filter(
+      (a) => a.status === "hired" || a.status === "hire_confirmed"
+    );
+    if (hiredApps.length > 0) {
+      const hiredProfileIds = Array.from(
+        new Set(
+          hiredApps
+            .map((a) => {
+              const cand = Array.isArray(a.candidate) ? a.candidate[0] : a.candidate;
+              return a.applicant_id ?? cand?.id ?? null;
+            })
+            .filter(Boolean)
+        )
+      ) as string[];
+
+      if (hiredProfileIds.length > 0) {
+        let empQuery = admin
+          .from("employees")
+          .select("id, profile_id")
+          .in("profile_id", hiredProfileIds);
+        if (tenantId) {
+          empQuery = empQuery.eq("tenant_id", tenantId);
+        }
+        const { data: empRows } = await empQuery;
+        const empByProfileId = new Map<string, string>();
+        for (const emp of empRows ?? []) {
+          if (emp.profile_id && emp.id) {
+            empByProfileId.set(emp.profile_id, emp.id);
+          }
+        }
+
+        const effectiveTenant = tenantId || "00000000-0000-0000-0000-000000000001";
+        let { data: reqRows } = await admin
+          .from("onboarding_document_requirements")
+          .select("id, is_required")
+          .eq("tenant_id", effectiveTenant);
+
+        if ((!reqRows || reqRows.length === 0) && effectiveTenant !== "00000000-0000-0000-0000-000000000001") {
+          const fallbackRes = await admin
+            .from("onboarding_document_requirements")
+            .select("id, is_required")
+            .eq("tenant_id", "00000000-0000-0000-0000-000000000001");
+          reqRows = fallbackRes.data;
+        }
+
+        const requiredIds = new Set(
+          (reqRows ?? [])
+            .filter((r) => r.is_required !== false)
+            .map((r) => r.id)
+        );
+        const targetReqIds =
+          requiredIds.size > 0
+            ? requiredIds
+            : new Set((reqRows ?? []).map((r) => r.id));
+
+        const empIds = Array.from(new Set(Array.from(empByProfileId.values())));
+        const approvedByEmpId = new Map<string, Set<string>>();
+
+        if (empIds.length > 0 && targetReqIds.size > 0) {
+          const { data: docRows } = await admin
+            .from("employee_onboarding_documents")
+            .select("employee_id, requirement_id, status")
+            .in("employee_id", empIds)
+            .eq("status", "approved");
+
+          for (const d of docRows ?? []) {
+            if (!d.employee_id || !d.requirement_id || !targetReqIds.has(d.requirement_id)) {
+              continue;
+            }
+            if (!approvedByEmpId.has(d.employee_id)) {
+              approvedByEmpId.set(d.employee_id, new Set());
+            }
+            approvedByEmpId.get(d.employee_id)!.add(d.requirement_id);
+          }
+        }
+
+        for (const app of hiredApps) {
+          const cand = Array.isArray(app.candidate) ? app.candidate[0] : app.candidate;
+          const profileId = app.applicant_id ?? cand?.id ?? null;
+          const empId = app.employee_id ?? (profileId ? empByProfileId.get(profileId) ?? null : null);
+          if (empId) {
+            app.employee_id = empId;
+            app.onboarding_approved_count = approvedByEmpId.get(empId)?.size ?? 0;
+            app.onboarding_total_count = targetReqIds.size;
+          }
+        }
+      }
+    }
+
     // Auto-compute any unscored applications using canonical scoring engine
     const unscoredApps = applications.filter((a) => a.match_score === null || Number(a.match_score) === 0);
     if (unscoredApps.length > 0) {

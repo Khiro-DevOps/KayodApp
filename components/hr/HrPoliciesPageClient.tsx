@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { FileCheck2, Layers, ShieldAlert } from "lucide-react";
+import { WorkspaceCard } from "@/components/hr/WorkspaceCard";
 import CompanyPoliciesEditorCard from "@/components/hr/CompanyPoliciesEditorCard";
 import RoleClauseLibraryManager from "@/components/hr/RoleClauseLibraryManager";
 import type {
@@ -36,8 +37,8 @@ export default function HrPoliciesPageClient({
 
   return (
     <div className="space-y-6">
-      {/* Flushed Navy Hero Banner */}
-      <div className="rounded-3xl bg-[#1C1A4E] p-6 sm:p-7 text-white shadow-sm">
+      {/* Flushed Navy Hero Banner (Tier 3 Midnight) */}
+      <WorkspaceCard variant="midnight" className="p-6 sm:p-7">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="space-y-1.5">
             <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-indigo-100">
@@ -99,7 +100,7 @@ export default function HrPoliciesPageClient({
             </span>
           </button>
         </div>
-      </div>
+      </WorkspaceCard>
 
       {!isHrAdmin && (
         <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3.5 text-xs sm:text-sm text-amber-950">

@@ -1,6 +1,5 @@
 import { getAdminClient } from "@/lib/supabase/admin";
 import { requireHrPermission } from "@/lib/rbac/server";
-import PageContainer from "@/components/ui/page-container";
 import { resolveOfferSalary, type JobPostingSalarySource, type OfferSalarySource } from "@/lib/offer-salary";
 import { getJobPostingPositionsByProfileIds } from "@/lib/employee-position-server";
 import {
@@ -383,9 +382,5 @@ export default async function EmployeesPage() {
     };
   });
 
-  return (
-    <PageContainer>
-      <EmployeesDirectoryClient employees={directoryEmployees} />
-    </PageContainer>
-  );
+  return <EmployeesDirectoryClient employees={directoryEmployees} />;
 }

@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { toast } from "sonner";
+import { WorkspaceCard } from "@/components/hr/WorkspaceCard";
 import {
   BookOpenCheck,
   CheckCircle2,
@@ -302,9 +303,10 @@ export default function CompanyPoliciesEditorCard({
   };
 
   return (
-    <section
+    <WorkspaceCard
+      variant="glass"
       id="company-policies"
-      className="rounded-3xl border border-slate-200/80 bg-white p-5 sm:p-6 shadow-xs space-y-6"
+      className="p-5 sm:p-6 space-y-6"
     >
       {/* Automatic Inheritance Notice */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/80 px-4 py-3">
@@ -803,6 +805,6 @@ export default function CompanyPoliciesEditorCard({
           )}
         </div>
       </form>
-    </section>
+    </WorkspaceCard>
   );
 }

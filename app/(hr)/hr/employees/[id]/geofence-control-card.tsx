@@ -3,6 +3,8 @@
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { MapPin } from "lucide-react";
+import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
 import { updateEmployeeLocationAction } from "./employee-location-actions";
 import { reviewWfhLocationAction } from "@/app/(pwa)/employee/profile/wfh-actions";
 import type { OfficeBranch, EmployeeRemoteResidence, WorkSetup } from "@/lib/types";
@@ -101,18 +103,23 @@ export default function GeofenceControlCard({
   };
 
   return (
-    <div className="rounded-xl border border-border bg-card-bg shadow-sm overflow-hidden">
-      <div className="bg-surface-bg px-5 py-4 border-b border-border">
-        <h3 className="font-h3 text-lg font-bold text-text-main">
-          Work Setup &amp; Geofence Control
-        </h3>
-        <p className="text-sm text-text-muted mt-1">
-          Configure the employee&apos;s work arrangement, assigned office branch, and review employee-submitted WFH geofence requests.
-        </p>
+    <WorkspaceCard variant="glass" className="p-6 space-y-5">
+      <div className="flex items-center gap-3 border-b border-[#1E1B4B]/[0.08] pb-4">
+        <WorkspaceIconBadge tone="violet">
+          <MapPin className="h-4 w-4" />
+        </WorkspaceIconBadge>
+        <div>
+          <h3 className="text-base font-bold text-[#1E1B4B]">
+            Work Setup &amp; Geofence Control
+          </h3>
+          <p className="text-xs text-[#5B5896]">
+            Configure the employee&apos;s work arrangement, assigned office branch, and review employee-submitted WFH geofence requests.
+          </p>
+        </div>
       </div>
 
       {hasPendingWfh && remoteResidence ? (
-        <div className="mx-5 mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 space-y-2">
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-bold uppercase tracking-wider text-amber-900">
               Pending WFH / Relocation Request
@@ -155,7 +162,7 @@ export default function GeofenceControlCard({
         </div>
       ) : null}
 
-      <form onSubmit={handleSubmit} className="p-5 space-y-6">
+      <form onSubmit={handleSubmit} className="space-y-6">
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-2">
             <label className="text-sm font-medium text-text-main">Department</label>
@@ -288,16 +295,16 @@ export default function GeofenceControlCard({
           </div>
         )}
 
-        <div className="pt-4 border-t border-border flex justify-end">
+        <div className="pt-4 border-t border-[#1E1B4B]/[0.08] flex justify-end">
           <button
             type="submit"
             disabled={isPending}
-            className="px-5 py-2 rounded-lg bg-primary text-white text-sm font-medium hover:bg-primary-dark disabled:opacity-50 transition-colors"
+            className="px-5 py-2 rounded-xl bg-[#1E1B4B] text-white text-sm font-semibold hover:bg-[#1E1B4B]/90 disabled:opacity-50 transition-colors"
           >
             {isPending ? "Saving..." : "Save Location Settings"}
           </button>
         </div>
       </form>
-    </div>
+    </WorkspaceCard>
   );
 }

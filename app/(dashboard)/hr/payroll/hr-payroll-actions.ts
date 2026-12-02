@@ -65,6 +65,9 @@ export async function generatePayslips(formData: FormData) {
   const customBonuses = Math.max(0, Number(formData.get("bonuses") ?? 0) || 0);
   const customOtherDeductions = Math.max(0, Number(formData.get("other_deductions") ?? 0) || 0);
   const customRemarks = String(formData.get("remarks") ?? "").trim();
+  const simulateFullMonth =
+    formData.get("simulate_full_month") === "on" ||
+    formData.get("simulate_full_month") === "true";
 
   const admin = getAdminClient();
   const { data: hrProfile } = await admin
@@ -269,6 +272,7 @@ export async function generatePayslips(formData: FormData) {
       hrBonuses: customBonuses,
       hrOtherDeductions: customOtherDeductions,
       customRemarks,
+      simulateFullMonth,
     });
 
     return {

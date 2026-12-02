@@ -1,8 +1,8 @@
 import { getAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import { requireHrPermission } from "@/lib/rbac/server";
-import PageContainer from "@/components/ui/page-container";
 import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
 import GeofenceControlCard from "./geofence-control-card";
 import CompensationEditorCard from "./compensation-editor-card";
 import HierarchyControlCard from "./hierarchy-control-card";
@@ -243,63 +243,71 @@ export default async function EmployeeDetailPage({ params }: Props) {
   const resolvedRole = sourceOfTruth.position;
 
   return (
-    <PageContainer>
-      <div className="space-y-8 max-w-5xl">
-        <div className="flex items-center gap-3 border-b border-border pb-5">
-          <Link
-            href="/hr/employees"
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-border text-text-muted hover:bg-surface-bg transition-colors"
-          >
-            ←
-          </Link>
-          <div>
-            <h1 className="font-h1 text-2xl font-bold text-text-main">
-              {p ? `${p.first_name} ${p.last_name}` : "Employee Details"}
-            </h1>
-            <p className="text-sm text-text-muted">
-              {resolvedRole} • {sourceOfTruth.department} • {employee.employee_number}
-            </p>
-          </div>
+    <div className="space-y-6">
+      <div className="flex items-center gap-3.5 border-b border-[#1E1B4B]/[0.08] pb-5">
+        <Link
+          href="/hr/employees"
+          aria-label="Back to Employees"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#1E1B4B]/10 bg-white text-[#1E1B4B] shadow-xs transition-colors hover:bg-[#ECEAF9]"
+        >
+          <ArrowLeft className="h-4 w-4" />
+        </Link>
+        <div className="min-w-0">
+          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#5B5896]">
+            Workforce Directory
+          </p>
+          <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-[#1E1B4B] truncate">
+            {p ? `${p.first_name} ${p.last_name}` : "Employee Details"}
+          </h1>
+          <p className="text-sm text-[#5B5896] truncate">
+            {resolvedRole} &bull; {sourceOfTruth.department} &bull; {employee.employee_number}
+          </p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        <div className="xl:col-span-7 space-y-6 min-w-0">
+          {/* Organization Hierarchy & Status */}
+          <HierarchyControlCard
+            employeeId={employee.id}
+            employeeName={p ? `${p.first_name} ${p.last_name}` : "Employee"}
+            initialJobLevel={normalizeJobLevel(
+              (employee as { job_level?: string | null }).job_level,
+            )}
+            initialReportsTo={employee.reports_to ?? null}
+            initialEmploymentStatus={String(employee.employment_status ?? "active")}
+            activeDirectReportsCount={activeDirectReportsCount ?? 0}
+            supervisorCandidates={supervisorCandidates}
+            canManage={canManageWorkforce}
+          />
+
+          {/* Compensation & Pay Frequency */}
+          <CompensationEditorCard
+            employeeId={employee.id}
+            initialBaseSalary={resolvedInitialSalary}
+            initialMonthlyAllowance={resolvedInitialAllowance}
+            initialAttendanceIncentive={resolvedInitialIncentive}
+            initialPayFrequency={String(employee.pay_frequency ?? "monthly")}
+            currency={String(employee.currency ?? "PHP")}
+          />
+
+          {/* Location & Geofence Control */}
+          <GeofenceControlCard
+            employeeId={employee.id}
+            initialWorkMode={sourceOfTruth.workSetup as WorkSetup}
+            initialBranchId={employee.work_location_id || linkedJob?.workLocationId || null}
+            initialDepartmentId={employee.department_id ?? linkedJob?.departmentId ?? null}
+            departments={departmentsList ?? []}
+            officeBranches={mergedBranches}
+            remoteResidence={remoteResidence || null}
+          />
         </div>
 
-        {/* Organization Hierarchy & Status */}
-        <HierarchyControlCard
-          employeeId={employee.id}
-          employeeName={p ? `${p.first_name} ${p.last_name}` : "Employee"}
-          initialJobLevel={normalizeJobLevel(
-            (employee as { job_level?: string | null }).job_level,
-          )}
-          initialReportsTo={employee.reports_to ?? null}
-          initialEmploymentStatus={String(employee.employment_status ?? "active")}
-          activeDirectReportsCount={activeDirectReportsCount ?? 0}
-          supervisorCandidates={supervisorCandidates}
-          canManage={canManageWorkforce}
-        />
-
-        {/* Compensation & Pay Frequency */}
-        <CompensationEditorCard
-          employeeId={employee.id}
-          initialBaseSalary={resolvedInitialSalary}
-          initialMonthlyAllowance={resolvedInitialAllowance}
-          initialAttendanceIncentive={resolvedInitialIncentive}
-          initialPayFrequency={String(employee.pay_frequency ?? "monthly")}
-          currency={String(employee.currency ?? "PHP")}
-        />
-
-        {/* Location & Geofence Control */}
-        <GeofenceControlCard
-          employeeId={employee.id}
-          initialWorkMode={sourceOfTruth.workSetup as WorkSetup}
-          initialBranchId={employee.work_location_id || linkedJob?.workLocationId || null}
-          initialDepartmentId={employee.department_id ?? linkedJob?.departmentId ?? null}
-          departments={departmentsList ?? []}
-          officeBranches={mergedBranches}
-          remoteResidence={remoteResidence || null}
-        />
-        
-        {/* Onboarding Documents Section */}
-        <HROnboardingDocumentsSection employeeId={employee.id} />
+        {/* Permanent Sticky Onboarding Verification Panel */}
+        <div className="xl:col-span-5 xl:sticky xl:top-6 min-w-0">
+          <HROnboardingDocumentsSection employeeId={employee.id} />
+        </div>
       </div>
-    </PageContainer>
+    </div>
   );
 }

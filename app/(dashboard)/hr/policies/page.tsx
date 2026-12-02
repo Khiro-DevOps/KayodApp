@@ -24,18 +24,16 @@ export default async function HrPoliciesPage({
   const policiesResult = await getTenantCompanyPoliciesAction();
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 pb-16">
-      <HrPoliciesPageClient
-        companyName={policiesResult.companyName}
-        initialPolicies={policiesResult.policies}
-        initialRoleClauses={policiesResult.roleClauseLibrary}
-        canEditTier1={policiesResult.canEdit}
-        isHrAdmin={policiesResult.isHrAdmin}
-        canManageHrSignature={policiesResult.canManageHrSignature}
-        hrSignaturePreviewUrl={policiesResult.hrSignaturePreviewUrl}
-        hrRole={policiesResult.hrRole}
-        initialTab={initialTab}
-      />
-    </div>
+    <HrPoliciesPageClient
+      companyName={policiesResult.companyName}
+      initialPolicies={policiesResult.policies}
+      initialRoleClauses={policiesResult.roleClauseLibrary}
+      canEditTier1={policiesResult.canEdit}
+      isHrAdmin={policiesResult.isHrAdmin}
+      canManageHrSignature={policiesResult.canManageHrSignature}
+      hrSignaturePreviewUrl={policiesResult.hrSignaturePreviewUrl}
+      hrRole={policiesResult.hrRole}
+      initialTab={initialTab}
+    />
   );
 }
