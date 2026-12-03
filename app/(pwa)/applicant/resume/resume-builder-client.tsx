@@ -609,17 +609,7 @@ export default function ResumeBuilderClient({
   return (
     <div className="space-y-3">
       {/* Form Section */}
-      <form onSubmit={handleSubmit} className="space-y-4 rounded-xl bg-card-bg border border-border p-6">
-            {/* Persistent AI Quota & Saved Slot Disclosure */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
-              <span className="font-semibold text-slate-800">
-                AI Resume Generations: {localAiUsed} / 3 Used
-              </span>
-              <span className="text-slate-600">
-                Saved Resumes: {resumes.length} / 3 Slots · You can always upload your own PDF resumes directly anytime.
-              </span>
-            </div>
-
+      <form onSubmit={handleSubmit} className="space-y-4 rounded-xl bg-white border border-slate-200/80 p-4 sm:p-6">
             {isLimitReached && (
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
                 <p className="text-sm font-medium text-amber-900">
@@ -678,7 +668,7 @@ export default function ResumeBuilderClient({
             <div className="space-y-3">
               <h3 className="text-sm font-semibold text-text-primary">Personal Information</h3>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <label htmlFor="fullName" className="text-xs font-medium text-text-secondary">
                     Full Name *
@@ -1022,41 +1012,55 @@ export default function ResumeBuilderClient({
 
       {/* Clean In-App Preview Modal (Watermark applied only on PDF download) */}
       {showPreview && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-[100]">
-          <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4">
-            <div className="flex items-center justify-between gap-4">
-              <h3 className="text-lg font-semibold text-text-primary">Kayod Signature Preview</h3>
+        <div
+          className="fixed inset-0 z-[130] flex items-end justify-center bg-[#1E1B4B]/55 p-0 pt-16 backdrop-blur-xs sm:items-center sm:px-6 sm:pt-20 sm:pb-6"
+          onClick={() => setShowPreview(false)}
+          role="presentation"
+        >
+          <div
+            className="flex max-h-[86dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-[24px] bg-white shadow-2xl sm:max-h-[calc(100vh-7rem)] sm:rounded-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex shrink-0 items-center justify-between gap-4 border-b border-slate-200 px-4 py-3.5 sm:px-6">
+              <h3 className="text-base font-semibold text-text-primary sm:text-lg">
+                Kayod Signature Preview
+              </h3>
               <button
+                type="button"
                 onClick={() => setShowPreview(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-gray-100"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-gray-100"
+                aria-label="Close preview"
               >
                 ✕
               </button>
             </div>
 
-            {previewUrl && (
-              <div className="border border-border rounded-xl overflow-hidden bg-white">
-                <iframe
-                  src={previewUrl}
-                  className="w-full h-[65vh] border-0"
-                  title="Generated resume preview"
-                />
-              </div>
-            )}
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+              {previewUrl && (
+                <div className="overflow-hidden rounded-xl border border-border bg-white">
+                  <iframe
+                    src={previewUrl}
+                    className="h-[60dvh] w-full border-0 sm:h-[62vh]"
+                    title="Generated resume preview"
+                  />
+                </div>
+              )}
+            </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-3">
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-slate-200 bg-slate-50 px-4 py-3 sm:px-6">
               {createdResumeId && (
                 <a
                   href={`/api/resume/${createdResumeId}/download`}
                   download
-                  className="rounded-xl bg-primary px-4 py-2.5 text-sm font-medium text-white hover:bg-primary-dark"
+                  className="rounded-xl bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-dark"
                 >
                   Download PDF
                 </a>
               )}
               <button
+                type="button"
                 onClick={() => setShowPreview(false)}
-                className="rounded-xl border border-border px-4 py-2.5 text-sm font-medium text-text-secondary hover:bg-gray-50"
+                className="rounded-xl border border-border bg-white px-4 py-2 text-sm font-medium text-text-secondary hover:bg-gray-50"
               >
                 Close
               </button>

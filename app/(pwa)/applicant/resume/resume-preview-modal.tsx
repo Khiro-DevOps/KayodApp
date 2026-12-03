@@ -64,23 +64,23 @@ export default function ResumePreviewModal({
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-[#1E1B4B]/45 p-4 sm:p-8 backdrop-blur-xs"
+      className="fixed inset-0 z-[120] flex items-end justify-center bg-[#1E1B4B]/50 p-0 pt-16 backdrop-blur-xs sm:items-center sm:px-6 sm:pt-20 sm:pb-6"
       onClick={onClose}
       role="presentation"
     >
       {/* Modal Content */}
       <div
-        className="relative max-h-[90vh] w-full max-w-4xl rounded-[24px] border border-[#1E1B4B]/[0.08] bg-white shadow-[0_24px_48px_-12px_rgba(30,27,75,0.25)]"
+        className="relative flex max-h-[86dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-[24px] border border-[#1E1B4B]/[0.08] bg-white shadow-[0_24px_48px_-12px_rgba(30,27,75,0.28)] sm:max-h-[calc(100vh-7rem)] sm:rounded-[24px]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="border-b border-border px-6 py-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-lg font-bold text-text-primary">
+        <div className="shrink-0 border-b border-border px-4 py-3.5 sm:px-6 sm:py-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="truncate text-base font-bold text-text-primary sm:text-lg">
                 {resume.title || "Resume Preview"}
               </h2>
-              <p className="text-xs text-text-secondary mt-1">
+              <p className="mt-0.5 text-xs text-text-secondary">
                 Created {new Date(resume.created_at).toLocaleDateString()}
               </p>
             </div>
@@ -104,12 +104,12 @@ export default function ResumePreviewModal({
         </div>
 
         {/* Content */}
-        <div className="max-h-[calc(90vh-120px)] overflow-auto">
+        <div className="flex-1 overflow-y-auto">
           {cleanHtml ? (
             <div className="bg-white">
               <iframe
                 srcDoc={cleanHtml}
-                className="h-[calc(90vh-120px)] w-full border-0"
+                className="h-[65dvh] w-full border-0 sm:h-[68vh]"
                 title={`Resume preview: ${resume.title}`}
               />
             </div>

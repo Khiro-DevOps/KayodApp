@@ -83,25 +83,7 @@ export default function ResumeUploadClient({
   }
 
   return (
-    <div className="rounded-[16px] bg-[#F8F9FC] border border-[#1E1B4B]/[0.06] p-4 space-y-4">
-      <div className="space-y-1.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-semibold text-text-primary">Upload Resume</h2>
-          <span
-            className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
-              isLimitReached
-                ? "border-amber-200 bg-amber-50 text-amber-800"
-                : "border-slate-200 bg-slate-100 text-slate-700"
-            }`}
-          >
-            {resumeCount} / 3 Resumes Used
-          </span>
-        </div>
-        <p className="text-sm text-text-secondary">
-          Upload your own PDF resume directly anytime (0 AI quota used), or optionally enhance with Kayod AI ({aiGenerationsUsed} / 3 AI generations used).
-        </p>
-      </div>
-
+    <div className="space-y-3">
       {isLimitReached && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-medium text-amber-900">
           Maximum of 3 saved resume slots reached. Delete an existing resume to free up a slot.
