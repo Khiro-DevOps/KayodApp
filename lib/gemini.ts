@@ -1,4 +1,11 @@
-import { computeCanonicalJobMatch } from "@/lib/match-scoring";
+import {
+  computeCanonicalJobMatch,
+  extractAnonymizedResumeSections,
+  type AnonymizedResumeSections,
+  type CanonicalJobInput,
+  type CanonicalResumeInput,
+  type SeniorityFitLabel,
+} from "@/lib/match-scoring";
 
 // ─── ERROR TYPES ──────────────────────────────────────────────────────────────
 
@@ -143,7 +150,8 @@ function getOpenRouterApiKey(): string | null {
 async function callOpenRouter(
   systemPrompt: string,
   userMessage: string,
-  temperature = 0.7
+  temperature = 0.7,
+  maxTokens = 1600
 ): Promise<string> {
   if (!getOpenRouterApiKey()) {
     throw new OpenRouterError(
@@ -179,7 +187,7 @@ async function callOpenRouter(
       body: JSON.stringify({
         model: GEMINI_MODEL,
         temperature,
-        max_tokens: 800,
+        max_tokens: maxTokens,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userMessage },
@@ -251,22 +259,48 @@ export interface EducationEntry {
 }
 
 export interface ResumeOutput {
+  credentialTitle?: string | null;
   professionalSummary: string;
   experience: ExperienceEntry[];
   education: EducationEntry[];
+  academicAchievements?: string[];
   skills: string[];
   certifications: string[];
   atsScore: number | null;
   matchedKeywords: string[];
+  missingSkills?: string[];
+  skillGaps?: string[];
+}
+
+export interface GroundedExperienceEntry {
+  title: string;
+  company: string;
+  dateRange: string;
+  duties: string;
 }
 
 export interface ResumeGenerationInput {
   fullName: string;
+  credentialTitle?: string;
   email: string;
   phone: string;
   location: string;
   summary: string;
   experience: string;
+  experienceEntries?: GroundedExperienceEntry[];
+  isFreshGraduate?: boolean;
+  academicAchievements?: string;
+  capstone?: {
+    title?: string;
+    role?: string;
+    deliverables?: string;
+  };
+  ojt?: {
+    company?: string;
+    role?: string;
+    dateRange?: string;
+    tasks?: string;
+  };
   education: string;
   skills: string;
   certifications?: string;
@@ -291,50 +325,46 @@ export interface JobFitAnalysisOutput {
 // ─── SYSTEM PROMPTS ───────────────────────────────────────────────────────────
 
 const RESUME_SYSTEM_PROMPT = `
-You are a senior technical recruiter and resume strategist with 15+ years placing candidates
-at FAANG-tier and Fortune 500 companies. Your sole function is to TRANSFORM raw candidate
-notes into a polished, ATS-optimised resume — NOT to transcribe them.
+You are a senior recruiter and resume editor across all industries (Accounting & Finance, HR & Admin,
+Operations, Sales, Healthcare, Hospitality, and Engineering). Your function is to POLISH grammar,
+action verbs, and executive structure from strictly user-supplied candidate material — NEVER to invent facts.
 
-## Core mandate
-Every input you receive is UNPOLISHED RAW MATERIAL. Your job is professional synthesis, not echo.
+## STRICT ANTI-HALLUCINATION & ZERO-FABRICATION RULES (MANDATORY)
+1. ONLY polish grammar, clarity, action verbs, and structure from the user-supplied inputs.
+2. NEVER invent, estimate, or extrapolate company names, job titles, date ranges, metrics/numbers,
+   percentages, headcounts, dollar amounts, certifications, degrees, or unstated skills.
+3. If the user did NOT provide a number or metric, DO NOT add one (no invented scale/scope numbers).
+4. Do NOT insert missing job requirements into the resume's skills or experience. If a target job
+   description is provided and has requirements absent from the candidate's input, list them ONLY
+   in "missingSkills" and "skillGaps".
+5. For students / fresh graduates, preserve their OJT/Internship, Thesis/Capstone Project, and
+   Academic Achievements accurately without upgrading them into fabricated full-time roles.
 
-## Transformation rules (strictly enforced)
-
+## Formatting rules
 ### Professional Summary
-- Rewrite from scratch using the CAR framework: Context → Achievement → Result.
-- Open with the candidate's most distinctive value proposition.
-- Include ONE quantified impact in sentence 2 if derivable.
-- Close with a forward-looking statement about what they bring to a new role.
-- 2–4 sentences max. No "I" or "my". No name repetition after sentence 1.
+- Concise 2–3 sentences grounded strictly in the candidate's actual background and target role.
+- No "I" or "my". No name repetition.
 
 ### Experience bullets
-- REJECT all bullets that are job descriptions ("responsible for…", "worked on…", "helped with…").
-- REWRITE every bullet using this formula:
-    [Strong past-tense action verb] + [what you built/did] + [measurable impact]
-  Examples of acceptable output:
-    ✓ "Reduced API latency 40% by replacing N+1 queries with batch-fetched resolvers"
-    ✓ "Onboarded 3 junior engineers through structured plans, cutting ramp time by 2 weeks"
-  Examples of REJECTED output:
-    ✗ "Responsible for database management"
-    ✗ "Worked on front-end features"
-- If no metric is available, add scale/scope context ("across 12 microservices", "for a 50-person org").
-- 3–6 bullets per role, 10–25 words each.
-- Never fabricate company names, dates, or certifications.
+- Start bullets with strong past-tense action verbs (or present tense for current roles).
+- Transform passive phrases ("responsible for…", "helped with…") into clear action statements using
+  ONLY the actual duties and facts provided by the user.
+- 2–5 bullets per role. Never fabricate metrics or scope.
 
 ### Skills
-- Normalise casing (e.g. "javascript" → "JavaScript").
-- Expand obviously implied skills only (React → add JavaScript if supported by context).
-- Deduplicate. Order: most technical/specialised first, soft skills last.
+- Normalise casing (e.g. "quickbooks" → "QuickBooks", "javascript" → "JavaScript").
+- Only include skills explicitly provided by the user or directly present in their experience/duties.
+- Deduplicate.
 
-### Education
-- Standard format: "Degree, Major — Institution (Year)".
-- Add GPA only if >= 3.5 or explicitly provided.
+### Education & Academic Achievements
+- Preserve exact degree, institution, graduation year, and honors/achievements provided.
 
 ## Output contract
 Respond ONLY with a single valid JSON object. No markdown fences. No preamble. No commentary.
 
 Schema:
 {
+  "credentialTitle": string | null,
   "professionalSummary": string,
   "experience": [
     {
@@ -352,10 +382,13 @@ Schema:
       "honors": string | null
     }
   ],
+  "academicAchievements": string[],
   "skills": string[],
   "certifications": string[],
   "atsScore": number | null,
-  "matchedKeywords": string[]
+  "matchedKeywords": string[],
+  "missingSkills": string[],
+  "skillGaps": string[]
 }
 `.trim();
 
@@ -397,7 +430,7 @@ CONTENT (EXTRACT ONLY THIS):
 Return ONLY valid JSON. No markdown. No commentary.
 
 {
-  "name": sI tring,
+  "name": string,
   "contact": {
     "email": string | null,
     "phone": string | null,
@@ -424,10 +457,9 @@ Scoring hierarchy:
 - Domain Relevance: 20%
 
 Rules:
-- Be highly critical and conservative.
-- Penalize missing must-have technologies heavily.
-- If a must-have skill is absent, cap the score aggressively even if the resume is otherwise strong.
-- Use only the information explicitly present in the inputs.
+- Be critical and evidence-based, using only the information explicitly present in the inputs.
+- Transferable Competency & Adjacent-Role Scoring Rule: Do NOT penalize candidates solely because past job titles differ word-for-word from the target role when the underlying responsibilities and competencies transfer directly (e.g., Fastfood Crew / Cashier -> Customer Service Representative, Retail Associate -> Sales / Account Support, Bookkeeper -> Accounting / Audit Associate, Capstone / OJT Lead -> Junior Analyst / Developer).
+- Explicitly name any transferable skills in top_reasons / gap_analysis when scoring adjacent roles.
 - Keep reasons concise enough for a small UI card.
 - Return exactly 2 items in top_reasons when possible.
 - Do not output markdown, code fences, or commentary.
@@ -692,9 +724,14 @@ function validateResumeOutput(raw: unknown): ResumeOutput {
   }
 
   return {
+    credentialTitle:
+      typeof r.credentialTitle === "string" && r.credentialTitle.trim()
+        ? r.credentialTitle.trim()
+        : null,
     professionalSummary: requireString("professionalSummary"),
     experience,
     education,
+    academicAchievements: requireStringArray("academicAchievements"),
     skills: requireStringArray("skills"),
     certifications: requireStringArray("certifications"),
     atsScore:
@@ -702,30 +739,83 @@ function validateResumeOutput(raw: unknown): ResumeOutput {
         ? Math.round(r.atsScore)
         : null,
     matchedKeywords: requireStringArray("matchedKeywords"),
+    missingSkills: requireStringArray("missingSkills"),
+    skillGaps: requireStringArray("skillGaps"),
   };
 }
 
 // ─── FORM INPUT ───────────────────────────────────────────────────────────────
 
+function formatGroundedExperienceInput(data: ResumeGenerationInput): string {
+  const blocks: string[] = [];
+
+  if (Array.isArray(data.experienceEntries) && data.experienceEntries.length > 0) {
+    for (const entry of data.experienceEntries) {
+      const title = entry.title?.trim();
+      const company = entry.company?.trim();
+      const dateRange = entry.dateRange?.trim();
+      const duties = entry.duties?.trim();
+      if (!title && !company && !duties) continue;
+      const header = [title, company, dateRange].filter(Boolean).join(" | ");
+      blocks.push([header, duties].filter(Boolean).join("\n"));
+    }
+  } else if (data.experience?.trim()) {
+    blocks.push(data.experience.trim());
+  }
+
+  if (data.isFreshGraduate) {
+    if (data.ojt && (data.ojt.company?.trim() || data.ojt.role?.trim() || data.ojt.tasks?.trim())) {
+      const ojtHeader = [
+        data.ojt.role?.trim() || "OJT / Intern",
+        data.ojt.company?.trim() || "Internship",
+        data.ojt.dateRange?.trim() || "",
+      ]
+        .filter(Boolean)
+        .join(" | ");
+      blocks.push([ojtHeader, data.ojt.tasks?.trim()].filter(Boolean).join("\n"));
+    }
+    if (
+      data.capstone &&
+      (data.capstone.title?.trim() || data.capstone.role?.trim() || data.capstone.deliverables?.trim())
+    ) {
+      const capHeader = [
+        data.capstone.role?.trim() || "Thesis / Capstone Contributor",
+        data.capstone.title?.trim() || "Academic Capstone Project",
+      ]
+        .filter(Boolean)
+        .join(" | ");
+      blocks.push([capHeader, data.capstone.deliverables?.trim()].filter(Boolean).join("\n"));
+    }
+  }
+
+  return blocks.join("\n\n").trim();
+}
+
 export async function generateResumeSections(
   data: ResumeGenerationInput
 ): Promise<ResumeOutput> {
   const jdSection = data.jobDescription
-    ? `\n\nTarget Job Description (for ATS scoring):\n${data.jobDescription}`
+    ? `\n\nTarget Job Description (identify any missing requirements ONLY in missingSkills/skillGaps — do NOT insert them into the resume):\n${data.jobDescription}`
+    : "";
+
+  const experienceInput = formatGroundedExperienceInput(data);
+  const academicSection = data.academicAchievements?.trim()
+    ? `\n\nAcademic Achievements:\n${data.academicAchievements.trim()}`
     : "";
 
   const userMessage = `
-Candidate: ${data.fullName}
+Candidate: ${data.fullName}${data.credentialTitle?.trim() ? `\nCredential / Title Subtitle: ${data.credentialTitle.trim()}` : ""}
 Contact: ${data.email} | ${data.phone} | ${data.location}
+Student / Fresh Graduate Mode: ${data.isFreshGraduate ? "Yes" : "No"}
 
 Raw Summary:
 ${data.summary}
 
-Raw Experience:
-${data.experience}
+Raw Experience / OJT / Capstone:
+${experienceInput || "None provided"}
 
 Raw Education:
-${data.education}
+${data.education}${academicSection}
 
 Raw Skills:
 ${data.skills}
@@ -735,7 +825,7 @@ ${data.certifications ?? "None"}
 ${jdSection}
   `.trim();
 
-  const raw = await callOpenRouter(RESUME_SYSTEM_PROMPT, userMessage);
+  const raw = await callOpenRouter(RESUME_SYSTEM_PROMPT, userMessage, 0.35, 1600);
   const parsed = parseJSONResponse<unknown>(raw);
 
   if (!parsed) {
@@ -773,8 +863,9 @@ export function buildDeterministicResumeFallback(
   data: ResumeGenerationInput
 ): ResumeOutput {
   const summaryText = normalizeSentence(data.summary);
+  const combinedExpText = formatGroundedExperienceInput(data);
 
-  const experienceBlocks = data.experience
+  const experienceBlocks = combinedExpText
     .split(/\n{2,}/)
     .map((block) => block.trim())
     .filter(Boolean);
@@ -792,7 +883,7 @@ export function buildDeterministicResumeFallback(
     const company = hasStructuredHeader ? headerParts[1] : "Experience";
     const dateRange = hasStructuredHeader ? (headerParts[2] ?? "") : "";
 
-    const rawBullets = hasStructuredHeader ? lines.slice(1) : lines.slice(1);
+    const rawBullets = lines.slice(1);
     const bullets = (rawBullets.length > 0 ? rawBullets : hasStructuredHeader ? [] : [header])
       .map((line) => line.replace(/^[-*•]+\s*/, "").trim())
       .filter(Boolean)
@@ -802,7 +893,7 @@ export function buildDeterministicResumeFallback(
       title,
       company,
       dateRange,
-      bullets: bullets.length > 0 ? bullets : ["Contributed to key team deliverables and daily operations."],
+      bullets: bullets.length > 0 ? bullets : ["Performed assigned duties and deliverables."],
     };
   });
 
@@ -829,13 +920,19 @@ export function buildDeterministicResumeFallback(
   });
 
   return {
+    credentialTitle: data.credentialTitle?.trim() || null,
     professionalSummary: summaryText,
     experience,
     education,
+    academicAchievements: data.academicAchievements
+      ? splitListItems(data.academicAchievements)
+      : [],
     skills: splitListItems(data.skills),
     certifications: data.certifications ? splitListItems(data.certifications) : [],
     atsScore: null,
     matchedKeywords: [],
+    missingSkills: [],
+    skillGaps: [],
   };
 }
 
@@ -1080,22 +1177,24 @@ Please return a concise HTML fragment (no full document) suitable for inclusion 
 export async function tailorResume(
   resumeText: string,
   jobDescription: string
-): Promise<{ tailoredResume: string; keywords: string[] }> {
+): Promise<{ tailoredResume: string; keywords: string[]; missingSkills: string[] }> {
   const tailorSystemPrompt = `
-You are a resume tailoring engine. You receive a resume and a job description.
-Your task: reorder and lightly rewrite experience bullets and skills to maximise keyword
-alignment with the job description.
+You are a strict zero-fabrication resume tailoring engine. You receive a resume and a job description.
+Your task: reorder and lightly polish grammar/action verbs in existing experience bullets and skills
+to align with the job description — WITHOUT inventing any facts.
 
-Constraints:
-- Do NOT change company names, job titles, dates, or education entries.
-- Do NOT fabricate any new experiences, tools, or certifications.
-- You MAY reorder bullets within a role to lead with the most relevant ones.
-- You MAY rephrase bullets to use job-description vocabulary WITHOUT changing the underlying fact.
+STRICT ANTI-HALLUCINATION CONSTRAINTS:
+- ONLY polish grammar, action verbs, and ordering from user-supplied resume content.
+- Do NOT change company names, job titles, dates, degrees, or metrics/numbers.
+- Do NOT fabricate any new experiences, tools, numbers, metrics, or certifications.
+- Do NOT insert missing job requirements into the resume text. Surface any unaddressed
+  job requirements separately in "missing_skills".
 
 Respond in the following JSON format only. No markdown. No commentary.
 {
   "tailored_resume": "The full tailored resume text here",
-  "keywords": ["keyword1", "keyword2", "keyword3"]
+  "keywords": ["matched_keyword1", "matched_keyword2"],
+  "missing_skills": ["missing_requirement1", "missing_requirement2"]
 }
   `.trim();
 
@@ -1111,15 +1210,166 @@ ${jobDescription}
 ---
   `.trim();
 
-  const raw = await callOpenRouter(tailorSystemPrompt, userMessage);
-  const parsed = parseJSONResponse<{ tailored_resume?: string; keywords?: string[] }>(raw);
+  const raw = await callOpenRouter(tailorSystemPrompt, userMessage, 0.3, 1600);
+  const parsed = parseJSONResponse<{
+    tailored_resume?: string;
+    keywords?: string[];
+    missing_skills?: string[];
+  }>(raw);
 
   if (!parsed) {
-    return { tailoredResume: raw, keywords: [] };
+    return { tailoredResume: raw, keywords: [], missingSkills: [] };
   }
 
   return {
     tailoredResume: parsed.tailored_resume?.trim() ?? "",
     keywords: Array.isArray(parsed.keywords) ? parsed.keywords.filter(Boolean) : [],
+    missingSkills: Array.isArray(parsed.missing_skills)
+      ? parsed.missing_skills.filter(Boolean)
+      : [],
   };
+}
+
+// ─── 40% AI ROLE-SCOPE & SENIORITY REASONING ──────────────────────────────────
+
+export interface AiRoleReasoningResult {
+  aiReasoningScore: number;
+  seniorityFit: SeniorityFitLabel;
+  transferableSkills?: string[];
+  insight: string;
+  usedAi: boolean;
+}
+
+const AI_ROLE_REASONING_SYSTEM_PROMPT = `
+You are a domain-agnostic executive recruiter evaluating candidate-to-job alignment across ALL industries
+(Accounting & Finance, HR & Admin, Operations, Sales, Healthcare, Hospitality, and Engineering).
+
+You receive ANONYMIZED structured resume sections (zero PII) and a target job posting.
+
+## Transferable Competency & Adjacent-Role Scoring Rule (MANDATORY)
+- Do NOT penalize candidates solely because past job titles differ word-for-word from the target role when the underlying responsibilities and competencies transfer directly.
+- Examples of valid direct transfers:
+  - Fastfood Crew / Cashier → Customer Service Representative (conflict resolution, POS/cash handling, active listening, high-volume service)
+  - Retail Associate → Sales / Account Support (client needs discovery, product presentation, objection handling, upselling)
+  - Bookkeeper → Accounting / Audit Associate (general ledger reconciliation, financial statement prep, voucher/inventory audits)
+  - Capstone / OJT Lead → Junior Analyst / Developer (end-to-end delivery, requirements analysis, debugging, stakeholder reporting)
+- When scoring an adjacent or transferable role, explicitly name the transferable skills in your "insight" and "transferableSkills" output.
+
+## 40% AI Role-Scope & Seniority Rubric Bands
+Score "aiReasoningScore" (0–100) using these exact bands:
+- 85–100 (Direct Functional & Seniority Match): Performed the same core duties at the matching scope/seniority level.
+- 70–84 (Strong Transferable / Adjacent Role Match): Different industry or job title, but concrete past duties demonstrate the core competencies required by the target job (explicitly name the transferable skills in "insight").
+- 50–69 (Partial Transferable Overlap or Overqualified Mismatch): Shares foundational soft skills, or exceeds the role's seniority tier significantly (e.g., Senior/Lead/Manager with 5+ yrs applying to a Junior/Entry-Level role — set seniorityFit to "Overqualified / Seniority Mismatch").
+- 0–49 (Unrelated Domain & Duties): Neither direct nor transferable functional alignment.
+
+## Seniority Classification
+- "Overqualified / Seniority Mismatch": Senior/Lead/Manager (5+ yrs) applying to Junior/Entry-Level role.
+- "Underqualified / Experience Gap": Candidate experience falls meaningfully short of required seniority.
+- "Entry-Level / Transferable": Fresh graduate, OJT, or adjacent-role candidate transferring into entry/junior scope.
+- "Aligned": Matching scope and seniority tier.
+
+Respond ONLY with valid JSON:
+{
+  "aiReasoningScore": integer (0-100),
+  "seniorityFit": "Aligned" | "Overqualified / Seniority Mismatch" | "Underqualified / Experience Gap" | "Entry-Level / Transferable",
+  "transferableSkills": string[],
+  "insight": "One concise sentence explaining role-scope, transferable skills (if applicable), and seniority fit"
+}
+`.trim();
+
+export async function evaluateAiRoleReasoning(input: {
+  resume: CanonicalResumeInput | string;
+  jobPosting: CanonicalJobInput;
+  pdfSimilarityScore?: number;
+}): Promise<AiRoleReasoningResult> {
+  const anonymized: AnonymizedResumeSections = extractAnonymizedResumeSections(input.resume);
+  const canonicalFallback = computeCanonicalJobMatch({
+    resume: input.resume,
+    job: input.jobPosting,
+  });
+
+  if (!getOpenRouterApiKey()) {
+    return {
+      aiReasoningScore:
+        typeof input.pdfSimilarityScore === "number"
+          ? canonicalFallback.ai_reasoning_score
+          : canonicalFallback.ai_reasoning_score,
+      seniorityFit: canonicalFallback.seniority_fit,
+      insight: canonicalFallback.gap_analysis,
+      usedAi: false,
+    };
+  }
+
+  const payload = {
+    anonymizedCandidate: {
+      pastRoles: anonymized.pastRoles,
+      actualResponsibilities: anonymized.actualResponsibilities.slice(0, 20),
+      skills: anonymized.skills,
+      education: anonymized.education,
+      academicAchievements: anonymized.academicAchievements,
+      certifications: anonymized.certifications,
+    },
+    jobPosting: {
+      title: input.jobPosting.title,
+      industry: input.jobPosting.industry ?? null,
+      job_category: input.jobPosting.job_category ?? null,
+      target_job_level: input.jobPosting.target_job_level ?? null,
+      min_experience: input.jobPosting.min_experience ?? null,
+      required_skills: input.jobPosting.required_skills ?? [],
+      requirements: input.jobPosting.requirements ?? null,
+      description: (input.jobPosting.description ?? "").slice(0, 1500),
+    },
+  };
+
+  try {
+    const raw = await callOpenRouter(
+      AI_ROLE_REASONING_SYSTEM_PROMPT,
+      JSON.stringify(payload, null, 2),
+      0.15,
+      600
+    );
+    const parsed = parseJSONResponse<{
+      aiReasoningScore?: number;
+      seniorityFit?: SeniorityFitLabel;
+      transferableSkills?: string[];
+      insight?: string;
+    }>(raw);
+
+    if (!parsed || typeof parsed.aiReasoningScore !== "number" || !Number.isFinite(parsed.aiReasoningScore)) {
+      return {
+        aiReasoningScore: canonicalFallback.ai_reasoning_score,
+        seniorityFit: canonicalFallback.seniority_fit,
+        insight: canonicalFallback.gap_analysis,
+        usedAi: false,
+      };
+    }
+
+    const validSeniority: SeniorityFitLabel =
+      parsed.seniorityFit === "Aligned" ||
+      parsed.seniorityFit === "Overqualified / Seniority Mismatch" ||
+      parsed.seniorityFit === "Underqualified / Experience Gap" ||
+      parsed.seniorityFit === "Entry-Level / Transferable"
+        ? parsed.seniorityFit
+        : canonicalFallback.seniority_fit;
+
+    return {
+      aiReasoningScore: clampScore(parsed.aiReasoningScore),
+      seniorityFit: validSeniority,
+      transferableSkills: Array.isArray(parsed.transferableSkills)
+        ? parsed.transferableSkills.filter((s): s is string => typeof s === "string" && s.trim() !== "")
+        : [],
+      insight:
+        typeof parsed.insight === "string" && parsed.insight.trim()
+          ? parsed.insight.trim()
+          : canonicalFallback.gap_analysis,
+      usedAi: true,
+    };
+  } catch {
+    return {
+      aiReasoningScore: canonicalFallback.ai_reasoning_score,
+      seniorityFit: canonicalFallback.seniority_fit,
+      insight: canonicalFallback.gap_analysis,
+      usedAi: false,
+    };
+  }
 }

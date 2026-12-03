@@ -4,7 +4,6 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Resume } from "@/lib/types";
 import { deleteResume } from "@/app/(dashboard)/resume/delete-resume";
-import { createClient } from "@/lib/supabase/client";
 
 interface ResumeCardProps {
   resume: Resume;
@@ -18,7 +17,6 @@ export default function ResumeCard({
   onSelect,
 }: ResumeCardProps) {
   const router = useRouter();
-  const supabase = createClient();
 
   const [isEditing, setIsEditing] = useState(false);
   const [title, setTitle] = useState(resume.title || "");
@@ -31,16 +29,17 @@ export default function ResumeCard({
       setTitle(resume.title || "");
       return;
     }
-    const { error } = await supabase
-      .from("resumes")
-      .update({ title: trimmed })
-      .eq("id", resume.id);
+    const res = await fetch(`/api/resume/${resume.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: trimmed }),
+    });
 
-    if (!error) {
+    if (res.ok) {
       setIsEditing(false);
       router.refresh();
     } else {
-      console.error("Rename failed:", error.message);
+      console.error("Rename failed");
     }
   }
 

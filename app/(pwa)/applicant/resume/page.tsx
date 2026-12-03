@@ -223,6 +223,13 @@ export default async function ResumePage() {
   const resumeList = resumes ?? [];
   const resumeCount = resumeList.length;
   const isLimitReached = resumeCount >= 3;
+  const aiGenerationsUsed = Math.max(
+    0,
+    Number(
+      (profileData as { ai_resume_generations_used?: number | null } | null)
+        ?.ai_resume_generations_used ?? 0
+    ) || 0
+  );
   const parsedSkills = extractParsedSkills(resumeList);
   const latestResume = resumeList[0] ?? null;
 
@@ -231,9 +238,18 @@ export default async function ResumePage() {
       <div className="space-y-6">
         <PortalHeroBanner
           title="Resumes & AI Builder"
-          subtitle="Build tailored resumes with AI or upload your PDF for instant job matching"
+          subtitle="Build tailored resumes with AI (up to 3 AI generations per account) or upload your own PDF resumes directly anytime"
           actions={
             <div className="flex flex-wrap items-center gap-2.5">
+              <span
+                className={`inline-flex items-center rounded-full border px-3 py-1.5 text-xs font-semibold ${
+                  aiGenerationsUsed >= 3
+                    ? "border-amber-300/60 bg-amber-500/20 text-amber-100"
+                    : "border-white/20 bg-white/10 text-white"
+                }`}
+              >
+                AI Resume Generations: {aiGenerationsUsed} / 3 Used
+              </span>
               <span
                 className={`inline-flex items-center rounded-full border px-3 py-1.5 text-xs font-semibold ${
                   isLimitReached
@@ -241,18 +257,23 @@ export default async function ResumePage() {
                     : "border-white/20 bg-white/10 text-white"
                 }`}
               >
-                {resumeCount} / 3 Resumes Used
+                Saved Resumes: {resumeCount} / 3 Slots
               </span>
               <ResumeBuilderModal
                 resumes={resumeList}
                 profile={normalizedProfile}
                 prefill={prefill}
+                aiGenerationsUsed={aiGenerationsUsed}
               />
             </div>
           }
         >
-          <div className="grid grid-cols-2 gap-3 sm:max-w-md sm:gap-4">
-            <PortalHeroStatTile label="Saved Resumes" value={`${resumeCount} / 3`} />
+          <div className="grid grid-cols-3 gap-3 sm:max-w-xl sm:gap-4">
+            <PortalHeroStatTile label="Saved Resumes" value={`${resumeCount} / 3 Slots`} />
+            <PortalHeroStatTile
+              label="AI Generations"
+              value={`${aiGenerationsUsed} / 3 Used`}
+            />
             <PortalHeroStatTile
               label="AI Matching"
               value={resumeCount > 0 ? "Active & Ready" : "Upload Needed"}
@@ -270,19 +291,30 @@ export default async function ResumePage() {
                 <div>
                   <h2 className="text-base font-bold text-[#1E1B4B]">Your Resumes ({resumeCount})</h2>
                   <p className="mt-0.5 text-sm text-[#5B5896]">
-                    You can store up to 3 resumes at a time. Delete an existing resume to free up a slot.
+                    You get 3 AI-assisted generations per account and can store up to 3 resumes at a time. You can always upload your own PDF resumes directly anytime.
                   </p>
                 </div>
               </div>
-              <span
-                className={`inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${
-                  isLimitReached
-                    ? "border-amber-200 bg-amber-50 text-amber-800"
-                    : "border-[#1E1B4B]/12 bg-[#ECEAF9] text-[#1E1B4B]"
-                }`}
-              >
-                {resumeCount} / 3 Resumes Used
-              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  className={`inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${
+                    aiGenerationsUsed >= 3
+                      ? "border-amber-200 bg-amber-50 text-amber-800"
+                      : "border-[#1E1B4B]/12 bg-[#ECEAF9] text-[#1E1B4B]"
+                  }`}
+                >
+                  AI Resume Generations: {aiGenerationsUsed} / 3 Used
+                </span>
+                <span
+                  className={`inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${
+                    isLimitReached
+                      ? "border-amber-200 bg-amber-50 text-amber-800"
+                      : "border-[#1E1B4B]/12 bg-[#ECEAF9] text-[#1E1B4B]"
+                  }`}
+                >
+                  Saved Resumes: {resumeCount} / 3 Slots
+                </span>
+              </div>
             </div>
             <ResumeListClient resumes={resumeList} />
           </WorkspaceCard>
@@ -296,11 +328,14 @@ export default async function ResumePage() {
                 <div>
                   <h2 className="text-base font-bold text-[#1E1B4B]">Upload PDF Resume</h2>
                   <p className="text-xs text-[#5B5896]">
-                    Instant text extraction for AI job matching
+                    Direct PDF upload (no AI quota used) or optional AI formatting
                   </p>
                 </div>
               </div>
-              <ResumeUploadClient resumeCount={resumeCount} />
+              <ResumeUploadClient
+                resumeCount={resumeCount}
+                aiGenerationsUsed={aiGenerationsUsed}
+              />
             </WorkspaceCard>
 
             {/* AI Match Readiness & Parsed Skills Summary Card */}

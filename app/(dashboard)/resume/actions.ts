@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getObjectPathFromPublicUrl, getResumeBucketName } from "@/lib/supabase/storage";
+import { invalidateStaleMatchScores } from "@/lib/matching-cache";
 
 export async function getResumeSignedUrl(
   resumeId: string,
@@ -87,6 +88,13 @@ export async function deleteResume(formData: FormData) {
 
   await supabase.from("resumes").delete().eq("id", resumeId).eq("candidate_id", user.id);
 
+  await invalidateStaleMatchScores({
+    applicantId: user.id,
+    clearApplicationScores: true,
+  });
+
   revalidatePath("/resume");
+  revalidatePath("/applicant/resume");
   revalidatePath("/jobs");
+  revalidatePath("/applicant/jobs");
 }

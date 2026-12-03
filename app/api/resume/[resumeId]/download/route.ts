@@ -1,0 +1,99 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import { getAdminClient } from "@/lib/supabase/admin";
+import { getObjectPathFromPublicUrl, getResumeBucketName } from "@/lib/supabase/storage";
+import { effectiveRole, isHRRole } from "@/lib/roles";
+import { stampKayodPdfWatermark } from "@/lib/kayod-resume-pdf";
+
+export async function GET(
+  _req: NextRequest,
+  context: { params: Promise<{ resumeId: string }> }
+) {
+  try {
+    const { resumeId } = await context.params;
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const admin = getAdminClient();
+    const { data: resume, error } = await admin
+      .from("resumes")
+      .select("id, candidate_id, title, pdf_url, input_data, generated_content, gemini_model")
+      .eq("id", resumeId)
+      .maybeSingle();
+
+    if (error || !resume) {
+      return NextResponse.json({ error: "Resume not found" }, { status: 404 });
+    }
+
+    // Verify access: candidate owner or HR role
+    if (resume.candidate_id !== user.id) {
+      const { data: profile } = await admin
+        .from("profiles")
+        .select("role")
+        .eq("id", user.id)
+        .maybeSingle<{ role: string | null }>();
+      const rawMeta = (user.user_metadata ?? {}) as Record<string, unknown>;
+      const role = effectiveRole(profile?.role, rawMeta.role as string | undefined);
+      if (!isHRRole(role)) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+    }
+
+    if (!resume.pdf_url) {
+      return NextResponse.json({ error: "No PDF file associated with this resume" }, { status: 404 });
+    }
+
+    const bucketName = getResumeBucketName();
+    const objectPath = getObjectPathFromPublicUrl(resume.pdf_url, bucketName);
+    if (!objectPath) {
+      return NextResponse.json({ error: "Invalid resume storage path" }, { status: 400 });
+    }
+
+    const { data: fileBlob, error: downloadError } = await admin.storage
+      .from(bucketName)
+      .download(objectPath);
+
+    if (downloadError || !fileBlob) {
+      return NextResponse.json(
+        { error: downloadError?.message ?? "Failed to download PDF from storage" },
+        { status: 500 }
+      );
+    }
+
+    const rawBytes = new Uint8Array(await fileBlob.arrayBuffer());
+    const inputData = (resume.input_data ?? {}) as Record<string, unknown>;
+    const isStaticUpload = inputData.source === "static_upload";
+
+    // Stamp download-only watermark + bottom-right signature on Kayod-formatted resumes
+    const finalBytes = isStaticUpload
+      ? rawBytes
+      : await stampKayodPdfWatermark(rawBytes);
+
+    const safeFileName = (resume.title || "kayod-resume")
+      .replace(/[^a-z0-9\-_ ]+/gi, "")
+      .trim()
+      .replace(/\s+/g, "-")
+      .slice(0, 80) || "kayod-resume";
+
+    return new NextResponse(Buffer.from(finalBytes), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": `attachment; filename="${safeFileName}.pdf"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  } catch (err) {
+    console.error("Error in resume download route:", err);
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Failed to download resume" },
+      { status: 500 }
+    );
+  }
+}

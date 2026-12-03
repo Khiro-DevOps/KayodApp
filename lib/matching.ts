@@ -1,12 +1,14 @@
 import {
   computeCanonicalJobMatch,
+  MATCH_SCORING_VERSION,
   type CanonicalCandidateContext,
   type CanonicalJobInput,
   type CanonicalMatchResult,
   type CanonicalResumeInput,
+  type SeniorityFitLabel,
 } from "@/lib/match-scoring";
 
-export const CURRENT_MATCH_SCORING_VERSION = "v1-canonical-hybrid";
+export const CURRENT_MATCH_SCORING_VERSION = MATCH_SCORING_VERSION;
 
 export type HybridFitLabel = "Strong Fit" | "Good Fit" | "Partial Fit" | "Low Fit";
 
@@ -19,6 +21,8 @@ export interface HybridLexicalMetrics {
 
 export interface HybridAiEvaluation {
   semanticScore?: number | null;
+  aiReasoningScore?: number | null;
+  seniorityFit?: SeniorityFitLabel | null;
   matchedKeywords?: string[];
   missingSkills?: string[];
 }
@@ -31,9 +35,20 @@ export interface HybridMatchInput {
   aiEvaluation?: HybridAiEvaluation | null;
 }
 
+export interface HybridSectionBreakdown {
+  skills: number;
+  experience: number;
+  education: number;
+  achievementsAndCerts: number;
+}
+
 export interface HybridMatchBreakdown {
   scoringVersion: string;
   overallScore: number;
+  pdfSimilarityScore: number;
+  aiReasoningScore: number;
+  sectionBreakdown: HybridSectionBreakdown;
+  seniorityFit: SeniorityFitLabel;
   skillCoverage: number;
   seniorityAlignment: number;
   lexicalScore: number;
@@ -52,10 +67,11 @@ export function resolveHybridFitLabel(score: number): HybridFitLabel {
 }
 
 /**
- * Pure, single-entry-point hook for hybrid resume-to-job match scoring.
- * Currently delegates to `computeCanonicalJobMatch` without altering the
- * existing scoring formula, while exposing a clean, typed breakdown contract
- * for plugging in the updated scoring algorithm.
+ * Single-entry-point 60/40 Domain-Agnostic Hybrid Resume-to-Job Match Scorer (v2-60pdf-40ai).
+ * - 60% Deterministic Full-PDF Section Similarity (skills 35%, experience/OJT/capstone 35%,
+ *   education 15%, academic achievements & certifications 15%) with all PII stripped.
+ * - 40% AI Role-Scope & Seniority Reasoning with bidirectional seniority calibration,
+ *   falling back cleanly to calibrated pdfSimilarityScore when AI is skipped/unavailable.
  */
 export function computeHybridMatchScore(
   input: HybridMatchInput
@@ -63,36 +79,47 @@ export function computeHybridMatchScore(
   const { parsedResume, jobPosting, candidate, lexicalMetrics, aiEvaluation } =
     input;
 
+  const rawAiScore =
+    typeof aiEvaluation?.aiReasoningScore === "number" &&
+    Number.isFinite(aiEvaluation.aiReasoningScore)
+      ? aiEvaluation.aiReasoningScore
+      : typeof aiEvaluation?.semanticScore === "number" &&
+          Number.isFinite(aiEvaluation.semanticScore)
+        ? aiEvaluation.semanticScore
+        : null;
+
   const semanticScore =
-    typeof aiEvaluation?.semanticScore === "number" &&
-    Number.isFinite(aiEvaluation.semanticScore)
-      ? Math.max(0, Math.min(100, Math.round(aiEvaluation.semanticScore)))
-      : null;
+    rawAiScore !== null ? Math.max(0, Math.min(100, Math.round(rawAiScore))) : null;
 
   const canonical = computeCanonicalJobMatch({
     resume: parsedResume,
     job: jobPosting,
     candidate: candidate ?? null,
     geminiSemanticScore: semanticScore,
+    aiSeniorityFit: aiEvaluation?.seniorityFit ?? null,
   });
 
   const skillCoverage =
     typeof lexicalMetrics?.skillOverlapRatio === "number" &&
     Number.isFinite(lexicalMetrics.skillOverlapRatio)
       ? Math.max(0, Math.min(100, Math.round(lexicalMetrics.skillOverlapRatio * 100)))
-      : canonical.sub_scores.skills;
+      : canonical.section_breakdown.skills;
 
   const lexicalScore =
     typeof lexicalMetrics?.reqOverlapRatio === "number" &&
     Number.isFinite(lexicalMetrics.reqOverlapRatio)
       ? Math.max(0, Math.min(100, Math.round(lexicalMetrics.reqOverlapRatio * 100)))
-      : canonical.sub_scores.title;
+      : canonical.pdf_similarity_score;
 
   return {
     scoringVersion: CURRENT_MATCH_SCORING_VERSION,
     overallScore: canonical.score,
+    pdfSimilarityScore: canonical.pdf_similarity_score,
+    aiReasoningScore: canonical.ai_reasoning_score,
+    sectionBreakdown: canonical.section_breakdown,
+    seniorityFit: canonical.seniority_fit,
     skillCoverage,
-    seniorityAlignment: canonical.sub_scores.experience,
+    seniorityAlignment: canonical.section_breakdown.experience,
     lexicalScore,
     semanticScore,
     matchedSkills: canonical.matched_skills,

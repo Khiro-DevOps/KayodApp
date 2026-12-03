@@ -30,7 +30,33 @@ export type RoleDomain =
   | "finance_accounting"
   | "marketing_growth"
   | "customer_ops"
+  | "sales_bd"
+  | "healthcare"
+  | "hospitality_service"
   | "general";
+
+export type SeniorityFitLabel =
+  | "Aligned"
+  | "Overqualified / Seniority Mismatch"
+  | "Underqualified / Experience Gap"
+  | "Entry-Level / Transferable";
+
+export interface AnonymizedResumeSections {
+  credentialTitle: string | null;
+  summary: string;
+  pastRoles: Array<{
+    title: string;
+    company: string;
+    dateRange: string;
+    bullets: string[];
+  }>;
+  actualResponsibilities: string[];
+  skills: string[];
+  education: string[];
+  academicAchievements: string[];
+  certifications: string[];
+  anonymizedFullText: string;
+}
 
 export interface CanonicalResumeInput {
   id?: string | null;
@@ -56,6 +82,7 @@ export interface CanonicalJobInput {
   city_id?: string | number | null;
   province_id?: string | number | null;
   min_experience?: number | null;
+  target_job_level?: string | null;
   employment_type?: string | null;
 }
 
@@ -71,6 +98,7 @@ export interface CanonicalMatchInput {
   job: CanonicalJobInput;
   candidate?: CanonicalCandidateContext | null;
   geminiSemanticScore?: number | null;
+  aiSeniorityFit?: SeniorityFitLabel | null;
 }
 
 export interface CanonicalMatchSubScores {
@@ -79,12 +107,23 @@ export interface CanonicalMatchSubScores {
   experience: number;
   education: number;
   setup: number;
+  achievementsAndCerts?: number;
 }
 
 export interface CanonicalMatchResult {
   score: number;
   match_level: "High" | "Medium" | "Low";
   sub_scores: CanonicalMatchSubScores;
+  pdf_similarity_score: number;
+  ai_reasoning_score: number;
+  section_breakdown: {
+    skills: number;
+    experience: number;
+    education: number;
+    achievementsAndCerts: number;
+  };
+  seniority_fit: SeniorityFitLabel;
+  scoring_version: string;
   technical_alignment: number;
   role_fit: number;
   domain_alignment: number;
@@ -190,6 +229,11 @@ const SKILL_SYNONYMS: Record<string, string[]> = {
   "client training": ["user training", "webinars", "help center", "product walkthrough"],
   "sql basics": ["sql", "postgresql", "database queries"],
   "sla management": ["zendesk", "intercom", "jira service desk", "support metrics", "csat"],
+  "quickbooks": ["quickbooks online", "qbo", "xero", "bookkeeping", "accounting software"],
+  "civil service": ["civil service eligibility", "csc", "csc professional", "csc subprofessional", "career service"],
+  "b2b sales": ["sales", "account executive", "business development", "quota attainment", "pipeline management"],
+  "hospitality": ["hotel operations", "front desk", "guest relations", "food and beverage", "f&b", "housekeeping"],
+  "healthcare": ["patient care", "clinical", "nursing", "prc license", "medical records", "triage"],
 };
 
 interface DomainSignature {
@@ -306,9 +350,45 @@ const DOMAIN_SIGNATURES: DomainSignature[] = [
     ],
     skillKeywords: [
       "customer success", "technical support", "saas onboarding", "client training",
-      "sla management", "zendesk", "ticket escalation", "l2 support",
+      "sla management", "zendesk", "ticket escalation", "l2 support", "operations", "inventory", "logistics",
     ],
     industryTags: ["operations", "operations manager", "customer success"],
+  },
+  {
+    domain: "sales_bd",
+    titleKeywords: [
+      "sales", "account executive", "business development", "sales representative",
+      "branch sales", "loan officer", "relationship manager", "sales associate", "telemarketer",
+    ],
+    skillKeywords: [
+      "b2b sales", "cold calling", "prospecting", "account management", "negotiation",
+      "crm", "salesforce", "hubspot", "quota", "client acquisition", "retail sales",
+    ],
+    industryTags: ["sales", "business development", "retail"],
+  },
+  {
+    domain: "healthcare",
+    titleKeywords: [
+      "nurse", "registered nurse", "pharmacist", "medical", "clinical", "healthcare",
+      "caregiver", "medtech", "medical technologist", "physical therapist", "clinic",
+    ],
+    skillKeywords: [
+      "patient care", "vital signs", "triage", "prc license", "bls", "acls",
+      "electronic medical records", "emr", "phlebotomy", "medication administration",
+    ],
+    industryTags: ["healthcare", "medical", "hospital", "clinic"],
+  },
+  {
+    domain: "hospitality_service",
+    titleKeywords: [
+      "hospitality", "hotel", "front desk", "receptionist", "barista", "server",
+      "chef", "cook", "housekeeping", "concierge", "f&b", "food and beverage", "tourism",
+    ],
+    skillKeywords: [
+      "guest relations", "front office", "pos", "food safety", "haccp",
+      "reservation", "banquet", "table service", "housekeeping", "hospitality",
+    ],
+    industryTags: ["hospitality", "food & beverage", "hotel", "tourism"],
   },
 ];
 
@@ -409,12 +489,33 @@ const DOMAIN_RELATEDNESS: Record<RoleDomain, Partial<Record<RoleDomain, number>>
     customer_ops: 1.0,
     hr_payroll: 0.35,
     marketing_growth: 0.35,
+    sales_bd: 0.45,
+    hospitality_service: 0.35,
     qa_testing: 0.35,
     software_engineering: 0.22,
     product_design: 0.25,
     devops_cloud: 0.2,
     data_ai: 0.2,
     finance_accounting: 0.2,
+  },
+  sales_bd: {
+    sales_bd: 1.0,
+    marketing_growth: 0.55,
+    customer_ops: 0.45,
+    hospitality_service: 0.3,
+    finance_accounting: 0.2,
+    hr_payroll: 0.15,
+  },
+  healthcare: {
+    healthcare: 1.0,
+    customer_ops: 0.25,
+    hospitality_service: 0.2,
+  },
+  hospitality_service: {
+    hospitality_service: 1.0,
+    customer_ops: 0.45,
+    sales_bd: 0.3,
+    healthcare: 0.2,
   },
   general: {
     general: 0.6,
@@ -429,6 +530,102 @@ export function clampScore(score: number): number {
 function normalizeText(value: unknown): string {
   if (typeof value !== "string") return "";
   return value.replace(/\s+/g, " ").trim();
+}
+
+const PII_OBJECT_KEYS = new Set([
+  "pdf_url",
+  "id",
+  "candidate_id",
+  "personal_info",
+  "contact",
+  "fullName",
+  "full_name",
+  "first_name",
+  "last_name",
+  "name",
+  "email",
+  "phone",
+  "phone_number",
+  "location",
+  "address",
+  "street_address",
+  "linkedin",
+  "html",
+  "ats_text",
+]);
+
+function collectPiiValues(resume: CanonicalResumeInput): string[] {
+  const values: string[] = [];
+  const inp = resume.input_data as Record<string, unknown> | null | undefined;
+  const gen = resume.generated_content as Record<string, unknown> | null | undefined;
+
+  const pushIfStr = (v: unknown) => {
+    if (typeof v === "string" && v.trim().length >= 3) {
+      values.push(v.trim());
+    }
+  };
+
+  if (inp) {
+    pushIfStr(inp.fullName);
+    pushIfStr(inp.full_name);
+    pushIfStr(inp.email);
+    pushIfStr(inp.phone);
+    pushIfStr(inp.location);
+    pushIfStr(inp.address);
+    const pi = inp.personal_info as Record<string, unknown> | undefined;
+    if (pi && typeof pi === "object") {
+      pushIfStr(pi.full_name);
+      pushIfStr(pi.fullName);
+      pushIfStr(pi.email);
+      pushIfStr(pi.phone);
+      pushIfStr(pi.location);
+      pushIfStr(pi.address);
+    }
+    const ext = inp.extracted_raw as Record<string, unknown> | undefined;
+    if (ext && typeof ext === "object") {
+      pushIfStr(ext.name);
+      const c = ext.contact as Record<string, unknown> | undefined;
+      if (c && typeof c === "object") {
+        pushIfStr(c.email);
+        pushIfStr(c.phone);
+        pushIfStr(c.location);
+      }
+    }
+  }
+
+  if (gen) {
+    const ext = gen.extracted_raw as Record<string, unknown> | undefined;
+    if (ext && typeof ext === "object") {
+      pushIfStr(ext.name);
+    }
+  }
+
+  return Array.from(new Set(values));
+}
+
+export function stripPiiFromText(text: string, knownPii: string[] = []): string {
+  if (!text) return "";
+  let cleaned = text
+    // Strip email addresses
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, " ")
+    // Strip phone numbers (international/local patterns)
+    .replace(/(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{2,4}\)?[\s.-]?){2,4}\d{3,4}/g, (match) => {
+      // Preserve 4-digit years (e.g. 2019, 2024) and date ranges
+      const digits = match.replace(/\D/g, "");
+      if (digits.length === 4 && /^(19|20)\d{2}$/.test(digits)) return match;
+      return digits.length >= 7 ? " " : match;
+    })
+    // Strip LinkedIn/GitHub/personal URLs
+    .replace(/https?:\/\/\S+/gi, " ");
+
+  for (const pii of knownPii) {
+    const trimmed = pii.trim();
+    if (trimmed.length < 3) continue;
+    const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    cleaned = cleaned.replace(new RegExp(escaped, "gi"), " ");
+  }
+
+  return cleaned.replace(/[ \t]{2,}/g, " ").trim();
 }
 
 function collectStrings(value: unknown, bucket: string[], depth = 0): void {
@@ -450,7 +647,7 @@ function collectStrings(value: unknown, bucket: string[], depth = 0): void {
   }
   if (typeof value === "object") {
     for (const [k, entry] of Object.entries(value as Record<string, unknown>)) {
-      if (k === "pdf_url" || k === "id" || k === "candidate_id") continue;
+      if (PII_OBJECT_KEYS.has(k)) continue;
       collectStrings(entry, bucket, depth + 1);
     }
   }
@@ -460,14 +657,186 @@ export function extractResumeFullText(
   resume: CanonicalResumeInput | string | null | undefined
 ): string {
   if (!resume) return "";
-  if (typeof resume === "string") return resume.trim();
+  if (typeof resume === "string") return stripPiiFromText(resume.trim());
 
+  const knownPii = collectPiiValues(resume);
   const pieces: string[] = [];
   if (resume.title) pieces.push(resume.title);
-  if (resume.content_text) pieces.push(resume.content_text);
+  if (resume.content_text) pieces.push(stripPiiFromText(resume.content_text, knownPii));
   collectStrings(resume.generated_content, pieces);
   collectStrings(resume.input_data, pieces);
-  return pieces.join("\n").trim();
+  return stripPiiFromText(pieces.join("\n").trim(), knownPii);
+}
+
+export function extractAnonymizedResumeSections(
+  resume: CanonicalResumeInput | string | null | undefined
+): AnonymizedResumeSections {
+  const fullText = extractResumeFullText(resume);
+  if (!resume || typeof resume === "string") {
+    const lines = fullText.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+    return {
+      credentialTitle: null,
+      summary: lines.slice(0, 3).join(" "),
+      pastRoles: [],
+      actualResponsibilities: lines,
+      skills: [],
+      education: [],
+      academicAchievements: [],
+      certifications: [],
+      anonymizedFullText: fullText,
+    };
+  }
+
+  const knownPii = collectPiiValues(resume);
+  const gen = (resume.generated_content ?? {}) as Record<string, unknown>;
+  const aiSections = (gen.ai_sections && typeof gen.ai_sections === "object"
+    ? gen.ai_sections
+    : gen) as Record<string, unknown>;
+  const inp = (resume.input_data ?? {}) as Record<string, unknown>;
+
+  const credentialTitle =
+    typeof inp.credentialTitle === "string" && inp.credentialTitle.trim()
+      ? stripPiiFromText(inp.credentialTitle.trim(), knownPii)
+      : null;
+
+  const summary = stripPiiFromText(
+    typeof aiSections.professionalSummary === "string"
+      ? aiSections.professionalSummary
+      : typeof inp.summary === "string"
+        ? inp.summary
+        : "",
+    knownPii
+  );
+
+  const pastRoles: AnonymizedResumeSections["pastRoles"] = [];
+  const rawExp = Array.isArray(aiSections.experience)
+    ? aiSections.experience
+    : Array.isArray(inp.experience)
+      ? inp.experience
+      : Array.isArray(inp.experienceEntries)
+        ? inp.experienceEntries
+        : [];
+
+  for (const item of rawExp) {
+    if (item && typeof item === "object") {
+      const e = item as Record<string, unknown>;
+      const title = stripPiiFromText(String(e.title ?? ""), knownPii);
+      const company = stripPiiFromText(String(e.company ?? ""), knownPii);
+      const dateRange = stripPiiFromText(String(e.dateRange ?? ""), knownPii);
+      const bullets = Array.isArray(e.bullets)
+        ? e.bullets.map((b) => stripPiiFromText(String(b ?? ""), knownPii)).filter(Boolean)
+        : typeof e.duties === "string"
+          ? e.duties.split(/\n+/).map((b) => stripPiiFromText(b, knownPii)).filter(Boolean)
+          : [];
+      if (title || company || bullets.length > 0) {
+        pastRoles.push({ title, company, dateRange, bullets });
+      }
+    }
+  }
+
+  // Also include OJT / internship & capstone if present in fresh-grad input_data
+  if (inp.isFreshGraduate && inp.ojt && typeof inp.ojt === "object") {
+    const ojt = inp.ojt as Record<string, unknown>;
+    const ojtTitle = stripPiiFromText(String(ojt.role ?? "OJT / Intern"), knownPii);
+    const ojtCompany = stripPiiFromText(String(ojt.company ?? ""), knownPii);
+    const ojtDates = stripPiiFromText(String(ojt.dateRange ?? ""), knownPii);
+    const ojtBullets = typeof ojt.tasks === "string"
+      ? ojt.tasks.split(/\n+/).map((b) => stripPiiFromText(b, knownPii)).filter(Boolean)
+      : [];
+    if (ojtTitle || ojtCompany || ojtBullets.length > 0) {
+      pastRoles.push({ title: ojtTitle, company: ojtCompany, dateRange: ojtDates, bullets: ojtBullets });
+    }
+  }
+
+  const actualResponsibilities: string[] = [];
+  for (const role of pastRoles) {
+    for (const b of role.bullets) actualResponsibilities.push(b);
+  }
+  if (actualResponsibilities.length === 0 && typeof inp.experience === "string") {
+    for (const line of inp.experience.split(/\n+/)) {
+      const c = stripPiiFromText(line, knownPii);
+      if (c) actualResponsibilities.push(c);
+    }
+  }
+  if (inp.capstone && typeof inp.capstone === "object") {
+    const cap = inp.capstone as Record<string, unknown>;
+    const capText = [cap.title, cap.role, cap.deliverables]
+      .filter((x) => typeof x === "string" && x.trim())
+      .map((x) => stripPiiFromText(String(x), knownPii))
+      .join(" — ");
+    if (capText) actualResponsibilities.push(capText);
+  }
+  if (actualResponsibilities.length === 0 && fullText) {
+    for (const line of fullText.split(/[.\n]+/)) {
+      const c = line.trim();
+      if (c.length >= 15) actualResponsibilities.push(c);
+    }
+  }
+
+  const skills = extractResumeSkillsList(resume).map((s) => stripPiiFromText(s, knownPii)).filter(Boolean);
+
+  const education: string[] = [];
+  const rawEdu = Array.isArray(aiSections.education)
+    ? aiSections.education
+    : Array.isArray(inp.education)
+      ? inp.education
+      : [];
+  for (const item of rawEdu) {
+    if (typeof item === "string" && item.trim()) {
+      education.push(stripPiiFromText(item, knownPii));
+    } else if (item && typeof item === "object") {
+      const e = item as Record<string, unknown>;
+      const line = [e.degree, e.institution, e.graduationYear, e.honors]
+        .filter((x) => typeof x === "string" && x.trim())
+        .map((x) => stripPiiFromText(String(x), knownPii))
+        .join(" | ");
+      if (line) education.push(line);
+    }
+  }
+  if (education.length === 0 && typeof inp.education === "string") {
+    for (const line of inp.education.split(/\n+/)) {
+      const c = stripPiiFromText(line, knownPii);
+      if (c) education.push(c);
+    }
+  }
+
+  const academicAchievements: string[] = [];
+  if (typeof inp.academicAchievements === "string" && inp.academicAchievements.trim()) {
+    for (const line of inp.academicAchievements.split(/[\n,;]+/)) {
+      const c = stripPiiFromText(line, knownPii);
+      if (c) academicAchievements.push(c);
+    }
+  } else if (Array.isArray(aiSections.academicAchievements)) {
+    for (const a of aiSections.academicAchievements) {
+      if (typeof a === "string" && a.trim()) academicAchievements.push(stripPiiFromText(a, knownPii));
+    }
+  }
+
+  const certifications: string[] = [];
+  const rawCerts = Array.isArray(aiSections.certifications)
+    ? aiSections.certifications
+    : Array.isArray(inp.certifications)
+      ? inp.certifications
+      : typeof inp.certifications === "string"
+        ? inp.certifications.split(/[,;\n]+/)
+        : [];
+  for (const c of rawCerts) {
+    if (typeof c === "string" && c.trim()) {
+      certifications.push(stripPiiFromText(c, knownPii));
+    }
+  }
+
+  return {
+    credentialTitle,
+    summary,
+    pastRoles,
+    actualResponsibilities,
+    skills,
+    education,
+    academicAchievements,
+    certifications,
+    anonymizedFullText: fullText,
+  };
 }
 
 export function extractResumeSkillsList(
@@ -644,6 +1013,9 @@ export function classifyResumeDomain(
     finance_accounting: 0,
     marketing_growth: 0,
     customer_ops: 0,
+    sales_bd: 0,
+    healthcare: 0,
+    hospitality_service: 0,
     general: 0,
   };
 
@@ -867,11 +1239,13 @@ function detectDegreeLevel(text: string): string | null {
 
 function computeEducationSubScore(
   resumeFullText: string,
+  educationEntries: string[],
   job: CanonicalJobInput,
   domainAlignment: number
 ): number {
+  const eduText = educationEntries.length > 0 ? educationEntries.join(" ") : resumeFullText;
   const jobText = `${job.title} ${job.requirements ?? ""} ${job.description ?? ""}`;
-  const resumeDegree = detectDegreeLevel(resumeFullText);
+  const resumeDegree = detectDegreeLevel(eduText);
   const jobDegree = detectDegreeLevel(jobText);
 
   // Check if job requires specific professional license (e.g., CPA)
@@ -882,13 +1256,228 @@ function computeEducationSubScore(
   }
 
   const hierarchy = ["associate", "bachelor", "master", "phd"];
-  const resumeIdx = resumeDegree ? hierarchy.indexOf(resumeDegree) : 1; // default bachelor equivalent if omitted
+  const fieldFactor = domainAlignment >= 0.7 ? 1.0 : domainAlignment >= 0.4 ? 0.75 : 0.3;
+
+  // Do NOT silently default omitted degrees to "bachelor"
+  if (!resumeDegree) {
+    if (educationEntries.length > 0) {
+      // Education entry exists (e.g. Senior High / Vocational / Coursework without degree keyword)
+      const eduOverlap = computePhraseSentenceCosineSimilarity(eduText, jobText);
+      const base = jobDegree ? 38 : 55;
+      return clampScore((base + eduOverlap * 30) * fieldFactor);
+    }
+    return clampScore((jobDegree ? 25 : 45) * fieldFactor);
+  }
+
+  const resumeIdx = hierarchy.indexOf(resumeDegree);
   const jobIdx = jobDegree ? hierarchy.indexOf(jobDegree) : 1;
 
-  const degreeRatio = resumeIdx >= jobIdx ? 1.0 : Math.max(0.4, 1 - (jobIdx - resumeIdx) * 0.3);
-  const fieldFactor = domainAlignment >= 0.7 ? 1.0 : domainAlignment >= 0.4 ? 0.75 : 0.25;
+  const degreeRatio = resumeIdx >= jobIdx ? 1.0 : Math.max(0.45, 1 - (jobIdx - resumeIdx) * 0.25);
+  const courseOverlap = computePhraseSentenceCosineSimilarity(eduText, jobText);
+  const combined = degreeRatio * 0.8 + Math.min(1, courseOverlap * 2.2) * 0.2;
 
-  return clampScore(degreeRatio * fieldFactor * 100);
+  return clampScore(combined * fieldFactor * 100);
+}
+
+/**
+ * Computes TF-IDF weighted cosine similarity across unigrams + bigrams/trigrams (multi-word phrases)
+ * and sentence-level overlap. Domain-agnostic across all industries.
+ */
+export function computePhraseSentenceCosineSimilarity(textA: string, textB: string): number {
+  const buildFeatures = (raw: string): Map<string, number> => {
+    const tokens = extractSignificantTokens(raw);
+    const freq = new Map<string, number>();
+    for (let i = 0; i < tokens.length; i++) {
+      const t1 = tokens[i];
+      freq.set(t1, (freq.get(t1) ?? 0) + 1);
+      if (i + 1 < tokens.length) {
+        const bigram = `${t1} ${tokens[i + 1]}`;
+        freq.set(bigram, (freq.get(bigram) ?? 0) + 1.5);
+      }
+      if (i + 2 < tokens.length) {
+        const trigram = `${t1} ${tokens[i + 1]} ${tokens[i + 2]}`;
+        freq.set(trigram, (freq.get(trigram) ?? 0) + 2.0);
+      }
+    }
+    return freq;
+  };
+
+  const vecA = buildFeatures(textA);
+  const vecB = buildFeatures(textB);
+  if (vecA.size === 0 || vecB.size === 0) return 0;
+
+  let dot = 0;
+  let normA = 0;
+  let normB = 0;
+
+  for (const [term, wA] of vecA.entries()) {
+    // Sublinear TF-IDF-inspired weight: phrases (with spaces) carry higher specificity
+    const idfBoost = term.includes(" ") ? 1.4 : 1.0;
+    const weightedA = (1 + Math.log(wA)) * idfBoost;
+    normA += weightedA * weightedA;
+    const wB = vecB.get(term);
+    if (wB !== undefined) {
+      const weightedB = (1 + Math.log(wB)) * idfBoost;
+      dot += weightedA * weightedB;
+    }
+  }
+
+  for (const [term, wB] of vecB.entries()) {
+    const idfBoost = term.includes(" ") ? 1.4 : 1.0;
+    const weightedB = (1 + Math.log(wB)) * idfBoost;
+    normB += weightedB * weightedB;
+  }
+
+  if (normA === 0 || normB === 0) return 0;
+  return Math.max(0, Math.min(1, dot / (Math.sqrt(normA) * Math.sqrt(normB))));
+}
+
+function computeSentenceBestMatchSimilarity(
+  resumeSentences: string[],
+  jobSentences: string[]
+): number {
+  if (resumeSentences.length === 0 || jobSentences.length === 0) return 0;
+  const targetJobs = jobSentences.slice(0, 12);
+  const sourceResumes = resumeSentences.slice(0, 20);
+
+  let totalBest = 0;
+  let count = 0;
+  for (const jobSent of targetJobs) {
+    if (extractSignificantTokens(jobSent).length < 2) continue;
+    let best = 0;
+    for (const resSent of sourceResumes) {
+      const sim = computePhraseSentenceCosineSimilarity(resSent, jobSent);
+      if (sim > best) best = sim;
+    }
+    totalBest += best;
+    count++;
+  }
+  return count > 0 ? totalBest / count : 0;
+}
+
+function computeAchievementsAndCertsSubScore(
+  sections: AnonymizedResumeSections,
+  resumeFullText: string,
+  job: CanonicalJobInput,
+  domainAlignment: number
+): number {
+  const jobText = `${job.title} ${job.requirements ?? ""} ${job.description ?? ""} ${(job.required_skills ?? []).join(" ")}`.toLowerCase();
+  const combinedAchievements = [
+    ...sections.academicAchievements,
+    ...sections.certifications,
+  ].join(" | ");
+  const searchPool = `${combinedAchievements} ${resumeFullText}`.toLowerCase();
+
+  // Detect academic honors & awards
+  const hasHonorSignals =
+    /\b(cum laude|magna cum laude|summa cum laude|dean'?s list|dean'?s lister|latin honor|valedictorian|salutatorian|with honors|scholar|gpa|gwa)\b/i.test(
+      searchPool
+    );
+
+  // Detect certifications, board/CSC eligibility, licenses & trainings
+  const hasCertOrEligibility =
+    sections.certifications.length > 0 ||
+    /\b(certified|certificate|certification|license|licensed|prc|cpa|civil service|csc|eligibility|eligible|tesda|nc\s*ii|nc\s*iii|board passer|pmp|aws|comptia|shrm|bookkeeper|micb|bls|acls)\b/i.test(
+      searchPool
+    );
+
+  // Check if job explicitly asks for a license/certification/eligibility
+  const jobCertKeywords = [
+    "cpa", "prc", "civil service", "csc", "licensed", "license",
+    "certified", "certification", "tesda", "bls", "acls", "pmp", "aws", "shrm",
+  ].filter((kw) => containsTerm(jobText, kw));
+
+  if (jobCertKeywords.length > 0) {
+    const matchedJobCerts = jobCertKeywords.filter((kw) => containsTerm(searchPool, kw));
+    const certRatio = matchedJobCerts.length / jobCertKeywords.length;
+    const honorBonus = hasHonorSignals ? 12 : 0;
+    return clampScore((certRatio * 88 + honorBonus) * Math.max(0.35, domainAlignment));
+  }
+
+  // Job doesn't mandate a specific license; reward verified certs/eligibility & academic achievements
+  let score = 45;
+  if (hasCertOrEligibility) score += 28;
+  if (hasHonorSignals) score += 22;
+  if (sections.certifications.length >= 2) score += 5;
+
+  const overlap = computePhraseSentenceCosineSimilarity(
+    `${sections.certifications.join(" ")} ${sections.academicAchievements.join(" ")}`,
+    jobText
+  );
+  score += Math.round(overlap * 25);
+
+  return clampScore(score * (0.4 + 0.6 * domainAlignment));
+}
+
+function detectSeniorityRank(text: string): number | null {
+  const lower = text.toLowerCase();
+  if (/\b(vp|vice president|chief|cxo|cto|cfo|coo|director|head of)\b/i.test(lower)) return 4;
+  if (/\b(senior|sr\.?|lead|principal|staff|manager|supervisor|team lead)\b/i.test(lower)) return 3;
+  if (/\b(mid[- ]level|intermediate|specialist|analyst|accountant|engineer|associate)\b/i.test(lower)) return 2;
+  if (/\b(junior|jr\.?|entry[- ]level|fresh graduate|fresh grad|trainee|intern|ojt|apprentice)\b/i.test(lower)) return 1;
+  return null;
+}
+
+export function evaluateSeniorityFit(
+  resume: CanonicalResumeInput | string | null | undefined,
+  fullText: string,
+  job: CanonicalJobInput,
+  candidateYears: number | null,
+  requiredYears: number
+): { seniorityFit: SeniorityFitLabel; multiplier: number; ceilingCap: number | null } {
+  const jobTitleAndLevel = `${job.title ?? ""} ${job.target_job_level ?? ""} ${job.employment_type ?? ""}`;
+  const jobRank = detectSeniorityRank(jobTitleAndLevel);
+  const resumeRank = detectSeniorityRank(
+    typeof resume === "object" && resume ? `${resume.title ?? ""} ${fullText.slice(0, 800)}` : fullText.slice(0, 800)
+  );
+
+  const isFreshGradResume =
+    typeof resume === "object" &&
+    resume !== null &&
+    Boolean((resume.input_data as Record<string, unknown> | undefined)?.isFreshGraduate);
+
+  // Overqualified check: e.g., Senior/Lead (rank >= 3) or >= 5 yrs applying to Junior/Entry/Intern (rank === 1 or requiredYears <= 1)
+  const isJobJunior = jobRank === 1 || requiredYears <= 1;
+  const isCandidateSenior =
+    !isFreshGradResume &&
+    ((resumeRank !== null && resumeRank >= 3) || (candidateYears !== null && candidateYears >= 5));
+
+  if (isJobJunior && isCandidateSenior) {
+    return {
+      seniorityFit: "Overqualified / Seniority Mismatch",
+      multiplier: 0.86,
+      ceilingCap: 76, // places strong overqualified matches in 70%–78% band instead of 98%
+    };
+  }
+
+  // Underqualified check: e.g., Fresh Grad or < 1.5 yrs applying to Senior/Director (rank >= 3 or requiredYears >= 4)
+  const isJobSenior = (jobRank !== null && jobRank >= 3) || requiredYears >= 4;
+  const isCandidateJunior =
+    isFreshGradResume ||
+    (candidateYears !== null && candidateYears + 2 <= requiredYears) ||
+    (resumeRank === 1 && isJobSenior);
+
+  if (isJobSenior && isCandidateJunior) {
+    return {
+      seniorityFit: "Underqualified / Experience Gap",
+      multiplier: 0.78,
+      ceilingCap: 72,
+    };
+  }
+
+  if (isFreshGradResume || resumeRank === 1) {
+    return {
+      seniorityFit: "Entry-Level / Transferable",
+      multiplier: 1.0,
+      ceilingCap: null,
+    };
+  }
+
+  return {
+    seniorityFit: "Aligned",
+    multiplier: 1.0,
+    ceilingCap: null,
+  };
 }
 
 /**
@@ -989,28 +1578,36 @@ function resolveCardColorHex(score: number): string {
   return "#F43F5E"; // rose
 }
 
+export const MATCH_SCORING_VERSION = "v2-60pdf-40ai";
+
 /**
- * SINGLE CANONICAL RESUME-TO-JOB MATCH ENGINE
+ * SINGLE CANONICAL RESUME-TO-JOB MATCH ENGINE (v2-60pdf-40ai)
  *
- * Deterministically scores a resume against a job (optionally blending a validated Gemini
- * semantic score within the same domain gate), ensuring:
- * 1. Cross-domain unrelated jobs (e.g., HR & Payroll or Accounting for a Software Engineer)
- *    are capped strictly in the 8%–24% band (< 25%).
- * 2. Strong domain + skill matches (e.g., Senior Full-Stack Engineer Next.js & Supabase
- *    for a Next.js/Supabase Full-Stack resume) score accurately in the 85%–98% band.
- * 3. Partial / adjacent technical roles (e.g., Backend Node.js, QA Playwright TypeScript,
- *    AI & Data Pipeline TypeScript/PostgreSQL, DevOps Docker/PostgreSQL) score accurately
- *    according to actual skill & role overlap.
+ * Domain-agnostic 60/40 Hybrid Scorer:
+ * - Strips all PII (fullName, email, phone, location/address) before text similarity or AI evaluation.
+ * - 60% Deterministic Full-PDF Section Similarity (`pdfSimilarityScore`, 0–100):
+ *     - Skills & Sentence Competencies (35%)
+ *     - Work Experience / OJT / Capstone Duties (35%)
+ *     - Education & School (15%, no silent bachelor default)
+ *     - Academic Achievements & Certifications/Eligibility (15%)
+ * - 40% AI Role-Scope & Seniority Reasoning (`aiReasoningScore`, 0–100), with bidirectional seniority calibration
+ *   and clean fallback to calibrated `pdfSimilarityScore` when AI is skipped/unavailable.
  */
 export function computeCanonicalJobMatch(input: CanonicalMatchInput): CanonicalMatchResult {
-  const { resume, job, candidate, geminiSemanticScore } = input;
-  const resumeFullText = extractResumeFullText(resume);
+  const { resume, job, candidate, geminiSemanticScore, aiSeniorityFit } = input;
+  const anonymizedSections = extractAnonymizedResumeSections(resume);
+  const resumeFullText = anonymizedSections.anonymizedFullText;
 
   if (!resumeFullText) {
     return {
       score: 0,
       match_level: "Low",
-      sub_scores: { skills: 0, title: 0, experience: 0, education: 0, setup: 0 },
+      sub_scores: { skills: 0, title: 0, experience: 0, education: 0, setup: 0, achievementsAndCerts: 0 },
+      pdf_similarity_score: 0,
+      ai_reasoning_score: 0,
+      section_breakdown: { skills: 0, experience: 0, education: 0, achievementsAndCerts: 0 },
+      seniority_fit: "Entry-Level / Transferable",
+      scoring_version: MATCH_SCORING_VERSION,
       technical_alignment: 0,
       role_fit: 0,
       domain_alignment: 0,
@@ -1027,16 +1624,16 @@ export function computeCanonicalJobMatch(input: CanonicalMatchInput): CanonicalM
   }
 
   const resumeLower = resumeFullText.toLowerCase();
-  const explicitSkills = extractResumeSkillsList(resume);
+  const explicitSkills = anonymizedSections.skills;
   const explicitSkillsLower = explicitSkills.join(" | ").toLowerCase();
   const headlineAndTitles = extractResumeTitlesAndHeadline(resume, resumeFullText).toLowerCase();
 
-  // 1. Domain Classification & Alignment Gate
+  // 1. Domain Classification & Alignment Gate (all industries treated fairly)
   const jobDomain = classifyJobDomain(job);
   const { primary: resumeDomain, domainScores } = classifyResumeDomain(resume, resumeFullText);
   const domainAlignment = computeDomainAlignment(resumeDomain, domainScores, jobDomain);
 
-  // 2. Required Skills Evaluation
+  // 2. Skills & Sentence Competencies (35% of PDF score)
   const requiredSkills = (job.required_skills ?? []).filter(
     (s): s is string => typeof s === "string" && s.trim().length > 0
   );
@@ -1058,16 +1655,37 @@ export function computeCanonicalJobMatch(input: CanonicalMatchInput): CanonicalM
   }
 
   const rawSkillRatio =
-    requiredSkills.length > 0 ? skillPoints / requiredSkills.length : domainAlignment * 0.7;
+    requiredSkills.length > 0 ? skillPoints / requiredSkills.length : domainAlignment * 0.65;
 
-  // Calibrate skill sub-score: high skill overlap (e.g. 6/8 or 8/8 core skills) in matching domain scales cleanly
-  let skillSubScore = clampScore(rawSkillRatio * 100);
-  if (domainAlignment >= 0.85 && rawSkillRatio >= 0.65) {
-    // Boost strong stack matches into 86-98% skill band
-    skillSubScore = clampScore(78 + rawSkillRatio * 20);
-  }
+  const jobResponsibilitiesText = `${requiredSkills.join(" ")} ${job.requirements ?? ""} ${job.description ?? ""}`;
+  const resumeSkillsAndCompetenciesText = [
+    ...explicitSkills,
+    anonymizedSections.summary,
+    ...anonymizedSections.actualResponsibilities,
+  ].join(" ");
 
-  // 3. Role & Title Alignment Sub-Score
+  const skillsPhraseCosine = computePhraseSentenceCosineSimilarity(
+    resumeSkillsAndCompetenciesText,
+    jobResponsibilitiesText
+  );
+
+  const jobSentences = `${job.requirements ?? ""}\n${job.description ?? ""}`
+    .split(/[\n.!?;]+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 12);
+  const dutySentenceSim = computeSentenceBestMatchSimilarity(
+    [...explicitSkills, ...anonymizedSections.actualResponsibilities],
+    jobSentences
+  );
+
+  const combinedCompetencySim = Math.min(1, skillsPhraseCosine * 2.4 + dutySentenceSim * 1.8);
+  const skillSubScore = clampScore(
+    requiredSkills.length > 0
+      ? (rawSkillRatio * 0.72 + combinedCompetencySim * 0.28) * 100
+      : (domainAlignment * 0.45 + combinedCompetencySim * 0.55) * 100
+  );
+
+  // 3. Work Experience / OJT / Capstone Duties (35% of PDF score)
   const titleTokens = extractSignificantTokens(`${job.title ?? ""} ${job.job_category ?? ""}`);
   let titleTokenMatches = 0;
   for (const token of titleTokens) {
@@ -1080,7 +1698,6 @@ export function computeCanonicalJobMatch(input: CanonicalMatchInput): CanonicalM
   const titleTokenRatio =
     titleTokens.length > 0 ? Math.min(1, titleTokenMatches / titleTokens.length) : 0;
 
-  // Combine title token overlap with domain alignment and requirements keyword overlap
   const reqTokens = extractSignificantTokens(`${job.requirements ?? ""} ${job.description ?? ""}`).slice(0, 60);
   let reqMatches = 0;
   for (const token of reqTokens) {
@@ -1088,93 +1705,122 @@ export function computeCanonicalJobMatch(input: CanonicalMatchInput): CanonicalM
   }
   const reqOverlapRatio = reqTokens.length > 0 ? Math.min(1, reqMatches / Math.max(10, reqTokens.length * 0.55)) : 0;
 
-  let titleSubScore = clampScore(
-    (domainAlignment * 0.55 + titleTokenRatio * 0.30 + reqOverlapRatio * 0.15) * 100
+  const titleSubScore = clampScore(
+    (domainAlignment * 0.5 + titleTokenRatio * 0.32 + reqOverlapRatio * 0.18) * 100
   );
-  if (domainAlignment === 1.0 && (titleTokenRatio >= 0.45 || rawSkillRatio >= 0.7)) {
-    titleSubScore = Math.max(titleSubScore, clampScore(84 + titleTokenRatio * 14));
-  }
 
-  // 4. Experience Parity Sub-Score (gated by domain relevance!)
+  const experienceRoleTitles = anonymizedSections.pastRoles
+    .map((r) => `${r.title} ${r.bullets.join(" ")}`)
+    .join(" ");
+  const experienceText = [
+    experienceRoleTitles,
+    ...anonymizedSections.actualResponsibilities,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const experiencePhraseSim = computePhraseSentenceCosineSimilarity(
+    experienceText || resumeFullText,
+    `${job.title} ${job.requirements ?? ""} ${job.description ?? ""}`
+  );
+  const experienceSentenceSim = computeSentenceBestMatchSimilarity(
+    anonymizedSections.actualResponsibilities,
+    jobSentences
+  );
+
   const candidateYears = estimateYearsOfExperience(resume, resumeFullText);
   const requiredYears = estimateRequiredYears(job);
-  let rawExperienceScore = 85;
-  if (candidateYears !== null) {
-    if (candidateYears >= requiredYears) {
-      rawExperienceScore = Math.min(98, 90 + Math.min(8, (candidateYears - requiredYears) * 2));
-    } else {
-      const gap = requiredYears - candidateYears;
-      rawExperienceScore = Math.max(35, 88 - gap * 15);
-    }
-  } else if (domainAlignment >= 0.8 && rawSkillRatio >= 0.65) {
-    rawExperienceScore = 88;
-  } else {
-    rawExperienceScore = 70;
-  }
-  // Experience in software engineering does NOT count as 100% experience for HR/Payroll or CPA Accounting
-  const experienceSubScore = clampScore(rawExperienceScore * (0.2 + 0.8 * domainAlignment));
 
-  // 5. Education & License Sub-Score
-  const educationSubScore = computeEducationSubScore(resumeFullText, job, domainAlignment);
+  const dutiesOverlapRatio = Math.min(1, experiencePhraseSim * 2.4 + experienceSentenceSim * 1.8);
+  const experienceSubScore = clampScore(
+    (domainAlignment * 0.45 + Math.max(titleTokenRatio, rawSkillRatio * 0.5) * 0.20 + dutiesOverlapRatio * 0.35) * 100
+  );
 
-  // 6. Work Setup & Location Sub-Score
+  // 4. Education & School (15% of PDF score — no silent bachelor default)
+  const educationSubScore = computeEducationSubScore(
+    resumeFullText,
+    anonymizedSections.education,
+    job,
+    domainAlignment
+  );
+
+  // 5. Academic Achievements & Certifications/Eligibility (15% of PDF score)
+  const achievementsAndCertsSubScore = computeAchievementsAndCertsSubScore(
+    anonymizedSections,
+    resumeFullText,
+    job,
+    domainAlignment
+  );
+
+  // 6. Work Setup & Location Sub-Score (kept in sub_scores for UI compatibility)
   const setupSubScore = computeSetupAndLocationSubScore(job, resumeFullText, candidate);
 
-  // 7. Combine 75% Core Fit (Skills + Role/Title + Experience/Education) + 25% Setup/Location Fit
-  // Core Fit (0-100): Skills (55%), Role/Title (30%), Experience & Education (15%)
-  let deterministicCoreFit =
-    skillSubScore * 0.55 +
-    titleSubScore * 0.30 +
-    experienceSubScore * 0.10 +
-    educationSubScore * 0.05;
+  // 7. 60% Deterministic Full-PDF Section Similarity Score
+  let pdfSimilarityScore = clampScore(
+    skillSubScore * 0.35 +
+    experienceSubScore * 0.35 +
+    educationSubScore * 0.15 +
+    achievementsAndCertsSubScore * 0.15
+  );
 
-  // If Gemini semantic score is available, blend it conservatively, but NEVER allow Gemini to bypass the domain gate
-  if (typeof geminiSemanticScore === "number" && Number.isFinite(geminiSemanticScore)) {
-    const clampedGemini = clampScore(geminiSemanticScore);
-    deterministicCoreFit = deterministicCoreFit * 0.7 + clampedGemini * 0.3;
-  }
-
-  // Gate setup/location contribution by core skill/domain alignment so location NEVER inflates an unrelated job
-  const coreGateFactor = Math.min(1, Math.max(0.15, (domainAlignment * 0.65) + (rawSkillRatio * 0.35)));
-  const effectiveSetupContribution = setupSubScore * coreGateFactor;
-
-  let totalScore =
-    deterministicCoreFit * 0.75 +
-    effectiveSetupContribution * 0.25;
-
-  // 8. CRITICAL FIX: Role & Domain Alignment Gate
-  // If core role/skill overlap is near zero (e.g., Software Engineer vs. HR & Payroll / Accounting / Marketing),
-  // cap total score strictly in the 8%–24% band (< 25%).
+  // 8. Domain-Mismatch Gate (prevents unrelated cross-domain resumes from inflating)
   const isDomainMismatch =
     (domainAlignment <= 0.15 && rawSkillRatio < 0.25) ||
     (domainAlignment <= 0.25 && rawSkillRatio < 0.15) ||
     (domainAlignment === 0 && rawSkillRatio < 0.35);
 
   if (isDomainMismatch) {
-    // Map cleanly into 8% - 24% based on minor skill/setup signals
     const mismatchRaw =
       8 +
       Math.round(
-        rawSkillRatio * 30 +
-        domainAlignment * 20 +
+        rawSkillRatio * 28 +
+        domainAlignment * 18 +
         reqOverlapRatio * 8 +
-        (setupSubScore / 100) * 4
+        combinedCompetencySim * 6
       );
-    totalScore = Math.max(8, Math.min(24, mismatchRaw));
+    pdfSimilarityScore = Math.max(8, Math.min(24, mismatchRaw));
   } else if (domainAlignment < 0.45 && rawSkillRatio < 0.3) {
-    // Weakly related cross-functional roles (e.g. Software Engineer vs Customer Success / Operations)
-    // Cap below 48% so they don't enter Top Matches (>= 50%) unless the candidate actually has matching skills
-    totalScore = Math.min(46, Math.max(18, Math.round(totalScore * 0.72)));
-  } else if (domainAlignment >= 0.9 && rawSkillRatio >= 0.75) {
-    // High-Fit Calibration: Strong domain + required tech stack alignment -> 85%–98% band
-    const calibratedHigh = 86 + Math.round((rawSkillRatio - 0.75) * 40 + (setupSubScore / 100) * 2);
-    totalScore = Math.max(Math.round(totalScore), Math.min(98, calibratedHigh));
-  } else if (domainAlignment >= 0.85 && rawSkillRatio >= 0.6) {
-    // Strong domain match with majority of core skills -> at least 78%–89%
-    totalScore = Math.max(Math.round(totalScore), Math.min(92, Math.round(76 + rawSkillRatio * 18)));
+    pdfSimilarityScore = Math.min(46, Math.max(18, Math.round(pdfSimilarityScore * 0.72)));
   }
 
-  const finalScore = Math.max(1, Math.min(98, Math.round(totalScore)));
+  // 9. Bidirectional Seniority Calibration + 40% AI Role-Scope & Seniority Reasoning
+  const seniorityEval = evaluateSeniorityFit(
+    resume,
+    resumeFullText,
+    job,
+    candidateYears,
+    requiredYears
+  );
+  const seniorityFit: SeniorityFitLabel = aiSeniorityFit ?? seniorityEval.seniorityFit;
+
+  let aiReasoningScore: number;
+  if (typeof geminiSemanticScore === "number" && Number.isFinite(geminiSemanticScore)) {
+    const clampedAi = clampScore(geminiSemanticScore);
+    if (isDomainMismatch) {
+      aiReasoningScore = Math.min(24, clampedAi);
+    } else if (seniorityEval.ceilingCap !== null) {
+      aiReasoningScore = Math.min(seniorityEval.ceilingCap, clampedAi);
+    } else {
+      aiReasoningScore = clampedAi;
+    }
+  } else {
+    // Clean fallback to calibrated pdfSimilarityScore without inflating the ceiling
+    let calibratedFallback = pdfSimilarityScore;
+    if (!isDomainMismatch) {
+      calibratedFallback = Math.round(pdfSimilarityScore * seniorityEval.multiplier);
+      if (seniorityEval.ceilingCap !== null) {
+        calibratedFallback = Math.min(seniorityEval.ceilingCap, calibratedFallback);
+      }
+    }
+    aiReasoningScore = clampScore(calibratedFallback);
+  }
+
+  // Final 60/40 Hybrid Score
+  let totalScore = Math.round(pdfSimilarityScore * 0.60 + aiReasoningScore * 0.40);
+  if (!isDomainMismatch && seniorityEval.ceilingCap !== null) {
+    totalScore = Math.min(seniorityEval.ceilingCap, totalScore);
+  }
+  const finalScore = Math.max(1, Math.min(98, totalScore));
   const matchLevel = resolveMatchLevel(finalScore);
 
   const subScores: CanonicalMatchSubScores = {
@@ -1183,13 +1829,23 @@ export function computeCanonicalJobMatch(input: CanonicalMatchInput): CanonicalM
     experience: isDomainMismatch ? Math.min(25, experienceSubScore) : experienceSubScore,
     education: isDomainMismatch ? Math.min(30, educationSubScore) : educationSubScore,
     setup: setupSubScore,
+    achievementsAndCerts: isDomainMismatch
+      ? Math.min(30, achievementsAndCertsSubScore)
+      : achievementsAndCertsSubScore,
+  };
+
+  const sectionBreakdown = {
+    skills: subScores.skills,
+    experience: subScores.experience,
+    education: subScores.education,
+    achievementsAndCerts: subScores.achievementsAndCerts ?? achievementsAndCertsSubScore,
   };
 
   const roleFit = clampScore(
-    subScores.title * 0.45 +
-    subScores.experience * 0.25 +
+    subScores.title * 0.40 +
+    subScores.experience * 0.30 +
     subScores.education * 0.15 +
-    subScores.setup * 0.15
+    sectionBreakdown.achievementsAndCerts * 0.15
   );
 
   // Build concise, informative top reasons & breakdown reasons
@@ -1201,35 +1857,46 @@ export function computeCanonicalJobMatch(input: CanonicalMatchInput): CanonicalM
         : "Partial overlap with role requirements and domain scope";
 
   const topReason2 =
-    missingSkills.length === 0 && requiredSkills.length > 0
-      ? `Full core tech stack & ${job.work_setup ? job.work_setup.toUpperCase() : "work setup"} alignment`
-      : missingSkills.length > 0
-        ? `Missing required skills: ${missingSkills.slice(0, 3).join(", ")}`
-        : `Role & experience alignment: ${roleFit}%`;
+    seniorityFit === "Overqualified / Seniority Mismatch"
+      ? `Overqualified / Seniority Mismatch (${candidateYears ?? "5"}+ yrs vs ${requiredYears}+ yrs target)`
+      : seniorityFit === "Underqualified / Experience Gap"
+        ? `Experience gap (${candidateYears ?? 0} yrs vs ${requiredYears}+ yrs target)`
+        : missingSkills.length === 0 && requiredSkills.length > 0
+          ? `Full core skill & ${job.work_setup ? job.work_setup.toUpperCase() : "role"} alignment`
+          : missingSkills.length > 0
+            ? `Missing required skills: ${missingSkills.slice(0, 3).join(", ")}`
+            : `Role & experience alignment: ${roleFit}%`;
 
   const detailedReasons: string[] = [
     requiredSkills.length > 0
-      ? `Skills (${subScores.skills}%): Matched ${matchedSkills.length} of ${requiredSkills.length} required skills${matchedSkills.length > 0 ? ` (${matchedSkills.join(", ")})` : ""}.`
-      : `Skills (${subScores.skills}%): Evaluated against role keywords and domain competencies.`,
-    `Role & Domain (${subScores.title}%): ${isDomainMismatch ? `Cross-domain mismatch (${formatDomainLabel(resumeDomain)} resume vs ${formatDomainLabel(jobDomain)} role)` : `Aligned with ${job.title}`}.`,
-    `Experience (${subScores.experience}%): ${candidateYears !== null ? `${candidateYears}+ yrs detected` : "Evaluated from work history"} vs ${requiredYears}+ yrs target.`,
-    `Education (${subScores.education}%): Degree and specialization alignment.`,
-    `Work Setup & Location (${subScores.setup}%): ${job.work_setup ?? "Standard"} setup${job.location ? ` in ${job.location}` : ""}.`,
+      ? `Skills & Competencies (${subScores.skills}%): Matched ${matchedSkills.length} of ${requiredSkills.length} required skills${matchedSkills.length > 0 ? ` (${matchedSkills.join(", ")})` : ""}.`
+      : `Skills & Competencies (${subScores.skills}%): Evaluated against role keywords and sentence-level duties.`,
+    `Work Experience & Duties (${subScores.experience}%): ${isDomainMismatch ? `Cross-domain mismatch (${formatDomainLabel(resumeDomain)} resume vs ${formatDomainLabel(jobDomain)} role)` : `Aligned with ${job.title}`}.`,
+    `Education (${subScores.education}%): Degree and coursework alignment.`,
+    `Achievements & Certifications (${sectionBreakdown.achievementsAndCerts}%): Academic honors, eligibility, and licenses.`,
+    `Seniority Fit: ${seniorityFit} (${candidateYears !== null ? `${candidateYears}+ yrs detected` : "Evaluated from history"} vs ${requiredYears}+ yrs target).`,
   ];
 
   const gapAnalysis =
-    finalScore >= 75
-      ? missingSkills.length > 0
-        ? `Strong fit for ${job.title}; minor gap in ${missingSkills.slice(0, 2).join(", ")}.`
-        : `Excellent alignment across required skills, role seniority, and work setup.`
-      : finalScore >= 50
-        ? `Good foundational fit with ${matchedSkills.slice(0, 3).join(", ") || "transferable skills"}, though ${missingSkills.slice(0, 3).join(", ") || "some domain requirements"} are not prominent.`
-        : `Low match: this role targets ${formatDomainLabel(jobDomain)} (${requiredSkills.slice(0, 3).join(", ") || job.title}), which differs from your primary profile.`;
+    seniorityFit === "Overqualified / Seniority Mismatch"
+      ? `Overqualified / Seniority Mismatch: strong skill overlap for ${job.title}, but candidate seniority exceeds target role scope.`
+      : finalScore >= 75
+        ? missingSkills.length > 0
+          ? `Strong fit for ${job.title}; minor gap in ${missingSkills.slice(0, 2).join(", ")}.`
+          : `Excellent alignment across required skills, duties, and role seniority.`
+        : finalScore >= 50
+          ? `Good foundational fit with ${matchedSkills.slice(0, 3).join(", ") || "transferable duties"}, though ${missingSkills.slice(0, 3).join(", ") || "some domain requirements"} are not prominent.`
+          : `Low match: this role targets ${formatDomainLabel(jobDomain)} (${requiredSkills.slice(0, 3).join(", ") || job.title}), which differs from your primary profile.`;
 
   return {
     score: finalScore,
     match_level: matchLevel,
     sub_scores: subScores,
+    pdf_similarity_score: pdfSimilarityScore,
+    ai_reasoning_score: aiReasoningScore,
+    section_breakdown: sectionBreakdown,
+    seniority_fit: seniorityFit,
+    scoring_version: MATCH_SCORING_VERSION,
     technical_alignment: subScores.skills,
     role_fit: roleFit,
     domain_alignment: Math.round(domainAlignment * 100),
@@ -1265,6 +1932,12 @@ function formatDomainLabel(domain: RoleDomain): string {
       return "Digital Marketing & Growth";
     case "customer_ops":
       return "Customer Success & Support";
+    case "sales_bd":
+      return "Sales & Business Development";
+    case "healthcare":
+      return "Healthcare & Clinical";
+    case "hospitality_service":
+      return "Hospitality & Food Service";
     default:
       return "General";
   }

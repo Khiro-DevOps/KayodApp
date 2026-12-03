@@ -16,12 +16,19 @@ interface ResumeBuilderModalProps {
   resumes: Resume[];
   profile: Profile | null;
   prefill?: ResumePrefill;
+  aiGenerationsUsed?: number;
 }
 
-export default function ResumeBuilderModal({ resumes, profile, prefill }: ResumeBuilderModalProps) {
+export default function ResumeBuilderModal({
+  resumes,
+  profile,
+  prefill,
+  aiGenerationsUsed = 0,
+}: ResumeBuilderModalProps) {
   const [isOpen, setIsOpen] = useState(false);
   const resumeCount = resumes.length;
   const isLimitReached = resumeCount >= 3;
+  const isAiExhausted = aiGenerationsUsed >= 3;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -54,16 +61,25 @@ export default function ResumeBuilderModal({ resumes, profile, prefill }: Resume
                   <h2 className="text-lg font-semibold text-text-primary">Build your resume</h2>
                   <span
                     className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+                      isAiExhausted
+                        ? "border-amber-200 bg-amber-50 text-amber-800"
+                        : "border-indigo-200 bg-indigo-50 text-indigo-800"
+                    }`}
+                  >
+                    AI Resume Generations: {aiGenerationsUsed} / 3 Used
+                  </span>
+                  <span
+                    className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
                       isLimitReached
                         ? "border-amber-200 bg-amber-50 text-amber-800"
                         : "border-slate-200 bg-slate-100 text-slate-700"
                     }`}
                   >
-                    {resumeCount} / 3 Resumes Used
+                    Saved Resumes: {resumeCount} / 3 Slots
                   </span>
                 </div>
                 <p className="text-sm text-text-secondary">
-                  You can store up to 3 resumes at a time. Delete an existing resume to free up a slot.
+                  Applicants get 3 AI-assisted generations per account and can always upload their own PDF resumes directly anytime.
                 </p>
               </div>
               <button
@@ -75,7 +91,12 @@ export default function ResumeBuilderModal({ resumes, profile, prefill }: Resume
                 <span className="material-symbols-outlined text-[20px]">close</span>
               </button>
             </div>
-            <ResumeBuilderClient resumes={resumes} profile={profile} prefill={prefill} />
+            <ResumeBuilderClient
+              resumes={resumes}
+              profile={profile}
+              prefill={prefill}
+              aiGenerationsUsed={aiGenerationsUsed}
+            />
           </div>
         </div>
       )}

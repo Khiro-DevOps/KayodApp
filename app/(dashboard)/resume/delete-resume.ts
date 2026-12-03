@@ -5,6 +5,7 @@ import { getAdminClient } from "@/lib/supabase/admin";
 import { getObjectPathFromPublicUrl, getResumeBucketName } from "@/lib/supabase/storage";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { invalidateStaleMatchScores } from "@/lib/matching-cache";
 
 export async function deleteResume(formData: FormData) {
   const supabase = await createClient();
@@ -75,6 +76,13 @@ export async function deleteResume(formData: FormData) {
     throw new Error(`Failed to delete resume: ${deleteError.message}`);
   }
 
+  await invalidateStaleMatchScores({
+    applicantId: user.id,
+    clearApplicationScores: true,
+  });
+
   revalidatePath("/resume");
+  revalidatePath("/applicant/resume");
   revalidatePath("/jobs");
+  revalidatePath("/applicant/jobs");
 }

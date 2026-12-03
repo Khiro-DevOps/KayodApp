@@ -2,32 +2,45 @@ import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { getResumeBucketName } from "@/lib/supabase/storage";
 import { NextResponse } from "next/server";
-import { generateResumeSectionsWithFallback, ResumeOutput } from "@/lib/gemini";
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import {
+  generateResumeSectionsWithFallback,
+  type GroundedExperienceEntry,
+  type ResumeOutput,
+} from "@/lib/gemini";
+import {
+  buildKayodSignatureDataFromOutput,
+  generateKayodSignatureHtml,
+  generateKayodSignaturePdf,
+} from "@/lib/kayod-resume-pdf";
+import { consumeAiResumeGeneration, getAiResumeQuota } from "@/lib/resume-quota";
+import { invalidateStaleMatchScores } from "@/lib/matching-cache";
 
 interface ResumeInput {
   resumeName: string;
   fullName: string;
+  credentialTitle?: string;
   email: string;
   phone: string;
   location: string;
   summary: string;
   experience: string;
+  experienceEntries?: GroundedExperienceEntry[];
+  isFreshGraduate?: boolean;
+  academicAchievements?: string;
+  capstone?: {
+    title?: string;
+    role?: string;
+    deliverables?: string;
+  };
+  ojt?: {
+    company?: string;
+    role?: string;
+    dateRange?: string;
+    tasks?: string;
+  };
   education: string;
   skills: string;
   certifications?: string;
-}
-
-interface ResumePdfPayload {
-  fullName: string;
-  location: string;
-  email: string;
-  phone: string;
-  summary: string;
-  experience: string[];
-  education: string[];
-  skills: string[];
-  certifications: string[];
 }
 
 function deriveFallbackFirstName(email: string | null | undefined): string {
@@ -44,210 +57,52 @@ function normalizeFileName(input: string) {
     .slice(0, 60);
 }
 
-function wrapText(text: string, maxCharsPerLine = 90): string[] {
-  const words = text.split(/\s+/).filter(Boolean);
-  const lines: string[] = [];
-  let current = "";
-
-  for (const word of words) {
-    const candidate = current ? `${current} ${word}` : word;
-    if (candidate.length > maxCharsPerLine) {
-      if (current) lines.push(current);
-      current = word;
-    } else {
-      current = candidate;
-    }
-  }
-
-  if (current) lines.push(current);
-  return lines.length > 0 ? lines : [""];
-}
-
-async function generateResumePdf(payload: ResumePdfPayload) {
-  const pdfDoc = await PDFDocument.create();
-  const page = pdfDoc.addPage([612, 792]); // Letter size
-  const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
-  const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-
-  const marginX = 50;
-  let cursorY = 750;
-  const lineHeight = 14;
-
-  const drawLine = (text: string, size = 11, isBold = false, color = rgb(0.12, 0.12, 0.12)) => {
-    page.drawText(text, {
-      x: marginX,
-      y: cursorY,
-      size,
-      font: isBold ? boldFont : font,
-      color,
-    });
-    cursorY -= lineHeight;
-  };
-
-  const drawSection = (title: string, lines: string[]) => {
-    cursorY -= 6;
-    drawLine(title, 12, true, rgb(0, 0.29, 0.63));
-    for (const line of lines) {
-      for (const wrapped of wrapText(line, 92)) {
-        drawLine(wrapped);
-      }
-    }
-    cursorY -= 4;
-  };
-
-  drawLine(payload.fullName.toUpperCase(), 20, true);
-  drawLine(`${payload.location} | ${payload.email} | ${payload.phone}`, 10, false, rgb(0.32, 0.32, 0.32));
-
-  drawSection("PROFESSIONAL SUMMARY", wrapText(payload.summary, 95));
-  drawSection("PROFESSIONAL EXPERIENCE", payload.experience);
-  drawSection("EDUCATION", payload.education);
-  drawSection("SKILLS", [payload.skills.join(" | ")]);
-
-  if (payload.certifications.length > 0) {
-    drawSection("CERTIFICATIONS", [payload.certifications.join(" | ")]);
-  }
-
-  return pdfDoc.save();
-}
-
-function generateATSFriendlyResume(data: ResumeInput) {
-  const skillsArray = data.skills
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-  const certificationsArray = data.certifications
-    ? data.certifications
-        .split(",")
-        .map((c) => c.trim())
-        .filter(Boolean)
-    : [];
-
-  return `
-${data.fullName.toUpperCase()}
-${data.location} | ${data.email} | ${data.phone}
-
-PROFESSIONAL SUMMARY
-${data.summary}
-
-PROFESSIONAL EXPERIENCE
-${data.experience}
-
-EDUCATION
-${data.education}
-
-SKILLS
-${skillsArray.join(" | ")}
-${certificationsArray.length > 0 ? `\nCERTIFICATIONS\n${certificationsArray.join(" | ")}` : ""}
-`.trim();
-}
-
-// FIXED: Maps correctly to the array of objects returned by gemini.ts
 function generateATSFriendlyResumeFromAi(data: ResumeInput, generated: ResumeOutput) {
   const expText = generated.experience
-    .map((e) => `${e.title.toUpperCase()} | ${e.company} | ${e.dateRange}\n${e.bullets.map((b) => `• ${b}`).join("\n")}`)
+    .map(
+      (e) =>
+        `${e.title.toUpperCase()} | ${e.company} | ${e.dateRange}\n${e.bullets.map((b) => `• ${b}`).join("\n")}`
+    )
     .join("\n\n");
 
   const eduText = generated.education
-    .map((e) => `${e.degree} — ${e.institution} (${e.graduationYear})${e.honors ? ` | ${e.honors}` : ""}`)
+    .map(
+      (e) =>
+        `${e.degree} — ${e.institution} (${e.graduationYear})${e.honors ? ` | ${e.honors}` : ""}`
+    )
     .join("\n\n");
+
+  const achievementsText =
+    generated.academicAchievements && generated.academicAchievements.length > 0
+      ? `\nACADEMIC ACHIEVEMENTS\n${generated.academicAchievements.join(" | ")}`
+      : "";
 
   return `
 ${data.fullName.toUpperCase()}
-${data.location} | ${data.email} | ${data.phone}
+${data.credentialTitle ? `${data.credentialTitle}\n` : ""}${data.location} | ${data.email} | ${data.phone}
 
 PROFESSIONAL SUMMARY
 ${generated.professionalSummary}
 
-PROFESSIONAL EXPERIENCE
+WORK EXPERIENCES
 ${expText}
-
-EDUCATION
-${eduText}
 
 SKILLS
 ${generated.skills.join(" | ")}
-${generated.certifications.length > 0 ? `\nCERTIFICATIONS\n${generated.certifications.join(" | ")}` : ""}
+${generated.certifications.length > 0 ? `\nCERTIFICATIONS & ELIGIBILITY\n${generated.certifications.join(" | ")}` : ""}
+
+EDUCATION
+${eduText}${achievementsText}
 `.trim();
-}
-
-// FIXED: Adjusted to correctly parse object fields into HTML
-function generateResumeHTML(data: ResumeInput, ai?: ResumeOutput): string {
-  const summary = ai?.professionalSummary ?? data.summary;
-  
-  const experience = ai
-    ? ai.experience.map((e) => `<strong>${e.title}</strong> | ${e.company} | ${e.dateRange}<br/>` + e.bullets.map((b) => `• ${b}`).join("<br/>")).join("<br/><br/>")
-    : data.experience.replace(/\n/g, "<br>");
-    
-  const education = ai
-    ? ai.education.map((e) => `<strong>${e.degree}</strong> — ${e.institution} (${e.graduationYear})` + (e.honors ? `<br/><em>${e.honors}</em>` : "")).join("<br/><br/>")
-    : data.education.replace(/\n/g, "<br>");
-    
-  const skillsArray = ai?.skills ?? data.skills.split(",").map(s => s.trim()).filter(Boolean);
-  const certificationsArray = ai?.certifications ?? (data.certifications
-    ? data.certifications.split(",").map(c => c.trim()).filter(Boolean)
-    : []);
-
-  return `
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <meta charset="UTF-8">
-      <style>
-        * { margin: 0; padding: 0; }
-        body { font-family: 'Segoe UI', Arial, sans-serif; line-height: 1.6; color: #333; background: white; }
-        .container { max-width: 8.5in; height: 11in; margin: 0 auto; padding: 40px; background: white; }
-        .header { border-bottom: 3px solid #0066cc; padding-bottom: 15px; margin-bottom: 20px; }
-        .name { font-size: 28px; font-weight: bold; color: #000; margin-bottom: 5px; }
-        .contact { font-size: 11px; color: #555; }
-        .section { margin-bottom: 15px; }
-        .section-title { font-size: 14px; font-weight: bold; color: white; background: #0066cc; padding: 5px 10px; margin-bottom: 8px; }
-        .section-content { font-size: 11px; margin-left: 10px; }
-        .skills-list { display: flex; flex-wrap: wrap; gap: 10px; margin-left: 10px; }
-        .skill-tag { background: #e8f0fe; color: #0066cc; padding: 3px 8px; border-radius: 3px; font-size: 11px; }
-      </style>
-    </head>
-    <body>
-      <div class="container">
-        <div class="header">
-          <div class="name">${data.fullName}</div>
-          <div class="contact">${data.location} | ${data.email} | ${data.phone}</div>
-        </div>
-        <div class="section">
-          <div class="section-title">PROFESSIONAL SUMMARY</div>
-          <div class="section-content">${summary}</div>
-        </div>
-        <div class="section">
-          <div class="section-title">PROFESSIONAL EXPERIENCE</div>
-          <div class="section-content">${experience}</div>
-        </div>
-        <div class="section">
-          <div class="section-title">EDUCATION</div>
-          <div class="section-content">${education}</div>
-        </div>
-        <div class="section">
-          <div class="section-title">SKILLS</div>
-          <div class="skills-list">
-            ${skillsArray.map(skill => `<div class="skill-tag">${skill}</div>`).join("")}
-          </div>
-        </div>
-        ${certificationsArray.length > 0 ? `
-        <div class="section">
-          <div class="section-title">CERTIFICATIONS</div>
-          <div class="section-content">
-            ${certificationsArray.map(cert => `<div style="margin-bottom:5px;">• ${cert}</div>`).join("")}
-          </div>
-        </div>` : ""}
-      </div>
-    </body>
-    </html>
-  `;
 }
 
 export async function POST(request: Request) {
   try {
     const supabase = await createClient();
     const resumeBucketName = getResumeBucketName();
-    const { data: { user } } = await supabase.auth.getUser();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
 
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -293,8 +148,39 @@ export async function POST(request: Request) {
 
     const body = (await request.json()) as ResumeInput;
 
-    if (!body.resumeName || !body.fullName || !body.email || !body.phone || !body.location || !body.summary || !body.experience || !body.education || !body.skills) {
-      return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
+    const hasStructuredExp =
+      Array.isArray(body.experienceEntries) &&
+      body.experienceEntries.some(
+        (e) => e.title?.trim() || e.company?.trim() || e.duties?.trim()
+      );
+    const hasFreshGradGrounding =
+      Boolean(body.isFreshGraduate) &&
+      Boolean(
+        body.academicAchievements?.trim() ||
+          body.capstone?.title?.trim() ||
+          body.capstone?.deliverables?.trim() ||
+          body.ojt?.company?.trim() ||
+          body.ojt?.tasks?.trim()
+      );
+
+    if (
+      !body.resumeName ||
+      !body.fullName ||
+      !body.email ||
+      !body.phone ||
+      !body.location ||
+      !body.summary ||
+      (!body.experience?.trim() && !hasStructuredExp && !hasFreshGradGrounding) ||
+      !body.education ||
+      !body.skills
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Missing required fields. Provide role title, company, date range, and duties (or fresh-graduate OJT/capstone/achievements).",
+        },
+        { status: 400 }
+      );
     }
 
     const { count: existingResumeCount, error: countError } = await supabase
@@ -316,63 +202,87 @@ export async function POST(request: Request) {
       );
     }
 
-    const { sections: aiGeneratedSections, model: usedModel } =
+    // Enforce persistent 3-generation AI limit
+    const preQuota = await getAiResumeQuota(user.id);
+    if (preQuota.exhausted) {
+      return NextResponse.json(
+        {
+          error:
+            "You have reached your 3 AI-assisted resume generations limit. You can still upload your own static PDF resume directly anytime.",
+          code: "AI_QUOTA_EXCEEDED",
+          aiQuota: preQuota,
+        },
+        { status: 429 }
+      );
+    }
+
+    const { sections: aiGeneratedSections, model: usedModel, usedFallback } =
       await generateResumeSectionsWithFallback(body);
 
-    const atsResumeText = aiGeneratedSections
-      ? generateATSFriendlyResumeFromAi(body, aiGeneratedSections)
-      : generateATSFriendlyResume(body);
+    let updatedQuota = preQuota;
+    if (!usedFallback) {
+      const consumed = await consumeAiResumeGeneration(user.id);
+      if (!consumed.allowed) {
+        return NextResponse.json(
+          {
+            error:
+              "You have reached your 3 AI-assisted resume generations limit. You can still upload your own static PDF resume directly anytime.",
+            code: "AI_QUOTA_EXCEEDED",
+            aiQuota: consumed.quota,
+          },
+          { status: 429 }
+        );
+      }
+      updatedQuota = consumed.quota;
+    }
 
-    const resumeHTML = generateResumeHTML(body, aiGeneratedSections);
+    const atsResumeText = generateATSFriendlyResumeFromAi(body, aiGeneratedSections);
+
+    const academicAchievementsList = body.academicAchievements
+      ? body.academicAchievements
+          .split(/[,;\n]+/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : aiGeneratedSections.academicAchievements ?? [];
+
+    const signatureData = buildKayodSignatureDataFromOutput({
+      fullName: body.fullName,
+      credentialTitle: body.credentialTitle?.trim() || aiGeneratedSections.credentialTitle || null,
+      location: body.location,
+      email: body.email,
+      phone: body.phone,
+      output: aiGeneratedSections,
+      academicAchievements: academicAchievementsList,
+    });
+
+    // Clean HTML for in-app preview (zero watermark)
+    const resumeHTML = generateKayodSignatureHtml(signatureData);
     const previewUrl = `data:text/html;charset=utf-8,${encodeURIComponent(resumeHTML)}`;
 
-    // Prepare arrays for PDF Payload line wrapping
-    const formatPdfExperience = () => {
-      if (!aiGeneratedSections) return body.experience.split("\n").map(s => s.trim()).filter(Boolean);
-      return aiGeneratedSections.experience.flatMap((e) => [
-        `${e.title} | ${e.company} | ${e.dateRange}`,
-        ...e.bullets.map((b) => `• ${b}`),
-        "" // Add empty line for spacing between entries
-      ]);
-    };
+    // Clean PDF stored in Supabase; download endpoint stamps the download-only watermark
+    const pdfBytes = await generateKayodSignaturePdf(signatureData);
 
-    const formatPdfEducation = () => {
-      if (!aiGeneratedSections) return body.education.split("\n").map(s => s.trim()).filter(Boolean);
-      return aiGeneratedSections.education.flatMap((e) => [
-        `${e.degree} — ${e.institution} (${e.graduationYear})`,
-        ...(e.honors ? [e.honors] : []),
-        ""
-      ]);
-    };
-
-    // Prepare structured data matching the DB expectations
     const resumeData = {
+      source: "kayod_ai_builder",
+      credentialTitle: body.credentialTitle?.trim() || null,
+      isFreshGraduate: Boolean(body.isFreshGraduate),
+      academicAchievements: body.academicAchievements?.trim() || null,
+      capstone: body.capstone ?? null,
+      ojt: body.ojt ?? null,
+      experienceEntries: body.experienceEntries ?? null,
       personal_info: {
         full_name: body.fullName,
         email: body.email,
         phone: body.phone,
         location: body.location,
       },
-      summary: aiGeneratedSections?.professionalSummary ?? body.summary,
-      experience: aiGeneratedSections?.experience ?? body.experience.split("\n").map((s) => s.trim()).filter(Boolean),
-      education: aiGeneratedSections?.education ?? body.education.split("\n").map((s) => s.trim()).filter(Boolean),
-      skills: aiGeneratedSections?.skills ?? body.skills.split(",").map((s) => s.trim()).filter(Boolean),
-      certifications: aiGeneratedSections?.certifications ?? (body.certifications ? body.certifications.split(",").map((c) => c.trim()).filter(Boolean) : []),
+      summary: aiGeneratedSections.professionalSummary,
+      experience: aiGeneratedSections.experience,
+      education: aiGeneratedSections.education,
+      skills: aiGeneratedSections.skills,
+      certifications: aiGeneratedSections.certifications,
     };
 
-    const pdfPayload: ResumePdfPayload = {
-      fullName: body.fullName,
-      location: body.location,
-      email: body.email,
-      phone: body.phone,
-      summary: aiGeneratedSections?.professionalSummary ?? body.summary,
-      experience: formatPdfExperience(),
-      education: formatPdfEducation(),
-      skills: aiGeneratedSections?.skills ?? body.skills.split(",").map((s) => s.trim()).filter(Boolean),
-      certifications: aiGeneratedSections?.certifications ?? (body.certifications ? body.certifications.split(",").map((c) => c.trim()).filter(Boolean) : []),
-    };
-
-    const pdfBytes = await generateResumePdf(pdfPayload);
     const safeTitle = normalizeFileName(body.resumeName || body.fullName || "resume");
     const storagePath = `${user.id}/${Date.now()}_${safeTitle}.pdf`;
 
@@ -401,9 +311,10 @@ export async function POST(request: Request) {
         title: body.resumeName,
         input_data: resumeData,
         generated_content: {
+          template: "kayod-signature",
           ats_text: atsResumeText,
           html: resumeHTML,
-          ai_sections: aiGeneratedSections ?? null,
+          ai_sections: aiGeneratedSections,
         },
         content_text: atsResumeText,
         pdf_url: publicUrl,
@@ -416,6 +327,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Failed to create resume" }, { status: 500 });
     }
 
+    await invalidateStaleMatchScores({
+      applicantId: user.id,
+      clearApplicationScores: true,
+    });
+
     const { data: signedData } = await supabase.storage
       .from(resumeBucketName)
       .createSignedUrl(storagePath, 3600);
@@ -425,6 +341,7 @@ export async function POST(request: Request) {
       resume: data?.[0],
       previewUrl,
       pdfUrl: signedData?.signedUrl ?? null,
+      aiQuota: updatedQuota,
     });
   } catch (error) {
     console.error("Error in create-resume API:", error);

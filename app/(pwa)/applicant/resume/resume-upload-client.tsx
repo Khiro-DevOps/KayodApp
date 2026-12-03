@@ -5,16 +5,22 @@ import { useRouter } from "next/navigation";
 
 interface ResumeUploadClientProps {
   resumeCount?: number;
+  aiGenerationsUsed?: number;
 }
 
-export default function ResumeUploadClient({ resumeCount = 0 }: ResumeUploadClientProps) {
+export default function ResumeUploadClient({
+  resumeCount = 0,
+  aiGenerationsUsed = 0,
+}: ResumeUploadClientProps) {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
   const [selectedFileName, setSelectedFileName] = useState("");
+  const [useAi, setUseAi] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
   const isLimitReached = resumeCount >= 3;
+  const isAiExhausted = aiGenerationsUsed >= 3;
 
   async function handleUpload(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -36,6 +42,7 @@ export default function ResumeUploadClient({ resumeCount = 0 }: ResumeUploadClie
     try {
       const formData = new FormData();
       formData.append("file", file);
+      formData.append("use_ai", useAi && !isAiExhausted ? "true" : "false");
 
       const res = await fetch("/api/upload-resume", {
         method: "POST",
@@ -91,13 +98,13 @@ export default function ResumeUploadClient({ resumeCount = 0 }: ResumeUploadClie
           </span>
         </div>
         <p className="text-sm text-text-secondary">
-          You can store up to 3 resumes at a time. Delete an existing resume to free up a slot.
+          Upload your own PDF resume directly anytime (0 AI quota used), or optionally enhance with Kayod AI ({aiGenerationsUsed} / 3 AI generations used).
         </p>
       </div>
 
       {isLimitReached && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-medium text-amber-900">
-          Maximum of 3 resumes reached. Delete an existing resume first.
+          Maximum of 3 saved resume slots reached. Delete an existing resume to free up a slot.
         </div>
       )}
 
@@ -128,6 +135,26 @@ export default function ResumeUploadClient({ resumeCount = 0 }: ResumeUploadClie
         </label>
 
         {selectedFileName && <p className="truncate text-xs text-text-secondary">Selected: {selectedFileName}</p>}
+
+        <label
+          className={`flex items-start gap-2 rounded-lg border border-border bg-white px-3 py-2 text-xs ${
+            isAiExhausted ? "opacity-60 cursor-not-allowed" : "cursor-pointer"
+          }`}
+        >
+          <input
+            type="checkbox"
+            checked={useAi && !isAiExhausted}
+            disabled={isAiExhausted || isLimitReached}
+            onChange={(e) => setUseAi(e.target.checked)}
+            className="mt-0.5 rounded border-slate-300 text-primary focus:ring-primary"
+          />
+          <span className="text-slate-700">
+            Format &amp; enhance with Kayod AI (uses 1 of 3 AI generations).{" "}
+            {isAiExhausted
+              ? "AI quota reached — direct static PDF upload remains available."
+              : "Leave unchecked for direct PDF upload."}
+          </span>
+        </label>
 
         {error && <p className="text-xs text-danger">{error}</p>}
         {success && (

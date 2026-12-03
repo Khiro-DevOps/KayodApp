@@ -54,6 +54,14 @@ export default function ResumePreviewModal({
 
   if (!resume) return null;
 
+  const cleanHtml =
+    resume.generated_content &&
+    typeof (resume.generated_content as Record<string, unknown>).html === "string"
+      ? ((resume.generated_content as Record<string, unknown>).html as string)
+      : null;
+
+  const downloadEndpoint = `/api/resume/${resume.id}/download`;
+
   return (
     <div
       className="fixed inset-0 z-[100] flex items-center justify-center bg-[#1E1B4B]/45 p-4 sm:p-8 backdrop-blur-xs"
@@ -97,7 +105,15 @@ export default function ResumePreviewModal({
 
         {/* Content */}
         <div className="max-h-[calc(90vh-120px)] overflow-auto">
-          {loading ? (
+          {cleanHtml ? (
+            <div className="bg-white">
+              <iframe
+                srcDoc={cleanHtml}
+                className="h-[calc(90vh-120px)] w-full border-0"
+                title={`Resume preview: ${resume.title}`}
+              />
+            </div>
+          ) : loading ? (
             <div className="flex items-center justify-center p-12">
               <div className="text-center">
                 <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-border border-t-primary" />
@@ -156,10 +172,10 @@ export default function ResumePreviewModal({
         </div>
 
         {/* Footer with Download Link */}
-        {signedUrl && (
+        {(signedUrl || cleanHtml || resume.pdf_url) && (
           <div className="border-t border-border bg-gray-50 px-6 py-3">
             <a
-              href={signedUrl}
+              href={downloadEndpoint}
               download={`${resume.title || "resume"}.pdf`}
               className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90 transition-colors"
             >

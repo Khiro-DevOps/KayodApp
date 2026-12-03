@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { NextResponse } from "next/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { getResumeBucketName } from "@/lib/supabase/storage";
+import { invalidateStaleMatchScores } from "@/lib/matching-cache";
 
 export async function DELETE(request: Request) {
   const supabase = await createClient();
@@ -93,6 +94,11 @@ export async function DELETE(request: Request) {
       
       await admin.storage.from(bucketName).remove([resume.file_path]);
     }
+
+    await invalidateStaleMatchScores({
+      applicantId: user.id,
+      clearApplicationScores: true,
+    });
 
     return NextResponse.json(
       { message: "Resume deleted successfully" },

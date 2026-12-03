@@ -1,6 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { NextResponse } from "next/server";
 import { tailorResume } from "@/lib/gemini";
+import { consumeAiResumeGeneration, getAiResumeQuota } from "@/lib/resume-quota";
+import { invalidateStaleMatchScores } from "@/lib/matching-cache";
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -80,19 +82,38 @@ export async function POST(request: Request) {
     .filter(Boolean)
     .join("\n\n");
 
-  // Check if Gemini API key is configured
-  if (!process.env.GEMINI_API_KEY || process.env.GEMINI_API_KEY === "your-gemini-api-key-here") {
+  // Enforce persistent 3-generation AI limit
+  const preQuota = await getAiResumeQuota(user.id);
+  if (preQuota.exhausted) {
     return NextResponse.json(
-      { error: "Gemini API key is not configured. Please set GEMINI_API_KEY in .env.local" },
-      { status: 500 }
+      {
+        error:
+          "You have reached your 3 AI-assisted resume generations limit. You can still upload your own static PDF resume directly anytime.",
+        code: "AI_QUOTA_EXCEEDED",
+        aiQuota: preQuota,
+      },
+      { status: 429 }
     );
   }
 
   try {
-    const { tailoredResume, keywords } = await tailorResume(
+    const { tailoredResume, keywords, missingSkills } = await tailorResume(
       resume.content_text,
       jobDescription
     );
+
+    const consumed = await consumeAiResumeGeneration(user.id);
+    if (!consumed.allowed) {
+      return NextResponse.json(
+        {
+          error:
+            "You have reached your 3 AI-assisted resume generations limit. You can still upload your own static PDF resume directly anytime.",
+          code: "AI_QUOTA_EXCEEDED",
+          aiQuota: consumed.quota,
+        },
+        { status: 429 }
+      );
+    }
 
     // Determine the next version number for this resume
     const { data: lastVersion, error: versionError } = await supabase
@@ -121,7 +142,7 @@ export async function POST(request: Request) {
         change_source: "tailor",
         job_listing_id,
         content_text: tailoredResume,
-        generated_content: { keywords },
+        generated_content: { keywords, missingSkills },
         created_by: user.id,
       })
       .select()
@@ -134,14 +155,22 @@ export async function POST(request: Request) {
       );
     }
 
+    await invalidateStaleMatchScores({
+      applicantId: user.id,
+      jobId: job_listing_id,
+      clearApplicationScores: true,
+    });
+
     return NextResponse.json(
       {
         tailored_resume: {
           id: saved.id,
           tailored_text: saved.content_text,
           keywords,
+          missingSkills,
           created_at: saved.created_at,
         },
+        aiQuota: consumed.quota,
       },
       { status: 201 }
     );

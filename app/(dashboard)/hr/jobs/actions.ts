@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { invalidateStaleMatchScores } from "@/lib/matching-cache";
 import { type OfferLetterSettings } from "@/lib/docuseal";
 import {
   buildSuggestedRolePolicies,
@@ -665,8 +666,10 @@ export async function updateJob(formData: FormData) {
   }
 
   await saveJobRequiredDocuments(jobId, requiredDocumentsJson);
+  await invalidateStaleMatchScores({ jobId, clearApplicationScores: true });
 
   revalidatePath("/jobs");
+  revalidatePath("/applicant/jobs");
   revalidatePath("/hr/jobs");
   revalidatePath(`/hr/jobs/${jobId}`);
   redirect("/hr/jobs");
@@ -695,7 +698,10 @@ export async function deleteJob(formData: FormData) {
     redirect(`/hr/jobs/${jobId}/edit?error=${encodeURIComponent(error.message)}`);
   }
 
+  await invalidateStaleMatchScores({ jobId, clearApplicationScores: true });
+
   revalidatePath("/jobs");
+  revalidatePath("/applicant/jobs");
   revalidatePath("/hr/jobs");
   redirect("/hr/jobs");
 }

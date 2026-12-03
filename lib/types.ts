@@ -142,6 +142,7 @@ export interface Profile {
   tenant_id?: string | null;
   email_notifications?: boolean;
   push_notifications?: boolean;
+  ai_resume_generations_used?: number;
   created_at: string;
   updated_at: string;
   full_name?: string;
