@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createClient } from "@/lib/supabase/client";
 import NotificationBell from "@/components/notifications/notification-bell";
 import InterviewReminderListener from "@/components/notifications/interview-reminder-listener";
+import { NotificationsProvider } from "@/components/shared/NotificationsProvider";
 import { AmbientCanvas } from "@/components/ui/option-b-surfaces";
 import { PwaShellContext, type PwaNavItem } from "@/components/layout/pwa-shell";
 
@@ -26,6 +27,7 @@ function isActiveNavItem(pathname: string, item: PwaNavItem) {
 
 export interface ApplicantShellProps {
   children: ReactNode;
+  userId?: string | null;
   initialDisplayName: string;
   initialUserInitials: string;
   initialAvatarUrl?: string | null;
@@ -33,12 +35,14 @@ export interface ApplicantShellProps {
 
 export default function ApplicantShell({
   children,
+  userId = null,
   initialDisplayName,
   initialUserInitials,
   initialAvatarUrl = null,
 }: ApplicantShellProps) {
   const pathname = usePathname() ?? "";
   const isInterviewRoom = /^\/applicant\/interviews\/[^/]+\/room(?:\/|$)/.test(pathname);
+  const isNotificationsRoute = pathname === "/applicant/notifications" || pathname.endsWith("/notifications");
 
   const [displayName, setDisplayName] = useState(initialDisplayName);
   const [initials, setInitials] = useState(initialUserInitials);
@@ -106,14 +110,15 @@ export default function ApplicantShell({
   }
 
   return (
+    <NotificationsProvider userId={userId} portalScope="applicant">
     <PwaShellContext.Provider value={true}>
       <div className="h-screen h-dvh overflow-hidden flex flex-col bg-[#F5F6FB] text-[#1E1B4B] antialiased">
-        {/* Top Navigation Header (Matches HR Header Pattern + Scroll-Aware Glass) */}
+        {/* Top Navigation Header (Solid #1E1B4B at all scroll positions) */}
         <header
-          className={`sticky top-0 z-40 h-[56px] w-full text-white flex items-center justify-between px-4 sm:px-6 shrink-0 transition-all duration-200 ${
+          className={`sticky top-0 z-40 h-[56px] w-full bg-[#1E1B4B] text-white flex items-center justify-between px-4 sm:px-6 shrink-0 transition-shadow duration-200 ${
             isScrolled
-              ? "bg-[#1E1B4B]/92 backdrop-blur-xl border-b border-white/10 shadow-[0_10px_28px_-8px_rgba(15,12,41,0.38)]"
-              : "bg-[#1E1B4B] border-b-0 shadow-none"
+              ? "border-b border-white/10 shadow-[0_10px_28px_-8px_rgba(15,12,41,0.38)]"
+              : "border-b-0 shadow-none"
           }`}
         >
           <div className="flex min-w-0 items-center gap-3">
@@ -290,41 +295,48 @@ export default function ApplicantShell({
             className="relative flex-1 w-full min-w-0 min-h-0 overflow-y-auto overflow-x-hidden bg-[#F5F6FB] scrollbar-none"
           >
             <AmbientCanvas />
-            <div className="relative z-10 w-full min-w-0 px-4 pt-0 pb-28 space-y-4 lg:px-8 lg:py-7 lg:space-y-6">
+            <div
+              className={`relative z-10 w-full min-w-0 px-4 space-y-4 lg:px-8 lg:py-7 lg:space-y-6 ${
+                isNotificationsRoute ? "pt-4 pb-8" : "pt-0 pb-28"
+              }`}
+            >
               {children}
             </div>
           </main>
 
-          {/* Floating Frosted Glass Bottom Navigation Dock (< lg) */}
-          <nav
-            aria-label="Mobile navigation"
-            className="lg:hidden fixed bottom-3 inset-x-4 z-40 rounded-full border border-[#1E1B4B]/10 bg-white/85 backdrop-blur-xl shadow-[0_12px_32px_-8px_rgba(30,27,75,0.18)] px-2 py-1.5 flex items-center justify-around gap-1"
-          >
-            {APPLICANT_NAV_ITEMS.map((item) => {
-              const isActive = isActiveNavItem(pathname, item);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={`flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-full px-1 py-1 text-[10px] transition-all duration-200 ${
-                    isActive
-                      ? "bg-[#ECEAF9] text-[#1E1B4B] font-bold"
-                      : "text-[#5B5896] font-medium hover:text-[#1E1B4B]"
-                  }`}
-                >
-                  <span
-                    className="material-symbols-outlined text-[20px]"
-                    style={{ fontVariationSettings: isActive ? "'FILL' 1" : "'FILL' 0" }}
+          {/* Floating Frosted Glass Bottom Navigation Dock (< lg, hidden on /notifications) */}
+          {!isNotificationsRoute && (
+            <nav
+              aria-label="Mobile navigation"
+              className="lg:hidden fixed bottom-3 inset-x-4 z-40 rounded-full border border-[#1E1B4B]/10 bg-white/85 backdrop-blur-xl shadow-[0_12px_32px_-8px_rgba(30,27,75,0.18)] px-2 py-1.5 flex items-center justify-around gap-1"
+            >
+              {APPLICANT_NAV_ITEMS.map((item) => {
+                const isActive = isActiveNavItem(pathname, item);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={`flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-full px-1 py-1 text-[10px] transition-all duration-200 ${
+                      isActive
+                        ? "bg-[#ECEAF9] text-[#1E1B4B] font-bold"
+                        : "text-[#5B5896] font-medium hover:text-[#1E1B4B]"
+                    }`}
                   >
-                    {item.icon}
-                  </span>
-                  <span className="truncate leading-none">{item.label}</span>
-                </Link>
-              );
-            })}
-          </nav>
+                    <span
+                      className="material-symbols-outlined text-[20px]"
+                      style={{ fontVariationSettings: isActive ? "'FILL' 1" : "'FILL' 0" }}
+                    >
+                      {item.icon}
+                    </span>
+                    <span className="truncate leading-none">{item.label}</span>
+                  </Link>
+                );
+              })}
+            </nav>
+          )}
         </div>
       </div>
     </PwaShellContext.Provider>
+    </NotificationsProvider>
   );
 }

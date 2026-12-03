@@ -13,6 +13,11 @@ import {
   validateAndClassifyOvertimeRequest,
 } from "@/lib/shift-calculations";
 import { resolveEffectiveShiftWindow } from "@/lib/attendance-absent";
+import {
+  resolveHrNotificationRecipients,
+  sendNotification,
+  sendNotifications,
+} from "@/lib/notifications";
 
 export type ClockInPayload = {
   latitude: number;
@@ -1223,26 +1228,24 @@ export async function submitAttendanceCorrectionAction(
   const employeeName =
     [empProfile?.first_name, empProfile?.last_name].filter(Boolean).join(" ").trim() || "An employee";
 
-  let hrQuery = supabaseAdmin
-    .from("profiles")
-    .select("id, tenant_id")
-    .in("role", ["hr_manager", "hr", "admin"]);
-
-  if (employee.tenant_id) {
-    hrQuery = hrQuery.or(`tenant_id.eq.${employee.tenant_id},tenant_id.is.null`);
-  }
-
-  const { data: hrProfiles } = await hrQuery;
-  if (hrProfiles && hrProfiles.length > 0) {
-    const notificationRows = hrProfiles.map((hr) => ({
-      recipient_id: hr.id,
-      sender_id: user.id,
-      type: "general" as const,
-      title: "Attendance Correction Request",
-      body: `${employeeName} submitted a ${correctionType} correction for ${targetDate}.`,
-      action_url: "/hr/attendance",
-    }));
-    await supabaseAdmin.from("notifications").insert(notificationRows);
+  const hrRecipientIds = await resolveHrNotificationRecipients({
+    tenantId: employee.tenant_id,
+    domain: "attendance",
+    excludeUserId: user.id,
+  });
+  if (hrRecipientIds.length > 0) {
+    await sendNotifications(
+      hrRecipientIds.map((recipientId) => ({
+        recipientId,
+        senderId: user.id,
+        type: "general",
+        portalScope: "hr",
+        title: "Attendance Correction Request",
+        body: `${employeeName} submitted a ${correctionType} correction for ${targetDate}.`,
+        actionUrl: "/hr/attendance",
+      })),
+      "submitAttendanceCorrectionAction"
+    );
   }
 
   revalidatePath("/employee/schedule");
@@ -1427,36 +1430,35 @@ export async function submitOvertimeRequestAction(
       .maybeSingle<{ profile_id: string | null }>();
 
     if (supRow?.profile_id && supRow.profile_id !== user.id) {
-      await supabaseAdmin.from("notifications").insert({
-        recipient_id: supRow.profile_id,
-        sender_id: user.id,
-        type: "general" as const,
+      await sendNotification({
+        recipientId: supRow.profile_id,
+        senderId: user.id,
+        type: "general",
+        portalScope: "employee",
         title: "Team Overtime Request Pending Review",
         body: `${employeeName} requested overtime on ${workDate} (${startTime}–${endTime}). Review and forward to HR.`,
-        action_url: "/employee/team",
+        actionUrl: "/employee/team",
+        actionName: "submitOvertimeRequestAction",
       });
     }
   } else {
-    let hrQuery = supabaseAdmin
-      .from("profiles")
-      .select("id, tenant_id, hr_role, is_tenant_owner")
-      .in("role", ["hr_manager", "hr", "admin"]);
-
-    if (employee.tenant_id) {
-      hrQuery = hrQuery.or(`tenant_id.eq.${employee.tenant_id},tenant_id.is.null`);
-    }
-
-    const { data: hrProfiles } = await hrQuery;
-    if (hrProfiles && hrProfiles.length > 0) {
-      await supabaseAdmin.from("notifications").insert(
-        hrProfiles.map((hr) => ({
-          recipient_id: hr.id,
-          sender_id: user.id,
-          type: "general" as const,
+    const hrRecipientIds = await resolveHrNotificationRecipients({
+      tenantId: employee.tenant_id,
+      domain: "attendance",
+      excludeUserId: user.id,
+    });
+    if (hrRecipientIds.length > 0) {
+      await sendNotifications(
+        hrRecipientIds.map((recipientId) => ({
+          recipientId,
+          senderId: user.id,
+          type: "general",
+          portalScope: "hr",
           title: "Overtime Request Pending HR Approval",
           body: `${employeeName} requested rest-day overtime on ${workDate} (${startTime}–${endTime}).`,
-          action_url: "/hr/attendance",
-        }))
+          actionUrl: "/hr/attendance",
+        })),
+        "submitOvertimeRequestAction"
       );
     }
   }
@@ -1633,13 +1635,15 @@ export async function submitWorkModeRequestAction(
       .maybeSingle<{ profile_id: string | null }>();
 
     if (supRow?.profile_id && supRow.profile_id !== user.id) {
-      await supabaseAdmin.from("notifications").insert({
-        recipient_id: supRow.profile_id,
-        sender_id: user.id,
+      await sendNotification({
+        recipientId: supRow.profile_id,
+        senderId: user.id,
         type: "schedule_published",
+        portalScope: "employee",
         title: `Work Mode Change Request: ${employeeName}`,
         body: `${employeeName} requested ${modeLabel} on ${requestDate}. Reason: ${reason}`,
-        action_url: "/employee/team",
+        actionUrl: "/employee/team",
+        actionName: "submitWorkModeChangeRequestAction",
       });
     }
   }

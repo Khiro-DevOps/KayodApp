@@ -55,6 +55,7 @@ export default async function ApplicantLayout({
 
   return (
     <ApplicantShell
+      userId={user.id}
       initialDisplayName={displayName}
       initialUserInitials={userInitials}
       initialAvatarUrl={profile?.avatar_url ?? null}

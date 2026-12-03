@@ -3,7 +3,7 @@
 
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { getAdminClient } from "@/lib/supabase/admin";
+import { sendNotification } from "@/lib/notifications";
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -76,7 +76,11 @@ export async function POST(request: Request) {
     .eq("id", applicationId)
     .single();
 
-  const posting = (appWithJob?.job_postings as { created_by: string; title: string }[] | null)?.[0];
+  const rawPostings = appWithJob?.job_postings as
+    | { created_by?: string | null; title?: string | null }
+    | Array<{ created_by?: string | null; title?: string | null }>
+    | null;
+  const posting = Array.isArray(rawPostings) ? rawPostings[0] : rawPostings;
   const hrId = posting?.created_by;
   const jobTitle = posting?.title ?? "a position";
 
@@ -88,21 +92,21 @@ export async function POST(request: Request) {
       .single();
 
     const candidateName = candidateProfile
-      ? `${candidateProfile.first_name} ${candidateProfile.last_name}`
+      ? `${candidateProfile.first_name} ${candidateProfile.last_name}`.trim()
       : "A candidate";
 
     const preferenceLabel = preference === "online" ? "Online" : "In-Person";
 
-    const { error: notifError } = await getAdminClient().from("notifications").insert({
-      recipient_id: hrId,
+    await sendNotification({
+      recipientId: hrId,
+      senderId: user.id,
       type: "application_status_changed",
-      title: `Interview Preference Set`,
+      portalScope: "hr",
+      title: "Interview Preference Set",
       body: `${candidateName} has chosen ${preferenceLabel} for the ${jobTitle} interview. You can now schedule the interview.`,
-      action_url: "/hr/applicants",
+      actionUrl: "/hr/applicants",
+      actionName: "setInterviewPreference",
     });
-    if (notifError) {
-      console.error("set-preference: notification insert failed:", notifError.message);
-    }
   }
 
   return NextResponse.json({ success: true });

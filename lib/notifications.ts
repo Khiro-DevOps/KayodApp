@@ -31,7 +31,7 @@ export function toNotificationType(type: string): NotificationType {
     : "general";
 }
 
-interface SendNotificationParams {
+export interface SendNotificationParams {
   /** Kept for signature compatibility; inserts always use the admin client. */
   supabase?: SupabaseClient;
   recipientId: string;
@@ -45,35 +45,41 @@ interface SendNotificationParams {
   metadata?: Record<string, unknown>;
 }
 
-export async function sendNotification({
+function buildNotificationInsertRow({
   recipientId,
   type,
   title,
   body,
   actionUrl,
   senderId,
-  actionName = "sendNotification",
   portalScope,
   metadata,
-}: SendNotificationParams) {
+}: SendNotificationParams): Record<string, unknown> {
+  const resolvedScope = inferNotificationPortalScope({
+    portalScope,
+    actionUrl,
+    type,
+  });
+  return {
+    recipient_id: recipientId,
+    sender_id: senderId ?? null,
+    type: toNotificationType(type),
+    portal_scope: resolvedScope,
+    title,
+    body,
+    action_url: actionUrl ?? null,
+    is_read: false,
+    ...(metadata ? { metadata } : {}),
+  };
+}
+
+export async function sendNotification(params: SendNotificationParams) {
+  const { recipientId, actionName = "sendNotification" } = params;
+  if (!recipientId) return;
+
   try {
     const admin = getAdminClient();
-    const resolvedScope = inferNotificationPortalScope({
-      portalScope,
-      actionUrl,
-      type,
-    });
-    const payload: Record<string, unknown> = {
-      recipient_id: recipientId,
-      sender_id: senderId ?? null,
-      type: toNotificationType(type),
-      portal_scope: resolvedScope,
-      title,
-      body,
-      action_url: actionUrl ?? null,
-      is_read: false,
-      ...(metadata ? { metadata } : {}),
-    };
+    const payload = buildNotificationInsertRow(params);
 
     let { error } = await admin.from("notifications").insert(payload);
 
@@ -95,6 +101,49 @@ export async function sendNotification({
     }
   } catch (err) {
     console.error(`${actionName}: notification insert threw for recipient ${recipientId}:`, err);
+  }
+}
+
+export async function sendNotifications(
+  items: SendNotificationParams[],
+  actionName = "sendNotifications"
+) {
+  const validItems = items.filter((item) => Boolean(item.recipientId));
+  if (validItems.length === 0) return;
+  if (validItems.length === 1) {
+    await sendNotification({
+      ...validItems[0],
+      actionName: validItems[0].actionName ?? actionName,
+    });
+    return;
+  }
+
+  try {
+    const admin = getAdminClient();
+    const payloads = validItems.map(buildNotificationInsertRow);
+
+    let { error } = await admin.from("notifications").insert(payloads);
+
+    if (
+      error &&
+      (error.message?.includes("portal_scope") ||
+        error.message?.includes("metadata") ||
+        error.message?.includes("schema cache"))
+    ) {
+      const fallbackPayloads = payloads.map(({ portal_scope: _ps, metadata: _md, ...rest }) => {
+        void _ps;
+        void _md;
+        return rest;
+      });
+      const retry = await admin.from("notifications").insert(fallbackPayloads);
+      error = retry.error;
+    }
+
+    if (error) {
+      console.error(`${actionName}: failed to batch insert ${validItems.length} notifications:`, error.message);
+    }
+  } catch (err) {
+    console.error(`${actionName}: notification batch insert threw:`, err);
   }
 }
 
@@ -141,20 +190,17 @@ export async function notifyJobCreator({
       return;
     }
 
-    const { error } = await admin.from("notifications").insert({
-      recipient_id: createdBy,
-      sender_id: senderId ?? null,
-      type: toNotificationType(type),
-      portal_scope: "hr",
+    await sendNotification({
+      recipientId: createdBy,
+      senderId: senderId ?? undefined,
+      type,
+      portalScope: "hr",
       title,
       body,
-      action_url: link ?? null,
-      is_read: false,
+      actionUrl: link ?? undefined,
+      actionName: "notifyJobCreator",
+      metadata,
     });
-
-    if (error) {
-      console.error(`notifyJobCreator: failed to insert notification for job ${jobId}:`, error.message, metadata ?? {});
-    }
   } catch (err) {
     console.error(`notifyJobCreator: threw for job ${jobId}:`, err);
   }

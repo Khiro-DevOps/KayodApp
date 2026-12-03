@@ -3,10 +3,10 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Notification } from "@/lib/types";
-import { markNotificationRead, markAllNotificationsRead } from "./actions";
 import { createClient } from "@/lib/supabase/client";
 import JoinInterviewButton from "@/components/interviews/JoinInterviewButton";
 import { getInterviewJoinState } from "@/lib/interview-join";
+import { useLiveNotifications } from "@/components/shared/NotificationsProvider";
 
 const typeConfig: Record<string, { icon: string; bg: string }> = {
   // Existing
@@ -46,12 +46,27 @@ function timeAgo(dateString: string): string {
 }
 
 export default function NotificationsClient({
-  notifications,
+  notifications: initialNotifications,
 }: {
   notifications: Notification[];
 }) {
   const router = useRouter();
+  const {
+    notifications: liveNotifications,
+    unreadCount,
+    markAsRead,
+    markAllAsRead,
+    seedNotifications,
+  } = useLiveNotifications();
   const [schedulesMap, setSchedulesMap] = useState<Record<string, any>>({});
+
+  useEffect(() => {
+    if (initialNotifications.length > 0) {
+      seedNotifications(initialNotifications);
+    }
+  }, [initialNotifications, seedNotifications]);
+
+  const notifications = liveNotifications;
 
   useEffect(() => {
     const supabase = createClient();
@@ -104,19 +119,20 @@ export default function NotificationsClient({
     );
   }
 
-  const hasUnread = notifications.some((n) => !n.is_read);
+  const hasUnread = unreadCount > 0;
 
   return (
     <div className="space-y-3">
       {hasUnread && (
-        <form action={markAllNotificationsRead} className="flex justify-end">
+        <div className="flex justify-end">
           <button
-            type="submit"
-            className="text-xs font-medium text-primary hover:text-primary-hover hover:underline transition-colors"
+            type="button"
+            onClick={() => void markAllAsRead()}
+            className="text-xs font-medium text-primary hover:text-primary-hover hover:underline transition-colors cursor-pointer"
           >
             Mark all as read
           </button>
-        </form>
+        </div>
       )}
 
       {notifications.map((notif) => {
@@ -139,18 +155,7 @@ export default function NotificationsClient({
 
         const handleClick = async () => {
           if (isUnread) {
-            const formData = new FormData();
-            formData.append("notification_id", notif.id);
-
-            if (actionUrl) {
-              void markNotificationRead(formData);
-              router.push(actionUrl);
-              return;
-            }
-
-            await markNotificationRead(formData);
-            router.refresh();
-            return;
+            void markAsRead(notif.id);
           }
 
           if (actionUrl) {

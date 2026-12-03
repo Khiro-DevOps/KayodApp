@@ -2,6 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
+import { sendNotification } from "@/lib/notifications";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import type { InterviewType } from "@/lib/types";
@@ -126,16 +127,16 @@ export async function configureInterviewAvailability(formData: FormData) {
     .map((mode) => (mode === "online" ? "Online" : "In-Person"))
     .join(" or ");
 
-  const { error: notifError } = await getAdminClient().from("notifications").insert({
-    recipient_id: existing.candidate_id,
+  await sendNotification({
+    recipientId: existing.candidate_id,
+    senderId: user.id,
     type: "application_status_changed",
+    portalScope: "applicant",
     title: "Interview format options updated",
     body: `HR has enabled ${modeLabel} interview format${offeredModes.length > 1 ? "s" : ""} for your application. Please confirm your preferred format.`,
-    action_url: `/hr/interviews/respond/${applicationId}`,
+    actionUrl: `/hr/interviews/respond/${applicationId}`,
+    actionName: "configureInterviewAvailability",
   });
-  if (notifError) {
-    console.error("configureInterviewAvailability: notification insert failed:", notifError.message);
-  }
 
   revalidatePath("/applications");
   revalidatePath(`/applications/${applicationId}`);

@@ -1,16 +1,14 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import type { Notification } from "@/lib/types";
 import JoinInterviewButton from "@/components/interviews/JoinInterviewButton";
 import { getInterviewJoinState } from "@/lib/interview-join";
 import { sanitizeNotificationCopy } from "@/lib/interview-labels";
-import {
-  filterNotificationsForPortal,
-  resolveActivePortalScopeFromPathname,
-} from "@/lib/notification-scope";
+import { useLiveNotifications } from "@/components/shared/NotificationsProvider";
 
 function getNotificationIcon(type: string) {
   switch (type) {
@@ -69,170 +67,70 @@ function normalizeNotificationActionUrl(url: string): string {
   return url;
 }
 
-export default function NotificationBell({ userId }: { userId?: string | null }) {
+export default function NotificationBell({ userId: _userId }: { userId?: string | null }) {
+  void _userId;
   const [isOpen, setIsOpen] = useState<boolean>(false);
-  const [notifications, setNotifications] = useState<Notification[]>([]);
   const [schedulesMap, setSchedulesMap] = useState<Record<string, any>>({});
-  const [currentUserId, setCurrentUserId] = useState<string | null>(userId ?? null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
   const pathname = usePathname();
 
-  const unreadCount = notifications.filter((n) => !n.is_read).length;
+  const {
+    notifications: allNotifications,
+    unreadCount,
+    markAsRead,
+    markAllAsRead,
+  } = useLiveNotifications();
+
+  const notifications = useMemo(
+    () => allNotifications.slice(0, 30),
+    [allNotifications]
+  );
+
+  const portalNotificationsHref = pathname?.startsWith("/employee")
+    ? "/employee/notifications"
+    : pathname?.startsWith("/applicant")
+      ? "/applicant/notifications"
+      : pathname?.startsWith("/hr")
+        ? "/hr/notifications"
+        : null;
+  const isOnNotificationsPage = Boolean(
+    portalNotificationsHref && pathname === portalNotificationsHref
+  );
 
   useEffect(() => {
     let isMounted = true;
     const supabase = createClient();
-
-    const fetchNotifications = async (targetUserId: string) => {
-      try {
-        const { data: profile } = await supabase
-          .from("profiles")
-          .select("role")
-          .eq("id", targetUserId)
-          .maybeSingle();
-
-        const portalScope = resolveActivePortalScopeFromPathname(
-          pathname,
-          profile?.role
-        );
-
-        let { data, error } = await supabase
-          .from("notifications")
-          .select("*")
-          .eq("recipient_id", targetUserId)
-          .eq("portal_scope", portalScope)
-          .order("created_at", { ascending: false })
-          .limit(50);
-
-        if (
-          error &&
-          (error.message?.includes("portal_scope") ||
-            error.message?.includes("schema cache"))
-        ) {
-          const fallback = await supabase
-            .from("notifications")
-            .select("*")
-            .eq("recipient_id", targetUserId)
-            .order("created_at", { ascending: false })
-            .limit(50);
-          data = fallback.data;
-          error = fallback.error;
-        }
-
-        if (!error && data && isMounted) {
-          const items = filterNotificationsForPortal(
-            data as Notification[],
-            portalScope
-          ).slice(0, 30);
-          setNotifications(items);
-
-          const interviewIds = items
-            .filter(
-              (n) =>
-                n.type === "interview_scheduled" ||
-                n.type === "interview_rescheduled" ||
-                n.type === "interview_reminder"
-            )
-            .map((n) => {
-              const match = n.action_url?.match(/(?:interview=|\/interviews\/)([a-f0-9-]+)/i);
-              return match ? match[1] : null;
-            })
-            .filter(Boolean) as string[];
-
-          if (interviewIds.length > 0) {
-            const { data: schedData } = await supabase
-              .from("interview_schedules")
-              .select("id, status, scheduled_at, duration_minutes, meeting_type, meeting_link")
-              .in("id", interviewIds);
-
-            if (schedData && isMounted) {
-              const map: Record<string, any> = {};
-              for (const s of schedData) map[s.id] = s;
-              setSchedulesMap(map);
-            }
-          }
-        }
-      } catch {
-        // fail silently if notifications table non-existent or restricted
-      }
-    };
-
-    const initUserAndFetch = async () => {
-      let activeUserId = userId;
-      if (!activeUserId) {
-        try {
-          const { data: { user } } = await supabase.auth.getUser();
-          if (user) {
-            activeUserId = user.id;
-          }
-        } catch {
-          return;
-        }
-      }
-
-      if (!activeUserId || !isMounted) return;
-      setCurrentUserId(activeUserId);
-
-      void fetchNotifications(activeUserId);
-
-      const channel = supabase
-        .channel(`realtime-notifications-${activeUserId}-${Math.random().toString(36).slice(2)}`)
-        .on(
-          "postgres_changes",
-          {
-            event: "INSERT",
-            schema: "public",
-            table: "notifications",
-            filter: `recipient_id=eq.${activeUserId}`,
-          },
-          () => {
-            if (activeUserId) {
-              void fetchNotifications(activeUserId);
-            }
-          }
-        )
-        .on(
-          "postgres_changes",
-          {
-            event: "UPDATE",
-            schema: "public",
-            table: "notifications",
-            filter: `recipient_id=eq.${activeUserId}`,
-          },
-          (payload: { new: unknown }) => {
-            const updated = payload.new as Notification;
-            if (!isMounted || !updated?.id) return;
-            setNotifications((prev) =>
-              prev.map((n) => (n.id === updated.id ? { ...n, ...updated } : n))
-            );
-          }
-        )
-        .subscribe();
-
-      return () => {
-        void supabase.removeChannel(channel);
-      };
-    };
-
-    let cleanupFn: (() => void) | undefined;
-    initUserAndFetch()
-      .then((cleanup) => {
-        if (!isMounted) {
-          cleanup?.();
-          return;
-        }
-        cleanupFn = cleanup;
+    const interviewIds = notifications
+      .filter(
+        (n) =>
+          n.type === "interview_scheduled" ||
+          n.type === "interview_rescheduled" ||
+          n.type === "interview_reminder"
+      )
+      .map((n) => {
+        const match = n.action_url?.match(/(?:interview=|\/interviews\/)([a-f0-9-]+)/i);
+        return match ? match[1] : null;
       })
-      .catch(() => {
-        // Ignore transient auth/lock errors during mount/unmount
+      .filter(Boolean) as string[];
+
+    if (interviewIds.length === 0) return;
+
+    supabase
+      .from("interview_schedules")
+      .select("id, status, scheduled_at, duration_minutes, meeting_type, meeting_link")
+      .in("id", interviewIds)
+      .then(({ data }: { data: Array<{ id: string;[key: string]: unknown }> | null }) => {
+        if (!data || !isMounted) return;
+        const map: Record<string, any> = {};
+        for (const s of data) map[s.id] = s;
+        setSchedulesMap(map);
       });
 
     return () => {
       isMounted = false;
-      if (cleanupFn) cleanupFn();
     };
-  }, [userId, pathname]);
+  }, [notifications]);
 
   // Handle outside click to close popover
   useEffect(() => {
@@ -250,20 +148,8 @@ export default function NotificationBell({ userId }: { userId?: string | null })
   }, [isOpen]);
 
   const handleMarkAsRead = async (notification: Notification) => {
-    if (!currentUserId) return;
     if (!notification.is_read) {
-      setNotifications((prev) =>
-        prev.map((n) =>
-          n.id === notification.id ? { ...n, is_read: true, read_at: new Date().toISOString() } : n
-        )
-      );
-
-      const supabase = createClient();
-      await supabase
-        .from("notifications")
-        .update({ is_read: true, read_at: new Date().toISOString() })
-        .eq("id", notification.id)
-        .eq("recipient_id", currentUserId);
+      void markAsRead(notification.id);
     }
 
     setIsOpen(false);
@@ -278,30 +164,44 @@ export default function NotificationBell({ userId }: { userId?: string | null })
   };
 
   const handleMarkAllRead = async () => {
-    if (!currentUserId || unreadCount === 0) return;
-
-    const unreadIds = notifications.filter((n) => !n.is_read).map((n) => n.id);
-    if (unreadIds.length === 0) return;
-
-    const nowIso = new Date().toISOString();
-    setNotifications((prev) =>
-      prev.map((n) => ({ ...n, is_read: true, read_at: n.read_at || nowIso }))
-    );
-
-    const supabase = createClient();
-    await supabase
-      .from("notifications")
-      .update({ is_read: true, read_at: nowIso })
-      .eq("recipient_id", currentUserId)
-      .in("id", unreadIds);
+    if (unreadCount === 0) return;
+    await markAllAsRead();
   };
 
   return (
     <div className="relative inline-block" ref={dropdownRef}>
+      {/* Mobile (< lg): Direct navigation to dedicated /notifications screen */}
+      {portalNotificationsHref ? (
+        <Link
+          href={portalNotificationsHref}
+          className={`lg:hidden p-2 rounded-full relative transition-colors flex items-center justify-center ${isOnNotificationsPage
+            ? "bg-white/20 text-white ring-1 ring-white/25"
+            : "text-white/80 hover:bg-white/10"
+            }`}
+          title="Notifications"
+          aria-label="Notifications"
+          aria-current={isOnNotificationsPage ? "page" : undefined}
+        >
+          <span
+            className="material-symbols-outlined text-[20px]"
+            style={{ fontVariationSettings: isOnNotificationsPage ? "'FILL' 1" : "'FILL' 0" }}
+          >
+            notifications
+          </span>
+          {unreadCount > 0 && (
+            <span className="absolute top-1.5 right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-error text-[9px] font-bold text-white shadow-xs">
+              {unreadCount > 9 ? "9+" : unreadCount}
+            </span>
+          )}
+        </Link>
+      ) : null}
+
+      {/* Desktop (lg:) or HR Portal: Quick-preview notification popover */}
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
-        className="p-2 text-white/80 hover:bg-white/10 rounded-full relative transition-colors flex items-center justify-center"
+        className={`${portalNotificationsHref ? "hidden lg:flex" : "flex"
+          } p-2 text-white/80 hover:bg-white/10 rounded-full relative transition-colors items-center justify-center cursor-pointer`}
         title="Notifications"
         aria-expanded={isOpen}
       >
@@ -417,6 +317,19 @@ export default function NotificationBell({ userId }: { userId?: string | null })
               })
             )}
           </div>
+
+          {portalNotificationsHref && (
+            <div className="border-t border-gray-100 bg-gray-50/70 px-4 py-2.5">
+              <Link
+                href={portalNotificationsHref}
+                onClick={() => setIsOpen(false)}
+                className="flex items-center justify-center gap-1 text-xs font-semibold text-[#1E1B4B] hover:text-[#4F46E5] transition-colors"
+              >
+                <span>View all notifications</span>
+                <span aria-hidden="true">→</span>
+              </Link>
+            </div>
+          )}
         </div>
       )}
     </div>

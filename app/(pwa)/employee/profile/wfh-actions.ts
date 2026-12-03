@@ -4,6 +4,11 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { effectiveRole, isHRRole } from "@/lib/roles";
+import {
+  resolveHrNotificationRecipients,
+  sendNotification,
+  sendNotifications,
+} from "@/lib/notifications";
 
 export async function submitWfhLocationAction(input: {
   address: string;
@@ -266,29 +271,25 @@ export async function submitWfhLocationAction(input: {
       ? ` — Reason: ${input.relocationReason.trim()}`
       : "";
 
-    const { data: hrProfiles } = await admin
-      .from("profiles")
-      .select("id")
-      .in("role", ["hr_manager", "hr", "admin"]);
-
-    const recipientIds = Array.from(
-      new Set((hrProfiles ?? []).map((p) => p.id).filter((id) => Boolean(id) && id !== user.id)),
-    );
+    const recipientIds = await resolveHrNotificationRecipients({
+      tenantId: employee.tenant_id,
+      domain: "attendance",
+      excludeUserId: user.id,
+    });
 
     if (recipientIds.length > 0) {
-      const { error: notifErr } = await admin.from("notifications").insert(
+      await sendNotifications(
         recipientIds.map((recipientId) => ({
-          recipient_id: recipientId,
-          sender_id: user.id,
+          recipientId,
+          senderId: user.id,
           type: "schedule_published",
+          portalScope: "hr",
           title: "WFH Geofence Approval Request",
           body: `${employeeName} submitted WFH residence: ${trimmedAddress}${reasonSuffix}`,
-          action_url: "/hr/employees",
+          actionUrl: "/hr/employees",
         })),
+        "submitWfhLocationAction"
       );
-      if (notifErr) {
-        console.error("submitWfhLocationAction: notification insert failed:", notifErr.message);
-      }
     }
   } catch (notifCatchErr) {
     console.error("submitWfhLocationAction: notification error:", notifCatchErr);
@@ -432,19 +433,18 @@ export async function reviewWfhLocationAction(input: {
 
     if (empRow?.profile_id) {
       const isApproved = input.decision === "approve";
-      const { error: empNotifErr } = await admin.from("notifications").insert({
-        recipient_id: empRow.profile_id,
-        sender_id: user.id,
+      await sendNotification({
+        recipientId: empRow.profile_id,
+        senderId: user.id,
         type: "schedule_published",
+        portalScope: "employee",
         title: isApproved ? "WFH Location Approved" : "WFH Location Rejected",
         body: isApproved
           ? "Your WFH residence geofence has been approved by HR."
           : `Your WFH residence request was declined: ${input.rejectionReason?.trim() || "Declined by HR"}`,
-        action_url: "/employee/profile",
+        actionUrl: "/employee/profile",
+        actionName: "reviewWfhLocationAction",
       });
-      if (empNotifErr) {
-        console.error("reviewWfhLocationAction: employee notification failed:", empNotifErr.message);
-      }
     }
   } catch (empNotifCatchErr) {
     console.error("reviewWfhLocationAction: notification error:", empNotifCatchErr);

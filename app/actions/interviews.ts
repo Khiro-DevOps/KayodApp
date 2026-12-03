@@ -534,9 +534,10 @@ export async function createInterviewInvite(
 
     // Insert notification ONLY AFTER DB write succeeds
     const firstSlotPht = `${formatPhtDate(proposedSlots[0].start_time)} at ${formatPhtTime(proposedSlots[0].start_time)} PHT`;
-    const { error: notificationError } = await admin.from("notifications").insert({
-      recipient_id: jobApp.applicant_id,
+    await sendNotification({
+      recipientId: jobApp.applicant_id,
       type: isReschedule ? "interview_rescheduled" : "interview_scheduled",
+      portalScope: "applicant",
       title: isCounterProposalAfterChangeRequest
         ? "HR Interview: New Time Proposed"
         : isReschedule
@@ -545,12 +546,10 @@ export async function createInterviewInvite(
       body: isCounterProposalAfterChangeRequest
         ? `The hiring team could not accommodate your requested time due to a schedule conflict and proposed new slot(s) starting ${firstSlotPht}. Please review and confirm.`
         : `HR Interview ${isReschedule ? "rescheduled" : "proposed"} for ${firstSlotPht}. Meeting type: ${meetingType === "in_person" ? "In-Person" : meetingType === "hybrid" ? "Hybrid" : "Online"}.${branchDetails ? ` Branch: ${branchDetails}.` : ""}`,
-      action_url: `/applicant/applications/${application_id}#interview-section`,
-      sender_id: user.id,
+      actionUrl: `/applicant/applications/${application_id}#interview-section`,
+      senderId: user.id,
+      actionName: "createInterviewInvite",
     });
-    if (notificationError) {
-      console.error(`createInterviewInvite: failed to insert notification for recipient ${jobApp.applicant_id}:`, notificationError.message);
-    }
 
     // Update only the canonical application table.
     await admin
@@ -912,13 +911,15 @@ export async function cancelInterviewSchedule(interviewId: string): Promise<Acti
     }
 
     if (interview.applicant_id) {
-      await admin.from("notifications").insert({
-        recipient_id: interview.applicant_id,
+      await sendNotification({
+        recipientId: interview.applicant_id,
         type: "interview_cancelled",
+        portalScope: "applicant",
         title: "Interview Cancelled",
         body: "Your interview schedule has been cancelled by HR.",
-        action_url: "/applicant/interviews",
-        sender_id: user.id,
+        actionUrl: "/applicant/interviews",
+        senderId: user.id,
+        actionName: "cancelInterview",
       });
     }
 

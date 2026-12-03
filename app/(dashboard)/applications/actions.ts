@@ -1,6 +1,6 @@
 "use server";
 
-import { notifyJobApplicationSubmitted } from "@/lib/notifications";
+import { notifyJobApplicationSubmitted, notifyJobCreator } from "@/lib/notifications";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
@@ -182,7 +182,7 @@ export async function withdrawApplication(formData: FormData) {
 
   const { data: application } = await supabase
     .from("job_applications")
-    .select("id, applicant_id, status")
+    .select("id, applicant_id, status, job_id")
     .eq("id", applicationId)
     .single();
 
@@ -198,6 +198,18 @@ export async function withdrawApplication(formData: FormData) {
     .from("job_applications")
     .update({ status: "withdrawn", withdrawn_at: new Date().toISOString() })
     .eq("id", applicationId);
+
+  if (application.job_id) {
+    await notifyJobCreator({
+      jobId: application.job_id,
+      type: "application_status_changed",
+      title: "Application Withdrawn",
+      body: "A candidate has withdrawn their application.",
+      link: `/hr/applicants?job=${application.job_id}&scope=all`,
+      metadata: { applicationId },
+      senderId: user.id,
+    });
+  }
 
   revalidatePath("/applications");
   redirect("/applications?success=Application+withdrawn+successfully");

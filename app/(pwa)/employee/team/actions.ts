@@ -13,6 +13,11 @@ import {
   POOL_DEDUCTIBLE_LEDGER_TYPES,
   toLedgerLeaveCode,
 } from "@/lib/leave-policy";
+import {
+  resolveHrNotificationRecipients,
+  sendNotification,
+  sendNotifications,
+} from "@/lib/notifications";
 import { validateAndClassifyOvertimeRequest } from "@/lib/shift-calculations";
 
 export interface SaveWorkModeOverrideResult {
@@ -207,7 +212,18 @@ export async function saveWorkModeOverrideAction(
     }
 
     if (notifications.length > 0) {
-      await admin.from("notifications").insert(notifications);
+      await sendNotifications(
+        notifications.map((n) => ({
+          recipientId: n.recipient_id,
+          senderId: n.sender_id,
+          type: n.type,
+          portalScope: "hr" as const,
+          title: n.title,
+          body: n.body,
+          actionUrl: n.action_url,
+        })),
+        "saveWorkModeOverrideAction"
+      );
     }
   } catch (notifErr) {
     console.error("saveWorkModeOverrideAction notification error:", notifErr);
@@ -627,7 +643,18 @@ export async function updateDirectReportScheduleAction(
     }
 
     if (notifications.length > 0) {
-      await admin.from("notifications").insert(notifications);
+      await sendNotifications(
+        notifications.map((n) => ({
+          recipientId: n.recipient_id,
+          senderId: n.sender_id,
+          type: n.type,
+          portalScope: "hr" as const,
+          title: n.title,
+          body: n.body,
+          actionUrl: n.action_url,
+        })),
+        "saveWorkModeOverrideAction"
+      );
     }
   } catch (notifErr) {
     console.error("updateDirectReportScheduleAction notification error:", notifErr);
@@ -655,44 +682,25 @@ async function notifyTenantHrForApproval(params: {
   body: string;
   actionUrl: string;
 }) {
-  const { admin, tenantId, senderId, title, body, actionUrl } = params;
-  let query = admin
-    .from("profiles")
-    .select("id, hr_role, is_tenant_owner")
-    .in("role", ["hr_manager", "hr", "admin"]);
-
-  if (tenantId) {
-    query = query.eq("tenant_id", tenantId);
-  }
-
-  const { data: hrRecipients } = await query;
-  const targetIds = (hrRecipients ?? [])
-    .filter((row) => {
-      const hr = row as {
-        id: string;
-        hr_role?: string | null;
-        is_tenant_owner?: boolean | null;
-      };
-      if (hr.id === senderId) return false;
-      const effectiveRole = hr.hr_role ?? "hr_admin";
-      return (
-        Boolean(hr.is_tenant_owner) ||
-        effectiveRole === "hr_admin" ||
-        effectiveRole === "hr_generalist"
-      );
-    })
-    .map((r) => (r as { id: string }).id);
+  const { tenantId, senderId, title, body, actionUrl } = params;
+  const targetIds = await resolveHrNotificationRecipients({
+    tenantId,
+    domain: "employee_relations",
+    excludeUserId: senderId,
+  });
 
   if (targetIds.length > 0) {
-    await admin.from("notifications").insert(
-      targetIds.map((recipient_id) => ({
-        recipient_id,
-        sender_id: senderId,
+    await sendNotifications(
+      targetIds.map((recipientId) => ({
+        recipientId,
+        senderId,
         type: "general",
+        portalScope: "hr",
         title,
         body,
-        action_url: actionUrl,
-      }))
+        actionUrl,
+      })),
+      "notifyTenantHrForApproval"
     );
   }
 }
@@ -839,13 +847,15 @@ export async function reviewTeamLeaveRequestAction(
   try {
     if (input.decision === "approve") {
       if (targetEmp.profile_id) {
-        await admin.from("notifications").insert({
-          recipient_id: targetEmp.profile_id,
-          sender_id: user.id,
+        await sendNotification({
+          recipientId: targetEmp.profile_id,
+          senderId: user.id,
           type: "general",
+          portalScope: "employee",
           title: "Leave Approved by Supervisor (Forwarded to HR)",
           body: `Your ${leave.leave_type} leave (${leave.start_date} to ${leave.end_date}) was endorsed by your supervisor and forwarded to HR for final approval.`,
-          action_url: "/employee/leaves",
+          actionUrl: "/employee/leaves",
+          actionName: "reviewTeamLeaveRequestAction",
         });
       }
       await notifyTenantHrForApproval({
@@ -857,13 +867,15 @@ export async function reviewTeamLeaveRequestAction(
         actionUrl: "/hr/leaves",
       });
     } else if (targetEmp.profile_id) {
-      await admin.from("notifications").insert({
-        recipient_id: targetEmp.profile_id,
-        sender_id: user.id,
+      await sendNotification({
+        recipientId: targetEmp.profile_id,
+        senderId: user.id,
         type: "general",
+        portalScope: "employee",
         title: "Leave Request Rejected by Supervisor",
         body: `Your ${leave.leave_type} leave (${leave.start_date} to ${leave.end_date}) was declined by your supervisor. Reason: ${remarks}`,
-        action_url: "/employee/leaves",
+        actionUrl: "/employee/leaves",
+        actionName: "reviewTeamLeaveRequestAction",
       });
     }
   } catch (notifyErr) {
@@ -980,13 +992,15 @@ export async function reviewTeamOvertimeRequestAction(
   try {
     if (input.decision === "approve") {
       if (targetEmp.profile_id) {
-        await admin.from("notifications").insert({
-          recipient_id: targetEmp.profile_id,
-          sender_id: user.id,
+        await sendNotification({
+          recipientId: targetEmp.profile_id,
+          senderId: user.id,
           type: "general",
+          portalScope: "employee",
           title: "Overtime Approved by Supervisor (Forwarded to HR)",
           body: `Your overtime request for ${ot.work_date} (${ot.start_time.slice(0, 5)}–${ot.end_time.slice(0, 5)}) was endorsed by your supervisor and forwarded to HR.`,
-          action_url: "/employee/schedule",
+          actionUrl: "/employee/schedule",
+          actionName: "reviewTeamOvertimeRequestAction",
         });
       }
       await notifyTenantHrForApproval({
@@ -998,13 +1012,15 @@ export async function reviewTeamOvertimeRequestAction(
         actionUrl: "/hr/attendance",
       });
     } else if (targetEmp.profile_id) {
-      await admin.from("notifications").insert({
-        recipient_id: targetEmp.profile_id,
-        sender_id: user.id,
+      await sendNotification({
+        recipientId: targetEmp.profile_id,
+        senderId: user.id,
         type: "general",
+        portalScope: "employee",
         title: "Overtime Request Rejected by Supervisor",
         body: `Your overtime request for ${ot.work_date} was declined by your supervisor. Reason: ${remarks}`,
-        action_url: "/employee/schedule",
+        actionUrl: "/employee/schedule",
+        actionName: "reviewTeamOvertimeRequestAction",
       });
     }
   } catch (notifyErr) {
@@ -1129,10 +1145,11 @@ export async function reviewTeamWorkModeRequestAction(
 
   if (targetEmp.profile_id) {
     const modeLabel = reqRow.requested_mode === "wfh" ? "WFH" : "Onsite";
-    await admin.from("notifications").insert({
-      recipient_id: targetEmp.profile_id,
-      sender_id: user.id,
+    await sendNotification({
+      recipientId: targetEmp.profile_id,
+      senderId: user.id,
       type: "schedule_published",
+      portalScope: "employee",
       title:
         input.decision === "approve"
           ? `Work Mode Change Approved (${modeLabel})`
@@ -1141,7 +1158,8 @@ export async function reviewTeamWorkModeRequestAction(
         input.decision === "approve"
           ? `Your supervisor approved ${modeLabel} for ${reqRow.request_date}. You can now clock in under ${modeLabel}.`
           : `Your ${modeLabel} request for ${reqRow.request_date} was declined. Reason: ${remarks}`,
-      action_url: "/employee/schedule",
+      actionUrl: "/employee/schedule",
+      actionName: "reviewTeamWorkModeRequestAction",
     });
   }
 
@@ -1320,13 +1338,15 @@ export async function assignTeamOvertimeAction(
 
   try {
     if (targetEmp.profile_id) {
-      await admin.from("notifications").insert({
-        recipient_id: targetEmp.profile_id,
-        sender_id: user.id,
+      await sendNotification({
+        recipientId: targetEmp.profile_id,
+        senderId: user.id,
         type: "general",
+        portalScope: "employee",
         title: "Overtime Assigned by Supervisor (Pending HR)",
         body: `Your supervisor filed overtime for ${workDate} (${startTime}–${endTime}). Awaiting HR final sign-off.`,
-        action_url: "/employee/schedule",
+        actionUrl: "/employee/schedule",
+        actionName: "assignTeamOvertimeAction",
       });
     }
     await notifyTenantHrForApproval({

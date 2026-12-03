@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { canHr } from "@/lib/rbac/permissions";
 import { getHrSessionContext } from "@/lib/rbac/server";
 import { ensureValidWorkLocationId } from "@/lib/employee-position-server";
+import { sendNotification } from "@/lib/notifications";
 import type { WorkSetup } from "@/lib/types";
 
 export async function updateEmployeeLocationAction(formData: FormData) {
@@ -108,18 +109,16 @@ export async function updateEmployeeLocationAction(formData: FormData) {
       ? `HR updated your Work Setup to ${setupLabel} and assigned your office branch to ${branchName}.`
       : `HR updated your Work Setup to ${setupLabel}.`;
 
-    const { error: notifErr } = await admin.from("notifications").insert({
-      recipient_id: updatedEmp.profile_id,
-      sender_id: ctx.id,
+    await sendNotification({
+      recipientId: updatedEmp.profile_id,
+      senderId: ctx.id,
       type: "schedule_published",
+      portalScope: "employee",
       title: "Work Setup & Office Branch Updated",
       body,
-      action_url: "/employee/schedule",
+      actionUrl: "/employee/schedule",
+      actionName: "updateEmployeeLocationAction",
     });
-
-    if (notifErr) {
-      console.error("updateEmployeeLocationAction notification error:", notifErr.message);
-    }
   }
 
   revalidatePath(`/hr/employees/${employeeId}`);

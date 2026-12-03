@@ -4,7 +4,11 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { effectiveRole, isHRRole } from "@/lib/roles";
-import { sendNotification } from "@/lib/notifications";
+import {
+  resolveHrNotificationRecipients,
+  sendNotification,
+  sendNotifications,
+} from "@/lib/notifications";
 import type { OnboardingDocumentStatus } from "@/lib/types";
 
 const DEFAULT_TENANT_ID = "00000000-0000-0000-0000-000000000001";
@@ -383,8 +387,37 @@ export async function reviewApplicantDocument(formData: FormData) {
   // Revalidate the job applicants listing and the specific documents page.
   // If we have the job posting id, use the job-scoped paths; otherwise fall back
   // to the generic jobs manage path.
-  const { data: applicationRow } = await admin.from("applications").select("job_posting_id").eq("id", applicationId).maybeSingle();
+  const { data: applicationRow } = await admin
+    .from("applications")
+    .select("job_posting_id, candidate_id")
+    .eq("id", applicationId)
+    .maybeSingle<{ job_posting_id: string | null; candidate_id: string | null }>();
   const jobPostingId = applicationRow?.job_posting_id ?? null;
+
+  if (applicationRow?.candidate_id) {
+    const title =
+      action === "approve"
+        ? "Pre-Employment Document Approved"
+        : action === "mark_received_in_person"
+          ? "Pre-Employment Document Received"
+          : "Pre-Employment Document Needs Re-upload";
+    const body =
+      action === "approve"
+        ? "HR verified and approved your pre-employment document."
+        : action === "mark_received_in_person"
+          ? "HR marked your pre-employment document as received in person."
+          : `HR requested a re-upload of your pre-employment document.${note ? ` Note: ${note}` : ""}`;
+    await sendNotification({
+      recipientId: applicationRow.candidate_id,
+      senderId: user.id,
+      type: "application_status_changed",
+      portalScope: "applicant",
+      title,
+      body,
+      actionUrl: `/apply/applications/${applicationId}/documents`,
+      actionName: "reviewApplicantDocument",
+    });
+  }
 
   if (jobPostingId) {
     revalidatePath(`/jobs/manage/${jobPostingId}/applicants`);
@@ -480,6 +513,30 @@ export async function submitApplicantDocument(formData: FormData) {
     return { success: false, error: error.message };
   }
 
+  try {
+    const recipientIds = await resolveHrNotificationRecipients({
+      domain: "recruitment",
+      jobId: application.job_posting_id,
+      excludeUserId: user.id,
+    });
+    if (recipientIds.length > 0) {
+      await sendNotifications(
+        recipientIds.map((recipientId) => ({
+          recipientId,
+          senderId: user.id,
+          type: "application_status_changed",
+          portalScope: "hr",
+          title: "Pre-Employment Document Uploaded",
+          body: "An applicant uploaded a pre-employment requirement document for review.",
+          actionUrl: `/jobs/manage/${application.job_posting_id}/applicants/${applicationId}/documents`,
+        })),
+        "submitApplicantDocument"
+      );
+    }
+  } catch (notifyErr) {
+    console.error("submitApplicantDocument: HR notification warning:", notifyErr);
+  }
+
   revalidatePath(`/apply/applications/${applicationId}/documents`);
   revalidatePath(`/jobs/manage/${application.job_posting_id}/applicants/${applicationId}/documents`);
 
@@ -534,6 +591,30 @@ export async function markDocumentForInPersonSubmission(formData: FormData) {
 
   if (error) {
     return { success: false, error: error.message };
+  }
+
+  try {
+    const recipientIds = await resolveHrNotificationRecipients({
+      domain: "recruitment",
+      jobId: application.job_posting_id,
+      excludeUserId: user.id,
+    });
+    if (recipientIds.length > 0) {
+      await sendNotifications(
+        recipientIds.map((recipientId) => ({
+          recipientId,
+          senderId: user.id,
+          type: "application_status_changed",
+          portalScope: "hr",
+          title: "Pre-Employment Document Marked In-Person",
+          body: "An applicant marked a pre-employment requirement for in-person submission.",
+          actionUrl: `/jobs/manage/${application.job_posting_id}/applicants/${applicationId}/documents`,
+        })),
+        "markDocumentForInPersonSubmission"
+      );
+    }
+  } catch (notifyErr) {
+    console.error("markDocumentForInPersonSubmission: HR notification warning:", notifyErr);
   }
 
   revalidatePath(`/apply/applications/${applicationId}/documents`);

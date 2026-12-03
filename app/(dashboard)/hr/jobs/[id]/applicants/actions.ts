@@ -8,6 +8,7 @@ import { normalizeMeetingType, type MeetingType } from "@/lib/meeting-type";
 import { resolveCompanyLogoUrlForUser } from "@/lib/company-logos";
 import { createDocusealSubmission } from "@/lib/docuseal";
 import { createSignedDocumentPlaceholderWithTemplateFallback } from "@/lib/contract-template-compat";
+import { sendNotification } from "@/lib/notifications";
 
 export async function getOfficeBranches() {
   const supabase = await createClient();
@@ -171,18 +172,15 @@ export async function submitInterviewPreference(formData: FormData) {
       : "Candidate";
 
     if (interview.scheduled_by) {
-      void Promise.resolve(
-        getAdminClient().from("notifications").insert({
-          recipient_id: interview.scheduled_by,
-          type: "application_status_changed",
-          title: "Interview Preference Submitted",
-          body: `${candidateName} has submitted their interview format preference (${preferredType}).`,
-          action_url: `/hr/interviews`,
-        })
-      ).then(({ error: notifError }) => {
-      if (notifError) console.error("Notification insert failed:", notifError.message);
-    }).catch((err: unknown) => {
-        console.error("Failed to insert preference notification:", err);
+      await sendNotification({
+        recipientId: interview.scheduled_by,
+        senderId: user.id,
+        type: "application_status_changed",
+        portalScope: "hr",
+        title: "Interview Preference Submitted",
+        body: `${candidateName} has submitted their interview format preference (${preferredType}).`,
+        actionUrl: `/hr/interviews`,
+        actionName: "submitInterviewPreference",
       });
     }
 
@@ -339,18 +337,15 @@ export async function sendJobOffer(formData: FormData) {
     const jobTitle = job?.title || "the position";
 
     // Create notification for candidate
-    void Promise.resolve(
-      getAdminClient().from("notifications").insert({
-        recipient_id: application.candidate_id,
-        type: "offer_letter",
-        title: "Job Offer Received 🎉",
-        body: `You have received a job offer for ${jobTitle}. Please review and sign the contract.`,
-        action_url: `/applications/${applicationId}`,
-      })
-    ).then(({ error: notifError }) => {
-      if (notifError) console.error("Notification insert failed:", notifError.message);
-    }).catch((err: unknown) => {
-      console.error("Failed to insert offer notification:", err);
+    await sendNotification({
+      recipientId: application.candidate_id,
+      senderId: user.id,
+      type: "offer_letter",
+      portalScope: "applicant",
+      title: "Job Offer Received 🎉",
+      body: `You have received a job offer for ${jobTitle}. Please review and sign the contract.`,
+      actionUrl: `/applications/${applicationId}`,
+      actionName: "sendJobOffer",
     });
 
     revalidatePath(`/hr/jobs/${application.job_posting_id}/applicants`);
@@ -440,18 +435,15 @@ export async function withdrawJobOffer(formData: FormData) {
     }
 
     // Notify candidate
-    void Promise.resolve(
-      getAdminClient().from("notifications").insert({
-        recipient_id: application.candidate_id,
-        type: "application_status_changed",
-        title: "Job Offer Withdrawn",
-        body: reason ? `Your job offer has been withdrawn. Reason: ${reason}` : "Your job offer has been withdrawn.",
-        action_url: "/applicant/applications",
-      })
-    ).then(({ error: notifError }) => {
-      if (notifError) console.error("Notification insert failed:", notifError.message);
-    }).catch((err: unknown) => {
-      console.error("Failed to insert withdrawal notification:", err);
+    await sendNotification({
+      recipientId: application.candidate_id,
+      senderId: user.id,
+      type: "application_status_changed",
+      portalScope: "applicant",
+      title: "Job Offer Withdrawn",
+      body: reason ? `Your job offer has been withdrawn. Reason: ${reason}` : "Your job offer has been withdrawn.",
+      actionUrl: "/applicant/applications",
+      actionName: "withdrawJobOffer",
     });
 
     revalidatePath(`/hr/jobs/${application.job_posting_id}/applicants`);
@@ -540,18 +532,15 @@ export async function acceptJobOffer(formData: FormData) {
       .single();
 
     if (jobData?.created_by) {
-      void Promise.resolve(
-        getAdminClient().from("notifications").insert({
-          recipient_id: jobData.created_by,
-          type: "application_status_changed",
-          title: "Offer Accepted ✅",
-          body: `Candidate has accepted the job offer for ${jobData.title}.`,
-          action_url: `/hr/applicants?job=${application.job_posting_id}&scope=all`,
-        })
-      ).then(({ error: notifError }) => {
-      if (notifError) console.error("Notification insert failed:", notifError.message);
-    }).catch((err: unknown) => {
-        console.error("Failed to insert acceptance notification:", err);
+      await sendNotification({
+        recipientId: jobData.created_by,
+        senderId: user.id,
+        type: "application_status_changed",
+        portalScope: "hr",
+        title: "Offer Accepted ✅",
+        body: `Candidate has accepted the job offer for ${jobData.title}.`,
+        actionUrl: `/hr/applicants?job=${application.job_posting_id}&scope=all`,
+        actionName: "acceptJobOffer",
       });
     }
 
@@ -634,20 +623,17 @@ export async function declineJobOffer(formData: FormData) {
       .single();
 
     if (jobData?.created_by) {
-      void Promise.resolve(
-        getAdminClient().from("notifications").insert({
-          recipient_id: jobData.created_by,
-          type: "application_status_changed",
-          title: "Offer Declined ❌",
-          body: reason
-            ? `Candidate declined the offer for ${jobData.title}. Reason: ${reason}`
-            : `Candidate declined the offer for ${jobData.title}.`,
-          action_url: `/hr/applicants?job=${application.job_posting_id}&scope=all`,
-        })
-      ).then(({ error: notifError }) => {
-      if (notifError) console.error("Notification insert failed:", notifError.message);
-    }).catch((err: unknown) => {
-        console.error("Failed to insert decline notification:", err);
+      await sendNotification({
+        recipientId: jobData.created_by,
+        senderId: user.id,
+        type: "application_status_changed",
+        portalScope: "hr",
+        title: "Offer Declined ❌",
+        body: reason
+          ? `Candidate declined the offer for ${jobData.title}. Reason: ${reason}`
+          : `Candidate declined the offer for ${jobData.title}.`,
+        actionUrl: `/hr/applicants?job=${application.job_posting_id}&scope=all`,
+        actionName: "declineJobOffer",
       });
     }
 

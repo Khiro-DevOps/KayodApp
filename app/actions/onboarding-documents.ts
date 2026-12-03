@@ -1,7 +1,11 @@
 "use server";
 
 import { isHRRole } from "@/lib/roles";
-import { sendNotification } from "@/lib/notifications";
+import {
+  resolveHrNotificationRecipients,
+  sendNotification,
+  sendNotifications,
+} from "@/lib/notifications";
 
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
@@ -276,6 +280,30 @@ export async function uploadOnboardingDocument(
         success: false,
         error: `Failed to record document metadata: ${dbErr.message}`,
       };
+    }
+
+    try {
+      const recipientIds = await resolveHrNotificationRecipients({
+        tenantId,
+        domain: "employee_relations",
+        excludeUserId: user.id,
+      });
+      if (recipientIds.length > 0) {
+        await sendNotifications(
+          recipientIds.map((recipientId) => ({
+            recipientId,
+            senderId: user.id,
+            type: "general",
+            portalScope: "hr",
+            title: "Onboarding Document Uploaded",
+            body: `An employee uploaded an onboarding document (${file.name}) for review.`,
+            actionUrl: `/hr/employees/${employeeId}`,
+          })),
+          "uploadOnboardingDocument"
+        );
+      }
+    } catch (notifyErr) {
+      console.error("uploadOnboardingDocument: HR notification warning:", notifyErr);
     }
 
     revalidatePath("/employee/onboarding");

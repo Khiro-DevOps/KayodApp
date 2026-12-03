@@ -335,13 +335,15 @@ export async function submitUndertimeRequestAction(
         .maybeSingle<{ profile_id: string | null }>();
 
       if (supRow?.profile_id && supRow.profile_id !== user.id) {
-        await admin.from("notifications").insert({
-          recipient_id: supRow.profile_id,
-          sender_id: user.id,
+        await sendNotification({
+          recipientId: supRow.profile_id,
+          senderId: user.id,
           type: "general",
+          portalScope: "employee",
           title: `${typeLabel} Request Pending Review`,
           body: `${employeeName} requested ${typeLabel} on ${workDate} (${calc.undertimeMinutes}m, window ${calc.effectiveIn}–${calc.effectiveOut}).`,
-          action_url: "/employee/team",
+          actionUrl: "/employee/team",
+          actionName: "submitUndertimeRequestAction",
         });
       }
     } else {
@@ -531,10 +533,11 @@ export async function supervisorReviewUndertimeAction(payload: {
   try {
     const typeLabel = formatUndertimeTypeLabel(reqRow.undertime_type);
     if (targetEmp?.profile_id) {
-      await admin.from("notifications").insert({
-        recipient_id: targetEmp.profile_id,
-        sender_id: user.id,
+      await sendNotification({
+        recipientId: targetEmp.profile_id,
+        senderId: user.id,
         type: "general",
+        portalScope: "employee",
         title:
           payload.decision === "approve"
             ? `${typeLabel} Approved by Supervisor`
@@ -543,7 +546,8 @@ export async function supervisorReviewUndertimeAction(payload: {
           payload.decision === "approve"
             ? `Your ${typeLabel} request for ${reqRow.work_date} (${reqRow.undertime_minutes}m) was approved by your supervisor and forwarded to HR.`
             : `Your ${typeLabel} request for ${reqRow.work_date} was declined by your supervisor. Reason: ${cleanRejection}`,
-        action_url: "/employee/schedule",
+        actionUrl: "/employee/schedule",
+        actionName: "supervisorReviewUndertimeAction",
       });
     }
 
@@ -726,10 +730,11 @@ export async function hrReviewUndertimeAction(payload: {
       .maybeSingle<{ profile_id: string | null }>();
 
     if (emp?.profile_id) {
-      await admin.from("notifications").insert({
-        recipient_id: emp.profile_id,
-        sender_id: ctx.id,
+      await sendNotification({
+        recipientId: emp.profile_id,
+        senderId: ctx.id,
         type: "general",
+        portalScope: "employee",
         title:
           payload.decision === "approve"
             ? `${typeLabel} Verified & Approved`
@@ -740,7 +745,8 @@ export async function hrReviewUndertimeAction(payload: {
                 creditsDeducted > 0 ? `, -${creditsDeducted.toFixed(2)}d VL` : ""
               }) has been verified and logged by HR.`
             : `Your ${typeLabel} for ${reqRow.work_date} was declined by HR. Reason: ${cleanRejection}`,
-        action_url: "/employee/schedule",
+        actionUrl: "/employee/schedule",
+        actionName: "hrReviewUndertimeAction",
       });
     }
   } catch (notifErr) {

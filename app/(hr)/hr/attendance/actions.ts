@@ -192,13 +192,15 @@ export async function reviewAttendanceCorrectionAction(
     }
 
     if (emp.profile_id) {
-      await admin.from("notifications").insert({
-        recipient_id: emp.profile_id,
-        sender_id: user.id,
+      await sendNotification({
+        recipientId: emp.profile_id,
+        senderId: user.id,
         type: "general",
+        portalScope: "employee",
         title: "Attendance Correction Approved",
         body: `Your ${reqRow.correction_type} request for ${reqRow.target_date} was approved and applied.${cleanNotes ? ` Note: ${cleanNotes}` : ""}`,
-        action_url: "/employee/schedule",
+        actionUrl: "/employee/schedule",
+        actionName: "reviewAttendanceCorrectionAction",
       });
     }
 
@@ -227,13 +229,15 @@ export async function reviewAttendanceCorrectionAction(
   }
 
   if (emp.profile_id) {
-    await admin.from("notifications").insert({
-      recipient_id: emp.profile_id,
-      sender_id: user.id,
+    await sendNotification({
+      recipientId: emp.profile_id,
+      senderId: user.id,
       type: "general",
+      portalScope: "employee",
       title: "Attendance Correction Rejected",
       body: `Your ${reqRow.correction_type} request for ${reqRow.target_date} was rejected.${cleanNotes ? ` Reason: ${cleanNotes}` : ""}`,
-      action_url: "/employee/schedule",
+      actionUrl: "/employee/schedule",
+      actionName: "reviewAttendanceCorrectionAction",
     });
   }
 
@@ -479,13 +483,15 @@ export async function createPreApprovedOvertimeAction(
   }
 
   if (emp.profile_id) {
-    await admin.from("notifications").insert({
-      recipient_id: emp.profile_id,
-      sender_id: user.id,
+    await sendNotification({
+      recipientId: emp.profile_id,
+      senderId: user.id,
       type: "general",
+      portalScope: "employee",
       title: "Urgent Overtime Approved",
       body: `HR pre-approved overtime for ${workDate} (${startTime}–${endTime}). You can clock in from your schedule.`,
-      action_url: "/employee/schedule",
+      actionUrl: "/employee/schedule",
+      actionName: "createPreApprovedOvertimeAction",
     });
   }
 

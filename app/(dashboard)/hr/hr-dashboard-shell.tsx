@@ -9,6 +9,7 @@ import { getStatusesForStage } from "@/lib/application-stages";
 import { getHrJobScope } from "@/lib/hr-job-scope";
 import NotificationBell from "@/components/notifications/notification-bell";
 import InterviewReminderListener from "@/components/notifications/interview-reminder-listener";
+import { NotificationsProvider } from "@/components/shared/NotificationsProvider";
 import { AmbientCanvas } from "@/components/ui/option-b-surfaces";
 import {
   canHr,
@@ -125,6 +126,7 @@ const navGroups: NavGroup[] = [
 
 export interface HrDashboardShellProps {
   children: React.ReactNode;
+  userId?: string | null;
   initialHrRole: HrSubRole;
   initialIsTenantOwner: boolean;
   initialDisplayName: string;
@@ -134,6 +136,7 @@ export interface HrDashboardShellProps {
 
 export default function HrDashboardShell({
   children,
+  userId = null,
   initialHrRole,
   initialIsTenantOwner,
   initialDisplayName,
@@ -237,13 +240,13 @@ export default function HrDashboardShell({
           const interviewCount = (scheduleRows ?? []).filter((row: {
             job_postings?: { tenant_id?: string | null } | { tenant_id?: string | null }[] | null;
             job_applications?:
-              | {
-                  job_postings?: { tenant_id?: string | null } | { tenant_id?: string | null }[] | null;
-                }
-              | {
-                  job_postings?: { tenant_id?: string | null } | { tenant_id?: string | null }[] | null;
-                }[]
-              | null;
+            | {
+              job_postings?: { tenant_id?: string | null } | { tenant_id?: string | null }[] | null;
+            }
+            | {
+              job_postings?: { tenant_id?: string | null } | { tenant_id?: string | null }[] | null;
+            }[]
+            | null;
           }) => {
             const directJob = Array.isArray(row.job_postings)
               ? row.job_postings[0]
@@ -296,260 +299,259 @@ export default function HrDashboardShell({
   }
 
   return (
-    <div className="h-screen h-dvh overflow-hidden flex flex-col bg-[#F6F5FC] text-text-main">
-      {/* Top Navigation Header (Full Width) */}
-      <header className="h-[56px] w-full bg-[#1C1A4E] text-white flex items-center justify-between px-4 sm:px-6 z-30 shrink-0 no-shadow">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setIsMobileDrawerOpen((prev) => !prev)}
-            aria-label={isMobileDrawerOpen ? "Close navigation menu" : "Open navigation menu"}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-white/90 hover:bg-white/10 lg:hidden"
-          >
-            <span className="material-symbols-outlined text-[22px]">
-              {isMobileDrawerOpen ? "close" : "menu"}
-            </span>
-          </button>
-          <Link href={homeHref} className="font-bold text-xl text-white tracking-tight hover:opacity-90 transition-opacity">
-            Kayod
-          </Link>
-          <div className="h-4 w-[1px] bg-white/20 mx-1"></div>
-          <div className="bg-white/10 text-white/90 px-3 py-1 rounded-md text-xs font-medium border border-white/10 flex items-center">
-            <span>{companyName}</span>
-          </div>
-        </div>
-
-        {/* Right Navigation & Profile Area */}
-        <div className="flex items-center gap-2">
-          <InterviewReminderListener />
-          <NotificationBell />
-          <button
-            type="button"
-            className="p-2 text-white/80 hover:bg-white/10 rounded-full transition-colors"
-            title="Help"
-          >
-            <span className="material-symbols-outlined text-[20px]">help</span>
-          </button>
-          <Link
-            href="/hr/profile"
-            className="p-2 text-white/80 hover:bg-white/10 rounded-full transition-colors"
-            title="Settings"
-          >
-            <span className="material-symbols-outlined text-[20px]">settings</span>
-          </Link>
-
-          <div
-            className="relative flex items-center gap-2.5 ml-2 pl-4 border-l border-white/20 cursor-pointer"
-            onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-          >
-            <div className="text-right mr-1 hidden lg:block">
-              <p className="text-xs font-semibold text-white leading-tight">{displayName}</p>
-              <p className="text-[10px] text-white/70 font-medium uppercase tracking-wider">{displayRole}</p>
+    <NotificationsProvider userId={userId} portalScope="hr">
+      <div className="h-screen h-dvh overflow-hidden flex flex-col bg-[#F6F5FC] text-text-main">
+        {/* Top Navigation Header (Full Width) */}
+        <header className="h-[56px] w-full bg-[#1C1A4E] text-white flex items-center justify-between px-4 sm:px-6 z-30 shrink-0 no-shadow">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setIsMobileDrawerOpen((prev) => !prev)}
+              aria-label={isMobileDrawerOpen ? "Close navigation menu" : "Open navigation menu"}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-white/90 hover:bg-white/10 lg:hidden"
+            >
+              <span className="material-symbols-outlined text-[22px]">
+                {isMobileDrawerOpen ? "close" : "menu"}
+              </span>
+            </button>
+            <Link href={homeHref} className="font-bold text-xl text-white tracking-tight hover:opacity-90 transition-opacity">
+              Kayod
+            </Link>
+            <div className="h-4 w-[1px] bg-white/20 mx-1"></div>
+            <div className="bg-white/10 text-white/90 px-3 py-1 rounded-md text-xs font-medium border border-white/10 flex items-center">
+              <span>{companyName}</span>
             </div>
-            {avatarUrl ? (
-              <img
-                alt={displayName}
-                className="w-8 h-8 rounded-full object-cover border border-white/20"
-                src={avatarUrl}
-              />
-            ) : (
-              <div className="w-8 h-8 rounded-full bg-brand-navy-light text-white border border-white/20 flex items-center justify-center text-xs font-semibold">
-                {displayName.trim().split(/\s+/).filter(Boolean).map((n) => n[0]).join("").slice(0, 2).toUpperCase() || "HR"}
-              </div>
-            )}
-
-            {/* Dropdown Modal Menu */}
-            {isDropdownOpen && (
-              <div className="absolute right-0 top-full pt-2 w-56 z-50">
-                <div className="rounded-xl border border-border bg-card-bg p-1.5 shadow-xl text-text-main">
-                  <div className="px-3 py-2 border-b border-border mb-1">
-                    <p className="text-[10px] font-bold text-text-muted uppercase tracking-wider">{displayRole}</p>
-                    <p className="text-[13px] font-semibold text-text-main truncate">{displayName}</p>
-                  </div>
-                  <div className="space-y-0.5">
-                    <Link
-                      href="/hr/profile"
-                      className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-medium rounded-lg hover:bg-surface-bg text-text-main transition-colors text-left"
-                    >
-                      <span className="material-symbols-outlined text-[18px] text-text-muted">person</span>
-                      My Profile
-                    </Link>
-                    {canHr(effectiveHrRole, "settings:view", isTenantOwner) ? (
-                      <>
-                        <Link
-                          href="/hr/policies"
-                          className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-medium rounded-lg hover:bg-surface-bg text-text-main transition-colors text-left"
-                        >
-                          <span className="material-symbols-outlined text-[18px] text-text-muted">policy</span>
-                          Policies & Clauses
-                        </Link>
-                        <Link
-                          href="/hr/settings/branches"
-                          className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-medium rounded-lg hover:bg-surface-bg text-text-main transition-colors text-left"
-                        >
-                          <span className="material-symbols-outlined text-[18px] text-text-muted">storefront</span>
-                          Office Branches
-                        </Link>
-                      </>
-                    ) : null}
-                    <Link
-                      href="/hr/profile"
-                      className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-medium rounded-lg hover:bg-surface-bg text-text-main transition-colors text-left"
-                    >
-                      <span className="material-symbols-outlined text-[18px] text-text-muted">domain</span>
-                      Workspace Settings
-                    </Link>
-                  </div>
-                  <div className="my-1 border-t border-border" />
-                  <button
-                    type="button"
-                    onClick={handleLogout}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-semibold rounded-lg hover:bg-error-bg text-error transition-colors text-left"
-                  >
-                    <span className="material-symbols-outlined text-[18px]">logout</span>
-                    Log Out
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
-        </div>
-      </header>
 
-      {/* Main Body Shell */}
-      <div className="relative flex flex-1 min-h-0 w-full lg:pl-[220px] overflow-hidden">
-        {/* Mobile Slide-Over Backdrop */}
-        {isMobileDrawerOpen ? (
-          <button
-            type="button"
-            aria-label="Close navigation backdrop"
-            onClick={() => setIsMobileDrawerOpen(false)}
-            className="fixed inset-0 top-[56px] z-30 bg-[#1E1B4B]/30 backdrop-blur-xs lg:hidden"
-          />
-        ) : null}
+          {/* Right Navigation & Profile Area */}
+          <div className="flex items-center gap-2">
+            <InterviewReminderListener />
+            <NotificationBell />
+            <button
+              type="button"
+              className="p-2 text-white/80 hover:bg-white/10 rounded-full transition-colors"
+              title="Help"
+            >
+              <span className="material-symbols-outlined text-[20px]">help</span>
+            </button>
+            <Link
+              href="/hr/profile"
+              className="p-2 text-white/80 hover:bg-white/10 rounded-full transition-colors"
+              title="Settings"
+            >
+              <span className="material-symbols-outlined text-[20px]">settings</span>
+            </Link>
 
-        {/* Left Sidebar (Desktop Frosted Glass Rail + Mobile Slide-Over Drawer) */}
-        <aside
-          className={`fixed inset-y-0 left-0 top-[56px] z-40 flex w-[240px] flex-col justify-between border-r border-indigo-100/80 bg-white/85 p-4 backdrop-blur-xl transition-transform duration-200 lg:absolute lg:inset-y-0 lg:top-0 lg:z-10 lg:w-[220px] lg:translate-x-0 lg:bg-white/75 ${
-            isMobileDrawerOpen ? "translate-x-0" : "-translate-x-full"
-          }`}
-        >
-          <nav className="flex-1 space-y-0.5 overflow-y-auto custom-scrollbar">
-            {navGroups
-              .map((group) => ({
-                ...group,
-                items: group.items.filter((item) =>
-                  item.requiredPermission
-                    ? canHr(effectiveHrRole, item.requiredPermission, isTenantOwner)
-                    : true
-                ),
-              }))
-              .filter((group) => group.items.length > 0)
-              .map((group) => (
-                <section key={group.label} className="mt-4 first:mt-0">
-                  <h2 className="px-3 mb-2 text-[11px] font-bold tracking-wider text-slate-400 uppercase">
-                    {group.label}
-                  </h2>
-                  <div className="space-y-0.5">
-                    {group.items.map((item) => {
-                      const active = isActive(item);
-                      const badge =
-                        item.label === "Applicants"
-                          ? applicantsBadge
-                          : item.label === "Interviews"
-                            ? interviewsBadge
-                            : item.badge;
+            <div
+              className="relative flex items-center gap-2.5 ml-2 pl-4 border-l border-white/20 cursor-pointer"
+              onClick={() => setIsDropdownOpen(!isDropdownOpen)}
+            >
+              <div className="text-right mr-1 hidden lg:block">
+                <p className="text-xs font-semibold text-white leading-tight">{displayName}</p>
+                <p className="text-[10px] text-white/70 font-medium uppercase tracking-wider">{displayRole}</p>
+              </div>
+              {avatarUrl ? (
+                <img
+                  alt={displayName}
+                  className="w-8 h-8 rounded-full object-cover border border-white/20"
+                  src={avatarUrl}
+                />
+              ) : (
+                <div className="w-8 h-8 rounded-full bg-brand-navy-light text-white border border-white/20 flex items-center justify-center text-xs font-semibold">
+                  {displayName.trim().split(/\s+/).filter(Boolean).map((n) => n[0]).join("").slice(0, 2).toUpperCase() || "HR"}
+                </div>
+              )}
 
-                      if (active) {
+              {/* Dropdown Modal Menu */}
+              {isDropdownOpen && (
+                <div className="absolute right-0 top-full pt-2 w-56 z-50">
+                  <div className="rounded-xl border border-border bg-card-bg p-1.5 shadow-xl text-text-main">
+                    <div className="px-3 py-2 border-b border-border mb-1">
+                      <p className="text-[10px] font-bold text-text-muted uppercase tracking-wider">{displayRole}</p>
+                      <p className="text-[13px] font-semibold text-text-main truncate">{displayName}</p>
+                    </div>
+                    <div className="space-y-0.5">
+                      <Link
+                        href="/hr/profile"
+                        className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-medium rounded-lg hover:bg-surface-bg text-text-main transition-colors text-left"
+                      >
+                        <span className="material-symbols-outlined text-[18px] text-text-muted">person</span>
+                        My Profile
+                      </Link>
+                      {canHr(effectiveHrRole, "settings:view", isTenantOwner) ? (
+                        <>
+                          <Link
+                            href="/hr/policies"
+                            className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-medium rounded-lg hover:bg-surface-bg text-text-main transition-colors text-left"
+                          >
+                            <span className="material-symbols-outlined text-[18px] text-text-muted">policy</span>
+                            Policies & Clauses
+                          </Link>
+                          <Link
+                            href="/hr/settings/branches"
+                            className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-medium rounded-lg hover:bg-surface-bg text-text-main transition-colors text-left"
+                          >
+                            <span className="material-symbols-outlined text-[18px] text-text-muted">storefront</span>
+                            Office Branches
+                          </Link>
+                        </>
+                      ) : null}
+                      <Link
+                        href="/hr/profile"
+                        className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-medium rounded-lg hover:bg-surface-bg text-text-main transition-colors text-left"
+                      >
+                        <span className="material-symbols-outlined text-[18px] text-text-muted">domain</span>
+                        Workspace Settings
+                      </Link>
+                    </div>
+                    <div className="my-1 border-t border-border" />
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-semibold rounded-lg hover:bg-error-bg text-error transition-colors text-left"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">logout</span>
+                      Log Out
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </header>
+
+        {/* Main Body Shell */}
+        <div className="relative flex flex-1 min-h-0 w-full lg:pl-[220px] overflow-hidden">
+          {/* Mobile Slide-Over Backdrop */}
+          {isMobileDrawerOpen ? (
+            <button
+              type="button"
+              aria-label="Close navigation backdrop"
+              onClick={() => setIsMobileDrawerOpen(false)}
+              className="fixed inset-0 top-[56px] z-30 bg-[#1E1B4B]/30 backdrop-blur-xs lg:hidden"
+            />
+          ) : null}
+
+          {/* Left Sidebar (Desktop Frosted Glass Rail + Mobile Slide-Over Drawer) */}
+          <aside
+            className={`fixed inset-y-0 left-0 top-[56px] z-40 flex w-[240px] flex-col justify-between border-r border-indigo-100/80 bg-white/85 p-4 backdrop-blur-xl transition-transform duration-200 lg:absolute lg:inset-y-0 lg:top-0 lg:z-10 lg:w-[220px] lg:translate-x-0 lg:bg-white/75 ${isMobileDrawerOpen ? "translate-x-0" : "-translate-x-full"
+              }`}
+          >
+            <nav className="flex-1 space-y-0.5 overflow-y-auto custom-scrollbar">
+              {navGroups
+                .map((group) => ({
+                  ...group,
+                  items: group.items.filter((item) =>
+                    item.requiredPermission
+                      ? canHr(effectiveHrRole, item.requiredPermission, isTenantOwner)
+                      : true
+                  ),
+                }))
+                .filter((group) => group.items.length > 0)
+                .map((group) => (
+                  <section key={group.label} className="mt-4 first:mt-0">
+                    <h2 className="px-3 mb-2 text-[11px] font-bold tracking-wider text-slate-400 uppercase">
+                      {group.label}
+                    </h2>
+                    <div className="space-y-0.5">
+                      {group.items.map((item) => {
+                        const active = isActive(item);
+                        const badge =
+                          item.label === "Applicants"
+                            ? applicantsBadge
+                            : item.label === "Interviews"
+                              ? interviewsBadge
+                              : item.badge;
+
+                        if (active) {
+                          return (
+                            <Link
+                              key={item.href}
+                              href={item.href}
+                              onClick={() => setIsMobileDrawerOpen(false)}
+                              className="bg-[#EDE9F9] text-[#1E1B4B] font-semibold rounded-xl my-0.5 flex items-center justify-between px-3.5 py-2.5 text-sm transition-colors"
+                            >
+                              <div className="flex items-center gap-3">
+                                <span className="material-symbols-outlined text-[20px] text-[#1E1B4B]">{item.icon}</span>
+                                <span>{item.label}</span>
+                              </div>
+                              {badge ? (
+                                <span className="bg-[#1E1B4B] text-white text-[10px] px-2 py-0.5 rounded-full font-bold">
+                                  {badge}
+                                </span>
+                              ) : null}
+                            </Link>
+                          );
+                        }
+
                         return (
                           <Link
                             key={item.href}
                             href={item.href}
                             onClick={() => setIsMobileDrawerOpen(false)}
-                            className="bg-[#EDE9F9] text-[#1E1B4B] font-semibold rounded-xl my-0.5 flex items-center justify-between px-3.5 py-2.5 text-sm transition-colors"
+                            className="text-text-muted hover:bg-white/80 hover:text-[#1E1B4B] font-medium rounded-xl my-0.5 flex items-center justify-between px-3.5 py-2.5 text-sm transition-colors group"
                           >
                             <div className="flex items-center gap-3">
-                              <span className="material-symbols-outlined text-[20px] text-[#1E1B4B]">{item.icon}</span>
+                              <span className="material-symbols-outlined text-[20px] text-text-muted group-hover:text-[#1E1B4B] transition-colors">
+                                {item.icon}
+                              </span>
                               <span>{item.label}</span>
                             </div>
                             {badge ? (
-                              <span className="bg-[#1E1B4B] text-white text-[10px] px-2 py-0.5 rounded-full font-bold">
+                              <span className="bg-[#EDE9F9] text-[#1E1B4B] text-[10px] px-2 py-0.5 rounded-full font-bold">
                                 {badge}
                               </span>
                             ) : null}
                           </Link>
                         );
-                      }
+                      })}
+                    </div>
+                  </section>
+                ))}
+            </nav>
 
-                      return (
-                        <Link
-                          key={item.href}
-                          href={item.href}
-                          onClick={() => setIsMobileDrawerOpen(false)}
-                          className="text-text-muted hover:bg-white/80 hover:text-[#1E1B4B] font-medium rounded-xl my-0.5 flex items-center justify-between px-3.5 py-2.5 text-sm transition-colors group"
-                        >
-                          <div className="flex items-center gap-3">
-                            <span className="material-symbols-outlined text-[20px] text-text-muted group-hover:text-[#1E1B4B] transition-colors">
-                              {item.icon}
-                            </span>
-                            <span>{item.label}</span>
-                          </div>
-                          {badge ? (
-                            <span className="bg-[#EDE9F9] text-[#1E1B4B] text-[10px] px-2 py-0.5 rounded-full font-bold">
-                              {badge}
-                            </span>
-                          ) : null}
-                        </Link>
-                      );
-                    })}
-                  </div>
-                </section>
-              ))}
-          </nav>
-
-          {/* Pinned Bottom Group: Workspace Settings (Office Branches + Settings) */}
-          <div className="pt-2 border-t border-indigo-100/80 space-y-0.5 shrink-0 z-10">
-            <p className="px-3.5 pb-1 text-[11px] font-bold tracking-wider text-slate-400 uppercase">
-              Settings
-            </p>
-            {canHr(effectiveHrRole, "settings:view", isTenantOwner) && (
+            {/* Pinned Bottom Group: Workspace Settings (Office Branches + Settings) */}
+            <div className="pt-2 border-t border-indigo-100/80 space-y-0.5 shrink-0 z-10">
+              <p className="px-3.5 pb-1 text-[11px] font-bold tracking-wider text-slate-400 uppercase">
+                Settings
+              </p>
+              {canHr(effectiveHrRole, "settings:view", isTenantOwner) && (
+                <Link
+                  href="/hr/settings/branches"
+                  onClick={() => setIsMobileDrawerOpen(false)}
+                  className={`${pathname === "/hr/settings/branches" ||
+                      pathname.startsWith("/hr/settings/branches/")
+                      ? "bg-[#EDE9F9] text-[#1E1B4B] font-semibold"
+                      : "text-text-muted hover:bg-white/80 hover:text-[#1E1B4B] font-medium"
+                    } rounded-xl flex items-center gap-3 px-3.5 py-2.5 text-sm transition-colors`}
+                >
+                  <span className="material-symbols-outlined text-[20px]">storefront</span>
+                  <span>Office Branches</span>
+                </Link>
+              )}
               <Link
-                href="/hr/settings/branches"
+                href="/hr/profile"
                 onClick={() => setIsMobileDrawerOpen(false)}
-                className={`${
-                  pathname === "/hr/settings/branches" ||
-                  pathname.startsWith("/hr/settings/branches/")
+                className={`${pathname === "/hr/profile" || pathname.startsWith("/hr/profile/")
                     ? "bg-[#EDE9F9] text-[#1E1B4B] font-semibold"
                     : "text-text-muted hover:bg-white/80 hover:text-[#1E1B4B] font-medium"
-                } rounded-xl flex items-center gap-3 px-3.5 py-2.5 text-sm transition-colors`}
+                  } rounded-xl flex items-center gap-3 px-3.5 py-2.5 text-sm transition-colors`}
               >
-                <span className="material-symbols-outlined text-[20px]">storefront</span>
-                <span>Office Branches</span>
+                <span className="material-symbols-outlined text-[20px]">settings</span>
+                <span>Settings</span>
               </Link>
-            )}
-            <Link
-              href="/hr/profile"
-              onClick={() => setIsMobileDrawerOpen(false)}
-              className={`${
-                pathname === "/hr/profile" || pathname.startsWith("/hr/profile/")
-                  ? "bg-[#EDE9F9] text-[#1E1B4B] font-semibold"
-                  : "text-text-muted hover:bg-white/80 hover:text-[#1E1B4B] font-medium"
-              } rounded-xl flex items-center gap-3 px-3.5 py-2.5 text-sm transition-colors`}
-            >
-              <span className="material-symbols-outlined text-[20px]">settings</span>
-              <span>Settings</span>
-            </Link>
-          </div>
-        </aside>
+            </div>
+          </aside>
 
-        {/* Main Content Area */}
-        <main className="relative flex-1 w-full min-w-0 min-h-0 overflow-y-auto bg-[#F5F6FB]">
-          <AmbientCanvas />
-          <div className="relative z-10 w-full px-6 sm:px-8 py-7 space-y-6">
-            {children}
-          </div>
-        </main>
+          {/* Main Content Area */}
+          <main className="relative flex-1 w-full min-w-0 min-h-0 overflow-y-auto bg-[#F5F6FB]">
+            <AmbientCanvas />
+            <div className="relative z-10 w-full px-6 sm:px-8 py-7 space-y-6">
+              {children}
+            </div>
+          </main>
+        </div>
       </div>
-    </div>
+    </NotificationsProvider>
   );
 }

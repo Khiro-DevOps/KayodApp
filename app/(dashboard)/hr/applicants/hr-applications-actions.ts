@@ -7,6 +7,7 @@ import { revalidatePath } from "next/cache";
 import { ensureValidWorkLocationId } from "@/lib/employee-position-server";
 import { resolveContractWorkSetup, resolveEmployeeSourceOfTruth } from "@/lib/work-arrangement";
 import { getHrSessionContext } from "@/lib/rbac/server";
+import { sendNotification } from "@/lib/notifications";
 
 export async function updateApplicationStatus(formData: FormData) {
   const ctx = await getHrSessionContext();
@@ -74,17 +75,16 @@ export async function updateApplicationStatus(formData: FormData) {
   if (appData) {
     const jobTitle = (appData.job as unknown as { title: string } | null)?.title ?? "the position";
 
-    const { error: notifError } = await admin.from("notifications").insert({
-      recipient_id: appData.applicant_id,
+    await sendNotification({
+      recipientId: appData.applicant_id,
+      senderId: ctx.id,
+      type: "application_status_changed",
+      portalScope: "applicant",
       title: "Application Stage Updated",
       body: `Your application for ${jobTitle} moved to ${dbStatus}.`,
-      type: "application_status_changed",
-      is_read: false,
-      created_at: new Date().toISOString(),
+      actionUrl: "/applicant/applications",
+      actionName: "updateApplicationStatus",
     });
-    if (notifError) {
-      console.error("updateApplicationStatus: notification insert failed:", notifError.message);
-    }
   }
 
   // When shortlisted: notify candidate to choose interview format
@@ -105,16 +105,16 @@ export async function updateApplicationStatus(formData: FormData) {
         .eq("id", applicationId);
 
       // Send notification to candidate
-      const { error: shortlistNotifError } = await admin.from("notifications").insert({
-        recipient_id: app.applicant_id,
+      await sendNotification({
+        recipientId: app.applicant_id,
+        senderId: ctx.id,
         type: "application_status_changed",
+        portalScope: "applicant",
         title: "You've been shortlisted! 🎉",
         body: `Congratulations! You've been selected for an interview for ${jobTitle}. Please choose your preferred interview format.`,
-        action_url: `/hr/interviews/respond/${applicationId}`,
+        actionUrl: `/hr/interviews/respond/${applicationId}`,
+        actionName: "updateApplicationStatus",
       });
-      if (shortlistNotifError) {
-        console.error("updateApplicationStatus: shortlist notification insert failed:", shortlistNotifError.message);
-      }
     }
   }
 
@@ -231,16 +231,16 @@ export async function moveToApplied(formData: FormData) {
     const jobTitle = (app.job as unknown as { title: string })?.title ?? "a position";
     
     // Send notification to candidate
-    const { error: notifError } = await getAdminClient().from("notifications").insert({
-      recipient_id: app.applicant_id,
+    await sendNotification({
+      recipientId: app.applicant_id,
+      senderId: user.id,
       type: "application_status_changed",
+      portalScope: "applicant",
       title: "Your application has been reconsidered",
       body: `Great news! Your application for ${jobTitle} has been moved back to active consideration.`,
-      action_url: "/applicant/applications",
+      actionUrl: "/applicant/applications",
+      actionName: "moveToApplied",
     });
-    if (notifError) {
-      console.error("moveToApplied: notification insert failed:", notifError.message);
-    }
   }
 
   revalidatePath("/applications");

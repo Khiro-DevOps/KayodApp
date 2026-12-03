@@ -74,16 +74,7 @@ export default async function HRNotificationsPage() {
           )}
         </div>
 
-        {!notifications || notifications.length === 0 ? (
-          <div className="space-y-2 rounded-xl border border-dashed border-border bg-card-bg p-10 text-center shadow-sm">
-            <p className="text-sm text-text-muted">No HR notifications yet</p>
-            <p className="text-xs text-text-muted">
-              You&apos;ll receive updates when applicants submit forms, book interviews, or accept job offers.
-            </p>
-          </div>
-        ) : (
-          <NotificationsClient notifications={notifications ?? []} />
-        )}
+        <NotificationsClient notifications={notifications ?? []} />
       </div>
     </PageContainer>
   );

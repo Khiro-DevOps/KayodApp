@@ -59,6 +59,7 @@ export default async function DashboardLayout({
 
   return (
     <HrDashboardShell
+      userId={ctx?.id ?? null}
       initialHrRole={initialHrRole}
       initialIsTenantOwner={initialIsTenantOwner}
       initialDisplayName={initialDisplayName}

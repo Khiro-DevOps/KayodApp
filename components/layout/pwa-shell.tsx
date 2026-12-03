@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { createContext, useContext, useState, useEffect, useRef, type ReactNode } from "react";
 import { createClient } from "@/lib/supabase/client";
 import NotificationBell from "@/components/notifications/notification-bell";
+import { NotificationsProvider } from "@/components/shared/NotificationsProvider";
 import InterviewReminderListener from "@/components/notifications/interview-reminder-listener";
 import { AmbientCanvas } from "@/components/ui/option-b-surfaces";
 
@@ -248,6 +249,7 @@ function computeInitials(firstName?: string | null, lastName?: string | null, em
 
 export default function PwaShell({
   variant,
+  userId = null,
   config,
   userInitials,
   initialDisplayName,
@@ -256,6 +258,7 @@ export default function PwaShell({
   children,
 }: {
   variant: PwaVariant;
+  userId?: string | null;
   config?: PwaShellConfig;
   userInitials?: string;
   initialDisplayName?: string | null;
@@ -421,21 +424,26 @@ export default function PwaShell({
   const isInterviewRoom =
     /^\/applicant\/interviews\/[^/]+\/room(?:\/|$)/.test(pathname ?? "") ||
     /^\/employee\/team\/interviews\/[^/]+(?:\/|$)/.test(pathname ?? "");
+  const isNotificationsRoute =
+    pathname === "/applicant/notifications" ||
+    pathname === "/employee/notifications" ||
+    pathname.endsWith("/notifications");
 
   const roleLabelText = variant === "employee" ? "EMPLOYEE" : "APPLICANT";
   const profileHref = variant === "employee" ? "/employee/profile" : "/applicant/profile";
 
   return (
+    <NotificationsProvider userId={userId} portalScope={variant === "employee" ? "employee" : "applicant"}>
     <PwaShellContext.Provider value>
       <div className={`pwa-portal-shell ${pwaShellBackground}`} data-pwa-shell={variant}>
-        {/* HEADER: #1E1B4B unified top bar matching HR Header Pattern + Scroll-Aware Glass */}
+        {/* HEADER: #1E1B4B unified top bar (Solid #1E1B4B at all scroll positions) */}
         <header
           className={`${
             isInterviewRoom ? "hidden lg:flex" : "flex"
-          } sticky top-0 z-40 shrink-0 h-[56px] w-full items-center justify-between gap-4 px-4 sm:px-6 text-white transition-all duration-200 ${
+          } sticky top-0 z-40 shrink-0 h-[56px] w-full items-center justify-between gap-4 bg-[#1E1B4B] px-4 sm:px-6 text-white transition-shadow duration-200 ${
             isScrolled
-              ? "bg-[#1E1B4B]/92 backdrop-blur-xl border-b border-white/10 shadow-[0_10px_28px_-8px_rgba(15,12,41,0.38)]"
-              : "bg-[#1E1B4B] border-b-0 shadow-none"
+              ? "border-b border-white/10 shadow-[0_10px_28px_-8px_rgba(15,12,41,0.38)]"
+              : "border-b-0 shadow-none"
           }`}
         >
           <div className="flex min-w-0 items-center gap-3">
@@ -575,15 +583,18 @@ export default function PwaShell({
               className={`relative z-10 w-full min-w-0 ${
                 isInterviewRoom
                   ? "p-0"
-                  : "px-4 pt-0 pb-28 space-y-4 lg:px-8 lg:py-7 lg:space-y-6"
+                  : isNotificationsRoute
+                    ? "px-4 pt-4 pb-8 space-y-4 lg:px-8 lg:py-7 lg:space-y-6"
+                    : "px-4 pt-0 pb-28 space-y-4 lg:px-8 lg:py-7 lg:space-y-6"
               }`}
             >
               {children}
             </div>
           </main>
-          {!isInterviewRoom && <PwaMobileNav navItems={resolvedConfig.navItems} />}
+          {!isInterviewRoom && !isNotificationsRoute && <PwaMobileNav navItems={resolvedConfig.navItems} />}
         </div>
       </div>
     </PwaShellContext.Provider>
+    </NotificationsProvider>
   );
 }

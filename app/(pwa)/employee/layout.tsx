@@ -174,6 +174,7 @@ export default async function EmployeeLayout({
   return (
     <PwaShell
       variant="employee"
+      userId={user.id}
       userInitials={userInitials}
       initialDisplayName={displayName}
       initialAvatarUrl={profile?.avatar_url ?? null}
