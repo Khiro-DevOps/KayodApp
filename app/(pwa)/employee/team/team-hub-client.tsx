@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
+import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -9,14 +10,19 @@ import {
   Building2,
   Calendar,
   CalendarCheck2,
+  ChevronDown,
+  ChevronUp,
   ClipboardCheck,
   Clock,
+  FileWarning,
   Home,
   Laptop,
+  LogOut,
   Mail,
   Search,
   ShieldAlert,
   Users,
+  Video,
   X,
 } from "lucide-react";
 import { JOB_LEVEL_LABELS, type JobLevel } from "@/lib/rbac/permissions";
@@ -109,6 +115,14 @@ export interface TeamApprovalItem {
   createdAt: string | null;
 }
 
+export type TeamLiveShiftStatus =
+  | "working"
+  | "on_break"
+  | "on_lunch"
+  | "overbreak"
+  | "clocked_out"
+  | "not_clocked_in";
+
 export interface TeamDirectReport {
   id: string;
   employeeNumber: string;
@@ -127,11 +141,59 @@ export interface TeamDirectReport {
   workDays: string[];
   dailyWorkModes?: Record<string, "onsite" | "wfh" | "rest">;
   employmentStatus: string;
+  liveShiftStatus?: TeamLiveShiftStatus;
   departmentName: string | null;
+}
+
+function getLiveShiftStatusMeta(status?: TeamLiveShiftStatus): {
+  label: string;
+  badgeClass: string;
+  dotClass: string;
+} {
+  switch (status) {
+    case "working":
+      return {
+        label: "Working",
+        badgeClass: "border-emerald-200 bg-emerald-50 text-emerald-700",
+        dotClass: "bg-emerald-500",
+      };
+    case "on_break":
+      return {
+        label: "On Break",
+        badgeClass: "border-amber-200 bg-amber-50 text-amber-800",
+        dotClass: "bg-amber-500",
+      };
+    case "on_lunch":
+      return {
+        label: "On Lunch",
+        badgeClass: "border-sky-200 bg-sky-50 text-sky-700",
+        dotClass: "bg-sky-500",
+      };
+    case "overbreak":
+      return {
+        label: "Overbreak",
+        badgeClass: "border-rose-300 bg-rose-50 text-rose-700 font-bold",
+        dotClass: "bg-rose-500",
+      };
+    case "clocked_out":
+      return {
+        label: "Clocked Out",
+        badgeClass: "border-slate-200 bg-slate-100 text-slate-600",
+        dotClass: "bg-slate-400",
+      };
+    default:
+      return {
+        label: "Not Clocked In",
+        badgeClass: "border-slate-200 bg-slate-50 text-slate-600",
+        dotClass: "bg-slate-400",
+      };
+  }
 }
 
 type TeamSubTab = "roster" | "approvals" | "interviews" | "offboarding";
 type WorkModeFilter = "All" | "Onsite" | "Hybrid" | "WFH";
+type LiveStatusFilter = "all" | "working" | "on_break" | "on_lunch" | "overbreak" | "not_clocked_in";
+type DrawerTab = "roster" | "override" | "ot" | "incident";
 
 const FILTER_OPTIONS: WorkModeFilter[] = ["All", "Onsite", "Hybrid", "WFH"];
 
@@ -312,6 +374,9 @@ export default function TeamHubClient({
   };
   const [searchQuery, setSearchQuery] = useState("");
   const [modeFilter, setModeFilter] = useState<WorkModeFilter>("All");
+  const [statusFilter, setStatusFilter] = useState<LiveStatusFilter>("all");
+  const [drawerTab, setDrawerTab] = useState<DrawerTab>("roster");
+  const [incidentsOpen, setIncidentsOpen] = useState(false);
 
   // Supervisor Incident Report modal state
   const [irTargetMember, setIrTargetMember] = useState<TeamDirectReport | null>(null);
@@ -399,12 +464,18 @@ export default function TeamHubClient({
     [directReports, selectedMemberId],
   );
 
-  const openMemberModal = (member: TeamDirectReport) => {
+  const openMemberModal = (member: TeamDirectReport, initialDrawerTab: DrawerTab = "roster") => {
     setSelectedMemberId(member.id);
+    setDrawerTab(initialDrawerTab);
     setOverrideMode(member.todayWorkMode === "wfh" ? "wfh" : "onsite");
     setOverrideReason(member.overrideReason ?? "");
-    setIsEditingSchedule(false);
-    setIsAssigningOt(false);
+    setIsEditingSchedule(true);
+    setIsAssigningOt(true);
+    setIrIncidentDate(new Date().toISOString().slice(0, 10));
+    setIrOffenseCategory(OFFENSE_CATEGORIES[0]);
+    setIrPolicyViolated("");
+    setIrDescription("");
+    setIrEvidenceFiles([]);
     const defaultDate =
       todayDateLabel || new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
     const memberCheck = validateAndClassifyOvertimeRequest({
@@ -502,6 +573,19 @@ export default function TeamHubClient({
     setOverrideReason("");
     setIsEditingSchedule(false);
   };
+
+  useEffect(() => {
+    if (!selectedMemberId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSelectedMemberId(null);
+        setOverrideReason("");
+        setIsEditingSchedule(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedMemberId]);
 
   const editWorkDays = useMemo(
     () =>
@@ -628,6 +712,14 @@ export default function TeamHubClient({
       if (modeFilter !== "All") {
         if (member.workMode !== modeFilter.toLowerCase()) return false;
       }
+      if (statusFilter !== "all") {
+        const live = member.liveShiftStatus ?? "not_clocked_in";
+        if (statusFilter === "not_clocked_in") {
+          if (live !== "not_clocked_in" && live !== "clocked_out") return false;
+        } else if (live !== statusFilter) {
+          return false;
+        }
+      }
       if (!q) return true;
       const levelLabel = JOB_LEVEL_LABELS[member.jobLevel].toLowerCase();
       return (
@@ -639,7 +731,13 @@ export default function TeamHubClient({
         (member.email?.toLowerCase().includes(q) ?? false)
       );
     });
-  }, [directReports, searchQuery, modeFilter]);
+  }, [directReports, searchQuery, modeFilter, statusFilter]);
+
+  const activeIncidentCount = useMemo(
+    () => filedIncidents.filter((i) => !["resolved", "dismissed"].includes(i.status)).length,
+    [filedIncidents],
+  );
+  const totalPendingApprovals = pendingApprovals.length + pendingUndertimes.length;
 
   return (
     <div className="space-y-5">
@@ -649,20 +747,121 @@ export default function TeamHubClient({
         </div>
       ) : null}
 
-      {/* Segmented Tab Bar (Mobile-Safe, Single Row) */}
-      <div className="grid grid-cols-4 gap-1 rounded-2xl border border-slate-200/80 bg-white/80 p-1 shadow-[0_6px_24px_rgb(30,27,75,0.04)] backdrop-blur-md sm:inline-grid sm:w-auto sm:grid-cols-none sm:grid-flow-col">
+      {/* Action-Required Strip (1-Line Desktop / 2x2 Mobile Grid) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <button
+          type="button"
+          onClick={() => setActiveTab("approvals")}
+          className="text-left cursor-pointer group"
+        >
+          <WorkspaceCard variant="glass" className="p-3.5 transition-all group-hover:border-[#1E1B4B]/25">
+            <div className="flex items-center gap-3">
+              <WorkspaceIconBadge tone={totalPendingApprovals > 0 ? "amber" : "indigo"}>
+                <ClipboardCheck className="h-4 w-4" />
+              </WorkspaceIconBadge>
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold text-[#5B5896] truncate">
+                  Pending Approvals
+                </p>
+                <p className="text-lg font-extrabold text-[#1E1B4B] leading-tight">
+                  {totalPendingApprovals}
+                </p>
+              </div>
+            </div>
+          </WorkspaceCard>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("interviews")}
+          className="text-left cursor-pointer group"
+        >
+          <WorkspaceCard variant="glass" className="p-3.5 transition-all group-hover:border-[#1E1B4B]/25">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-3 min-w-0">
+                <WorkspaceIconBadge tone="indigo">
+                  <Video className="h-4 w-4" />
+                </WorkspaceIconBadge>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold text-[#5B5896] truncate">
+                    Technical Interviews
+                  </p>
+                  <p className="text-lg font-extrabold text-[#1E1B4B] leading-tight">
+                    {technicalInterviews.length}
+                  </p>
+                </div>
+              </div>
+              {technicalInterviews.length > 0 && (
+                <span className="shrink-0 text-[11px] font-semibold text-[#1E1B4B] opacity-75 group-hover:opacity-100 transition-opacity">
+                  Open →
+                </span>
+              )}
+            </div>
+          </WorkspaceCard>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("offboarding")}
+          className="text-left cursor-pointer group"
+        >
+          <WorkspaceCard variant="glass" className="p-3.5 transition-all group-hover:border-[#1E1B4B]/25">
+            <div className="flex items-center gap-3">
+              <WorkspaceIconBadge tone={teamOffboardingCases.length > 0 ? "amber" : "indigo"}>
+                <LogOut className="h-4 w-4" />
+              </WorkspaceIconBadge>
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold text-[#5B5896] truncate">
+                  Offboarding Cases
+                </p>
+                <p className="text-lg font-extrabold text-[#1E1B4B] leading-tight">
+                  {teamOffboardingCases.length}
+                </p>
+              </div>
+            </div>
+          </WorkspaceCard>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab("roster");
+            setIncidentsOpen(true);
+          }}
+          className="text-left cursor-pointer group"
+        >
+          <WorkspaceCard variant="glass" className="p-3.5 transition-all group-hover:border-[#1E1B4B]/25">
+            <div className="flex items-center gap-3">
+              <WorkspaceIconBadge tone={activeIncidentCount > 0 ? "rose" : "indigo"}>
+                <FileWarning className="h-4 w-4" />
+              </WorkspaceIconBadge>
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold text-[#5B5896] truncate">
+                  Active Incident Reports
+                </p>
+                <p className="text-lg font-extrabold text-[#1E1B4B] leading-tight">
+                  {activeIncidentCount}
+                </p>
+              </div>
+            </div>
+          </WorkspaceCard>
+        </button>
+      </div>
+
+      {/* Full-Width Segmented Tab Bar */}
+      <div className="w-full grid grid-cols-2 sm:grid-cols-4 gap-1.5 rounded-[20px] border border-[#1E1B4B]/[0.08] bg-white/85 p-1.5 shadow-[0_6px_24px_rgb(30,27,75,0.04)] backdrop-blur-md">
         <button
           type="button"
           onClick={() => setActiveTab("roster")}
-          className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold transition-all sm:px-4 ${
+          className={`w-full inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[14px] py-2.5 px-3 text-sm font-semibold transition-all cursor-pointer ${
             activeTab === "roster"
-              ? "bg-[#1E1B4B] text-white shadow-xs"
-              : "text-[#5d5a75] hover:bg-indigo-50/60 hover:text-[#1E1B4B]"
+              ? "bg-[#1E1B4B] text-white shadow-sm"
+              : "text-slate-600 hover:bg-[#1E1B4B]/[0.04] hover:text-[#1E1B4B]"
           }`}
         >
           <span>Roster</span>
           <span
-            className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+            className={`rounded-full px-2 py-0.5 text-[11px] font-bold leading-none ${
               activeTab === "roster"
                 ? "bg-white/20 text-white"
                 : "bg-indigo-100 text-[#1E1B4B]"
@@ -675,22 +874,22 @@ export default function TeamHubClient({
         <button
           type="button"
           onClick={() => setActiveTab("approvals")}
-          className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold transition-all sm:px-4 ${
+          className={`w-full inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[14px] py-2.5 px-3 text-sm font-semibold transition-all cursor-pointer ${
             activeTab === "approvals"
-              ? "bg-[#1E1B4B] text-white shadow-xs"
-              : "text-[#5d5a75] hover:bg-indigo-50/60 hover:text-[#1E1B4B]"
+              ? "bg-[#1E1B4B] text-white shadow-sm"
+              : "text-slate-600 hover:bg-[#1E1B4B]/[0.04] hover:text-[#1E1B4B]"
           }`}
         >
           <span>Approvals</span>
-          {pendingApprovals.length + pendingUndertimes.length > 0 && (
+          {totalPendingApprovals > 0 && (
             <span
-              className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+              className={`rounded-full px-2 py-0.5 text-[11px] font-bold leading-none ${
                 activeTab === "approvals"
                   ? "bg-white/20 text-white"
                   : "bg-amber-100 text-amber-800"
               }`}
             >
-              {pendingApprovals.length + pendingUndertimes.length}
+              {totalPendingApprovals}
             </span>
           )}
         </button>
@@ -698,19 +897,19 @@ export default function TeamHubClient({
         <button
           type="button"
           onClick={() => setActiveTab("interviews")}
-          className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold transition-all sm:px-4 ${
+          className={`w-full inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[14px] py-2.5 px-3 text-sm font-semibold transition-all cursor-pointer ${
             activeTab === "interviews"
-              ? "bg-[#1E1B4B] text-white shadow-xs"
-              : "text-[#5d5a75] hover:bg-indigo-50/60 hover:text-[#1E1B4B]"
+              ? "bg-[#1E1B4B] text-white shadow-sm"
+              : "text-slate-600 hover:bg-[#1E1B4B]/[0.04] hover:text-[#1E1B4B]"
           }`}
         >
           <span>Interviews</span>
           {technicalInterviews.length > 0 && (
             <span
-              className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+              className={`rounded-full px-2 py-0.5 text-[11px] font-bold leading-none ${
                 activeTab === "interviews"
                   ? "bg-white/20 text-white"
-                  : "bg-indigo-100 text-[#1C1A4E]"
+                  : "bg-indigo-100 text-[#1E1B4B]"
               }`}
             >
               {technicalInterviews.length}
@@ -721,16 +920,16 @@ export default function TeamHubClient({
         <button
           type="button"
           onClick={() => setActiveTab("offboarding")}
-          className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold transition-all sm:px-4 ${
+          className={`w-full inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[14px] py-2.5 px-3 text-sm font-semibold transition-all cursor-pointer ${
             activeTab === "offboarding"
-              ? "bg-[#1E1B4B] text-white shadow-xs"
-              : "text-[#5d5a75] hover:bg-indigo-50/60 hover:text-[#1E1B4B]"
+              ? "bg-[#1E1B4B] text-white shadow-sm"
+              : "text-slate-600 hover:bg-[#1E1B4B]/[0.04] hover:text-[#1E1B4B]"
           }`}
         >
           <span>Offboarding</span>
           {teamOffboardingCases.length > 0 && (
             <span
-              className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+              className={`rounded-full px-2 py-0.5 text-[11px] font-bold leading-none ${
                 activeTab === "offboarding"
                   ? "bg-white/20 text-white"
                   : "bg-amber-100 text-amber-800"
@@ -742,49 +941,71 @@ export default function TeamHubClient({
         </button>
       </div>
 
-      {activeTab !== "interviews" && technicalInterviews.length > 0 ? (
-        <SupervisorTechnicalInterviewsCard
-          items={technicalInterviews}
-          compactSummary
-          onOpenInterviewsTab={() => setActiveTab("interviews")}
-        />
-      ) : null}
-
       {activeTab === "roster" ? (
         <div className="space-y-4">
-          {/* Search + Work Mode Filter Toolbar */}
-          <div className="flex flex-col gap-3 rounded-2xl border border-indigo-100/80 bg-white/80 p-3 shadow-[0_8px_30px_rgb(30,27,75,0.04)] backdrop-blur-md sm:flex-row sm:items-center sm:justify-between">
-            <div className="relative flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by name, role, ID, email, or department..."
-                className="w-full rounded-xl border border-indigo-100 bg-white py-2 pl-9 pr-3 text-sm text-[#171542] placeholder:text-slate-400 focus:border-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#1E1B4B]/15"
-              />
+          {/* Search + Work Mode + Live Status Filter Toolbar */}
+          <WorkspaceCard variant="glass" className="p-3.5 space-y-2.5">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search by name, role, ID, email, or department..."
+                  className="w-full rounded-xl border border-indigo-100 bg-white py-2 pl-9 pr-3 text-sm text-[#171542] placeholder:text-slate-400 focus:border-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#1E1B4B]/15"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {FILTER_OPTIONS.map((option) => {
+                  const isSelected = modeFilter === option;
+                  return (
+                    <button
+                      key={option}
+                      type="button"
+                      onClick={() => setModeFilter(option)}
+                      className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                        isSelected
+                          ? "bg-[#1E1B4B] text-white shadow-xs"
+                          : "border border-slate-200/80 bg-white text-slate-600 hover:text-[#1E1B4B]"
+                      }`}
+                    >
+                      {option}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              {FILTER_OPTIONS.map((option) => {
-                const isSelected = modeFilter === option;
-                return (
-                  <button
-                    key={option}
-                    type="button"
-                    onClick={() => setModeFilter(option)}
-                    className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
-                      isSelected
-                        ? "bg-[#1E1B4B] text-white shadow-xs"
-                        : "border border-slate-200/80 bg-white text-slate-600 hover:text-[#1E1B4B]"
-                    }`}
-                  >
-                    {option}
-                  </button>
-                );
-              })}
+            <div className="flex flex-wrap items-center gap-1.5 border-t border-[#1E1B4B]/[0.06] pt-2.5">
+              {(
+                [
+                  { key: "all", label: "All Status" },
+                  { key: "working", label: "Working" },
+                  { key: "on_break", label: "On Break" },
+                  { key: "on_lunch", label: "On Lunch" },
+                  { key: "overbreak", label: "Overbreak" },
+                  { key: "not_clocked_in", label: "Not Clocked In" },
+                ] as const
+              ).map((pill) => (
+                <button
+                  key={pill.key}
+                  type="button"
+                  onClick={() => setStatusFilter(pill.key)}
+                  className={`rounded-xl px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                    statusFilter === pill.key
+                      ? pill.key === "overbreak"
+                        ? "bg-rose-600 text-white"
+                        : "bg-[#1E1B4B] text-white"
+                      : "border border-slate-200/80 bg-white text-[#5B5896] hover:text-[#1E1B4B]"
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
             </div>
-          </div>
+          </WorkspaceCard>
 
           {directReports.length === 0 ? (
             <div className="rounded-3xl border border-dashed border-indigo-200 bg-white/80 p-10 text-center shadow-xs backdrop-blur-md">
@@ -958,29 +1179,26 @@ export default function TeamHubClient({
                     </div>
 
                     {/* Card Footer */}
-                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
-                        <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                        Active
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenIrModal(member)}
-                          className="inline-flex items-center justify-center gap-1 rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 transition-colors hover:bg-amber-100"
-                        >
-                          <AlertTriangle className="h-3.5 w-3.5" />
-                          Report Incident
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openMemberModal(member)}
-                          className="inline-flex items-center justify-center rounded-xl border border-[#1E1B4B]/20 bg-white px-3 py-1.5 text-xs font-semibold text-[#1E1B4B] transition-colors hover:bg-[#1E1B4B] hover:text-white"
-                        >
-                          View Schedule &amp; Details
-                        </button>
-                      </div>
-                    </div>
+                    {(() => {
+                      const liveMeta = getLiveShiftStatusMeta(member.liveShiftStatus);
+                      return (
+                        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                          <span
+                            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${liveMeta.badgeClass}`}
+                          >
+                            <span className={`h-2 w-2 rounded-full ${liveMeta.dotClass}`} />
+                            {liveMeta.label}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => openMemberModal(member, "roster")}
+                            className="inline-flex items-center justify-center rounded-xl bg-[#1E1B4B] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#2a2666] cursor-pointer"
+                          >
+                            Manage
+                          </button>
+                        </div>
+                      );
+                    })()}
                   </div>
                 );
               })}
@@ -1118,16 +1336,16 @@ export default function TeamHubClient({
         <TeamOffboardingPanel cases={teamOffboardingCases} />
       )}
 
-      {/* Centered Mobile-Safe Detail & Override Modal */}
+      {/* Right-Side Inspector Drawer (Desktop lg:) / Slide-Up Sheet (Mobile < lg) */}
       {selectedMember ? (
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-[70] flex items-end justify-end bg-slate-950/50 backdrop-blur-xs lg:items-stretch"
           onClick={closeMemberModal}
         >
           <div
-            className="flex max-h-[82dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xl"
+            className="flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-slate-200/80 bg-white shadow-2xl lg:h-full lg:max-h-none lg:max-w-lg lg:rounded-t-none lg:rounded-l-3xl"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Sticky Modal Header */}
@@ -1165,7 +1383,32 @@ export default function TeamHubClient({
               </button>
             </div>
 
-            {/* Scrollable Modal Body */}
+            {/* Drawer Tab Navigation */}
+            <div className="grid grid-cols-4 gap-1 border-b border-slate-100 bg-[#F8F9FC] px-4 py-2 shrink-0">
+              {(
+                [
+                  { key: "roster", label: "Weekly Roster" },
+                  { key: "override", label: "Override" },
+                  { key: "ot", label: "Assign OT" },
+                  { key: "incident", label: "Incident" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setDrawerTab(tab.key)}
+                  className={`rounded-xl px-2 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                    drawerTab === tab.key
+                      ? "bg-[#1E1B4B] text-white"
+                      : "text-[#5B5896] hover:bg-white hover:text-[#1E1B4B]"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Scrollable Drawer Body */}
             <div className="flex-1 space-y-4 overflow-y-auto px-6 py-4">
               <div className="grid grid-cols-2 gap-3 rounded-2xl border border-slate-100 bg-[#FAF9F6] p-4 text-xs">
                 <div>
@@ -1223,6 +1466,7 @@ export default function TeamHubClient({
               </div>
 
               {/* Shift & Weekly Schedule */}
+              {drawerTab === "roster" && (
               <div className="space-y-3 rounded-2xl border border-indigo-100 bg-indigo-50/40 p-4">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs font-bold text-[#1E1B4B]">
@@ -1470,8 +1714,10 @@ export default function TeamHubClient({
                   </div>
                 ) : null}
               </div>
+              )}
 
               {/* Assign / File Overtime */}
+              {drawerTab === "ot" && (
               <div className="space-y-3 rounded-2xl border border-indigo-100 bg-white p-4">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs font-bold text-[#1E1B4B]">
@@ -1603,8 +1849,10 @@ export default function TeamHubClient({
                   </p>
                 )}
               </div>
+              )}
 
               {/* Emergency Work Mode Override */}
+              {drawerTab === "override" && (
               <div className="space-y-3 rounded-2xl border border-amber-200/80 bg-amber-50/50 p-4">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2">
@@ -1692,26 +1940,151 @@ export default function TeamHubClient({
                   </div>
                 </div>
               </div>
+              )}
+
+              {/* Report Incident inside Drawer */}
+              {drawerTab === "incident" && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const fd = new FormData();
+                  fd.set("employeeId", selectedMember.id);
+                  fd.set("incidentDate", irIncidentDate);
+                  fd.set("offenseCategory", irOffenseCategory);
+                  if (irPolicyViolated.trim()) {
+                    fd.set("policyViolated", irPolicyViolated.trim());
+                  }
+                  fd.set("description", irDescription.trim());
+                  for (const file of irEvidenceFiles) {
+                    fd.append("evidence", file);
+                  }
+                  startTransition(async () => {
+                    const res = await createIncidentReportAction(fd);
+                    if (!res.success) {
+                      toast.error(res.error || "Failed to submit incident report.");
+                      return;
+                    }
+                    toast.success(
+                      res.message ||
+                        `Draft incident report filed for ${selectedMember.fullName} and routed to HR.`,
+                    );
+                    closeMemberModal();
+                    router.refresh();
+                  });
+                }}
+                className="space-y-4 rounded-2xl border border-amber-200/80 bg-amber-50/30 p-4"
+              >
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
+                    Confidential Draft to HR
+                  </p>
+                  <p className="mt-0.5 text-xs text-[#5B5896]">
+                    Submit an incident report for {selectedMember.fullName} directly to HR.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#1E1B4B]">
+                      Incident Date *
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      max={new Date().toISOString().slice(0, 10)}
+                      value={irIncidentDate}
+                      onChange={(e) => setIrIncidentDate(e.target.value)}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-[#1E1B4B] focus:border-[#1E1B4B] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#1E1B4B]">
+                      Offense Category *
+                    </label>
+                    <div className="mt-1">
+                      <WorkspaceSelect
+                        value={irOffenseCategory}
+                        onChange={(value) => setIrOffenseCategory(value)}
+                        options={OFFENSE_CATEGORIES.map((cat) => ({
+                          value: cat,
+                          label: cat,
+                        }))}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#1E1B4B]">
+                      Policy Violated (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={irPolicyViolated}
+                      onChange={(e) => setIrPolicyViolated(e.target.value)}
+                      placeholder="e.g., Code of Conduct Sec. 4.2"
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-[#1E1B4B] focus:border-[#1E1B4B] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#1E1B4B]">
+                      Detailed Description *
+                    </label>
+                    <textarea
+                      required
+                      rows={4}
+                      minLength={15}
+                      value={irDescription}
+                      onChange={(e) => setIrDescription(e.target.value)}
+                      placeholder="Describe what happened objectively with dates, times, and witnesses..."
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-[#1E1B4B] focus:border-[#1E1B4B] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#1E1B4B]">
+                      Evidence Attachments (Optional)
+                    </label>
+                    <input
+                      type="file"
+                      multiple
+                      accept="image/*,application/pdf"
+                      onChange={(e) => setIrEvidenceFiles(Array.from(e.target.files ?? []))}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-[#1E1B4B]"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={isPending || irDescription.trim().length < 15}
+                    className="rounded-xl bg-[#1E1B4B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2a2666] disabled:opacity-50 cursor-pointer"
+                  >
+                    {isPending ? "Submitting..." : "Submit Draft to HR"}
+                  </button>
+                </div>
+              </form>
+              )}
             </div>
 
-            {/* Sticky Modal Footer */}
+            {/* Sticky Drawer Footer */}
             <div className="flex shrink-0 items-center justify-end gap-2 border-t border-slate-100 bg-white px-5 py-3.5">
               <button
                 type="button"
                 disabled={isPending}
                 onClick={closeMemberModal}
-                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 cursor-pointer"
               >
                 Close
               </button>
-              <button
-                type="button"
-                disabled={isPending || overrideReason.trim().length < 3}
-                onClick={handleSaveOverride}
-                className="rounded-xl bg-[#1E1B4B] px-5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1E1B4B]/90 disabled:opacity-50"
-              >
-                {isPending ? "Saving..." : "Save Override"}
-              </button>
+              {drawerTab === "override" && (
+                <button
+                  type="button"
+                  disabled={isPending || overrideReason.trim().length < 3}
+                  onClick={handleSaveOverride}
+                  className="rounded-xl bg-[#1E1B4B] px-5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#2a2666] disabled:opacity-50 cursor-pointer"
+                >
+                  {isPending ? "Saving..." : "Save Override"}
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -1836,24 +2209,36 @@ export default function TeamHubClient({
         </div>
       ) : null}
 
-      {/* My Filed Incident Reports (Operational Status Log Only) */}
-      {filedIncidents.length > 0 ? (
-        <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <div>
-              <h2 className="text-sm font-bold text-[#171542]">
-                My Filed Incident Reports
-              </h2>
-              <p className="text-xs text-[#5d5a75]">
-                Operational status of incident reports you submitted to HR. Employee explanations and HR sanctions remain confidential.
-              </p>
+      {/* My Filed Incident Reports (Collapsible Operational Status Log) */}
+      {activeTab === "roster" && filedIncidents.length > 0 ? (
+        <WorkspaceCard variant="glass" className="p-5">
+          <button
+            type="button"
+            onClick={() => setIncidentsOpen((prev) => !prev)}
+            className="flex w-full items-center justify-between gap-2 text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-2.5">
+              <WorkspaceIconBadge tone={activeIncidentCount > 0 ? "rose" : "indigo"}>
+                <FileWarning className="h-4 w-4" />
+              </WorkspaceIconBadge>
+              <div>
+                <h2 className="text-sm font-bold text-[#1E1B4B]">
+                  My Filed Incident Reports ({filedIncidents.length})
+                </h2>
+                <p className="text-xs text-[#5B5896]">
+                  Operational status of incident reports you submitted to HR.
+                </p>
+              </div>
             </div>
-            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
-              {filedIncidents.length}
-            </span>
-          </div>
+            {incidentsOpen ? (
+              <ChevronUp className="h-4 w-4 text-[#5B5896]" />
+            ) : (
+              <ChevronDown className="h-4 w-4 text-[#5B5896]" />
+            )}
+          </button>
 
-          <div className="mt-3 divide-y divide-slate-100">
+          {incidentsOpen && (
+          <div className="mt-4 divide-y divide-slate-100 border-t border-[#1E1B4B]/[0.06] pt-3">
             {filedIncidents.map((inc) => {
               const statusMeta = getSupervisorIncidentStatusMeta(inc.status);
               const isExpanded = Boolean(expandedIncidentIds[inc.id]);
@@ -1908,7 +2293,8 @@ export default function TeamHubClient({
               );
             })}
           </div>
-        </section>
+          )}
+        </WorkspaceCard>
       ) : null}
     </div>
   );

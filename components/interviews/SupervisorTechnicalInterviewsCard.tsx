@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { MatchScorePill } from "@/components/ui/match-score-pill";
+import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
 import ResumeViewer from "@/app/(dashboard)/hr/applicants/[id]/resume-viewer";
 import {
   confirmSupervisorInterviewSlotAction,
@@ -754,38 +755,42 @@ export default function SupervisorTechnicalInterviewsCard({
 }: SupervisorTechnicalInterviewsCardProps) {
   if (compactSummary) {
     if (items.length === 0) return null;
-    const pendingCount = items.filter((i) => i.status === "awaiting_panelist_schedule").length;
-    const scheduledCount = items.filter((i) =>
-      ["scheduled", "confirmed", "rescheduled"].includes(i.status)
+    const pendingCount = items.filter((i) =>
+      ["awaiting_panelist_schedule", "pending_applicant", "counter_proposed_by_applicant", "escalation_required", "proposed"].includes(i.status)
     ).length;
 
     return (
-      <div className="rounded-3xl border border-indigo-200/80 bg-gradient-to-r from-[#1C1A4E] to-[#2c2973] p-4 sm:p-5 text-white shadow-sm">
+      <WorkspaceCard variant="glass" className="p-4 sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-indigo-200">
-              Technical Interviews
-            </p>
-            <h2 className="text-base font-bold">
-              {pendingCount > 0
-                ? `${pendingCount} interview${pendingCount === 1 ? "" : "s"} awaiting your time slot`
-                : `${scheduledCount} upcoming technical interview${scheduledCount === 1 ? "" : "s"}`}
-            </h2>
-            <p className="text-xs text-indigo-100/90">
-              Preview candidate resumes, pick conflict-free slots, and submit 1–5 scorecards.
-            </p>
+          <div className="flex items-start gap-3">
+            <WorkspaceIconBadge tone="indigo" className="mt-0.5">
+              <Video className="h-5 w-5" />
+            </WorkspaceIconBadge>
+            <div className="space-y-1">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#5B5896]">
+                Technical Interviews
+              </p>
+              <h2 className="text-base font-bold text-[#1E1B4B]">
+                {pendingCount > 0
+                  ? `${pendingCount} interview${pendingCount === 1 ? "" : "s"} awaiting slot confirmation`
+                  : `${items.length} active technical interview${items.length === 1 ? "" : "s"}`}
+              </h2>
+              <p className="text-xs text-[#5B5896]">
+                Preview candidate resumes, pick conflict-free slots, and submit 1–5 scorecards.
+              </p>
+            </div>
           </div>
           {onOpenInterviewsTab ? (
             <button
               type="button"
               onClick={onOpenInterviewsTab}
-              className="shrink-0 rounded-2xl bg-white px-4 py-2.5 text-xs font-bold text-[#1C1A4E] shadow-xs transition-colors hover:bg-indigo-50"
+              className="shrink-0 rounded-2xl bg-[#1E1B4B] px-4 py-2.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#2a2666] cursor-pointer"
             >
               Open Technical Interviews ({items.length})
             </button>
           ) : null}
         </div>
-      </div>
+      </WorkspaceCard>
     );
   }
 

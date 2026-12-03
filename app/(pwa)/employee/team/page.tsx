@@ -13,6 +13,7 @@ import TeamHubClient, {
   type SupervisorFiledIncident,
   type TeamApprovalItem,
   type TeamDirectReport,
+  type TeamLiveShiftStatus,
 } from "./team-hub-client";
 import type { SupervisorUndertimeItem } from "@/components/undertime/SupervisorUndertimeQueue";
 import type { SupervisorTechnicalInterviewItem } from "@/components/interviews/SupervisorTechnicalInterviewsCard";
@@ -168,24 +169,75 @@ export default async function EmployeeTeamPage({
     }
   >();
 
+  const liveStatusByEmpId = new Map<string, TeamLiveShiftStatus>();
+
   if (directReportIds.length > 0) {
-    const [{ data: overridesData, error: overridesErr }, { data: schedulesData }] =
-      await Promise.all([
-        admin
-          .from("employee_work_mode_overrides")
-          .select("employee_id, override_mode, reason")
-          .in("employee_id", directReportIds)
-          .eq("effective_date", todayPht),
-        admin
-          .from("schedules")
-          .select(
-            "employee_id, shift_start, shift_end, work_days, notes, mon, tue, wed, thu, fri, sat, sun",
-          )
-          .in("employee_id", directReportIds)
-          .eq("is_published", true)
-          .order("week_start", { ascending: false })
-          .order("updated_at", { ascending: false }),
-      ]);
+    const [
+      { data: overridesData, error: overridesErr },
+      { data: schedulesData },
+      { data: todayAttendanceData },
+    ] = await Promise.all([
+      admin
+        .from("employee_work_mode_overrides")
+        .select("employee_id, override_mode, reason")
+        .in("employee_id", directReportIds)
+        .eq("effective_date", todayPht),
+      admin
+        .from("schedules")
+        .select(
+          "employee_id, shift_start, shift_end, work_days, notes, mon, tue, wed, thu, fri, sat, sun",
+        )
+        .in("employee_id", directReportIds)
+        .eq("is_published", true)
+        .order("week_start", { ascending: false })
+        .order("updated_at", { ascending: false }),
+      admin
+        .from("attendance_logs")
+        .select(
+          "employee_id, clock_in, clock_out, break_status, active_break_type, overbreak_minutes",
+        )
+        .in("employee_id", directReportIds)
+        .eq("date", todayPht)
+        .order("clock_in", { ascending: false }),
+    ]);
+
+    for (const att of todayAttendanceData ?? []) {
+      const a = att as {
+        employee_id?: string | null;
+        clock_in?: string | null;
+        clock_out?: string | null;
+        break_status?: string | null;
+        active_break_type?: string | null;
+        overbreak_minutes?: number | null;
+      };
+      if (!a.employee_id || liveStatusByEmpId.has(a.employee_id)) continue;
+
+      let status: TeamLiveShiftStatus = "not_clocked_in";
+      if (a.clock_in && !a.clock_out) {
+        if (
+          (a.overbreak_minutes ?? 0) > 0 ||
+          a.break_status === "overbreak"
+        ) {
+          status = "overbreak";
+        } else if (
+          a.break_status === "on_lunch" ||
+          a.active_break_type === "lunch"
+        ) {
+          status = "on_lunch";
+        } else if (
+          a.break_status === "on_break" ||
+          a.break_status === "active" ||
+          a.active_break_type === "short_break"
+        ) {
+          status = "on_break";
+        } else {
+          status = "working";
+        }
+      } else if (a.clock_in && a.clock_out) {
+        status = "clocked_out";
+      }
+      liveStatusByEmpId.set(a.employee_id, status);
+    }
 
     if (overridesErr) {
       console.error(
@@ -323,6 +375,7 @@ export default async function EmployeeTeamPage({
             ? r.daily_work_modes
             : undefined,
         employmentStatus: r.employment_status ?? "active",
+        liveShiftStatus: liveStatusByEmpId.get(r.id) ?? "not_clocked_in",
         departmentName: dept?.name ?? null,
       };
     },

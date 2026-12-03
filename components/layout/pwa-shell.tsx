@@ -16,10 +16,10 @@ export const pwaAppFrame =
   "relative flex flex-1 min-h-0 w-full lg:pl-[220px] overflow-hidden";
 
 export const pwaNavBase =
-  "fixed bottom-3 inset-x-4 z-40 rounded-full border border-[#1E1B4B]/10 bg-white/85 backdrop-blur-xl shadow-[0_12px_32px_-8px_rgba(30,27,75,0.18)] px-2 py-1.5 flex items-center justify-around gap-1";
+  "fixed bottom-4 inset-x-3.5 z-40 rounded-full border border-[#1E1B4B]/10 bg-white/85 backdrop-blur-xl shadow-[0_12px_32px_-8px_rgba(30,27,75,0.18)] px-2.5 py-2 flex items-center justify-around gap-1";
 
 export const pwaNavItemBase =
-  "flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-full px-1 py-1 text-[10px] transition-all duration-200";
+  "flex min-h-[54px] flex-1 flex-col items-center justify-center gap-1 rounded-full px-1.5 py-1.5 text-[10px] transition-all duration-200";
 
 export type PwaVariant = "applicant" | "employee";
 
@@ -165,9 +165,9 @@ function PwaMobileNav({ navItems }: { navItems: PwaNavItem[] }) {
               isActive ? "bg-[#ECEAF9] text-[#1E1B4B] font-bold" : "text-[#5B5896] font-medium hover:text-[#1E1B4B]"
             }`}
           >
-            <span className="relative flex items-center justify-center">
+            <span className="relative flex h-5 w-5 items-center justify-center">
               <span
-                className="material-symbols-outlined text-[20px]"
+                className="material-symbols-outlined text-[20px] leading-none"
                 style={{ fontVariationSettings: isActive ? "'FILL' 1" : "'FILL' 0" }}
               >
                 {item.icon}
@@ -512,9 +512,9 @@ export default function PwaShell({
               {isDropdownOpen && (
                 <div
                   role="menu"
-                  className="absolute right-0 top-full mt-2 w-56 z-50 rounded-[18px] border border-[#1E1B4B]/[0.08] bg-white p-2 shadow-[0_18px_40px_-10px_rgba(30,27,75,0.16)] text-[#1E1B4B]"
+                  className="absolute right-0 top-full mt-2 w-60 z-50 rounded-[20px] border border-[#1E1B4B]/[0.08] bg-white p-2.5 shadow-[0_20px_44px_-12px_rgba(30,27,75,0.18)] text-[#1E1B4B]"
                 >
-                  <div className="px-3 py-2 border-b border-[#1E1B4B]/[0.08] mb-1">
+                  <div className="px-3 py-2 border-b border-slate-100 mb-1.5">
                     <p className="text-[10px] font-bold text-[#5B5896] uppercase tracking-wider">
                       {roleLabelText}
                     </p>
@@ -534,13 +534,13 @@ export default function PwaShell({
                     </Link>
                     {variant === "employee" ? (
                       <Link
-                        href="/employee/schedule"
+                        href="/employee/onboarding"
                         role="menuitem"
                         onClick={() => setIsDropdownOpen(false)}
                         className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-medium rounded-xl hover:bg-[#F5F6FB] text-[#1E1B4B] transition-colors text-left"
                       >
-                        <span className="material-symbols-outlined text-[18px] text-[#5B5896]">calendar_today</span>
-                        My Schedule
+                        <span className="material-symbols-outlined text-[18px] text-[#5B5896]">checklist</span>
+                        Onboarding &amp; Docs
                       </Link>
                     ) : (
                       <Link
@@ -554,12 +554,12 @@ export default function PwaShell({
                       </Link>
                     )}
                   </div>
-                  <div className="my-1.5 border-t border-[#1E1B4B]/[0.08]" />
+                  <div className="my-1.5 border-t border-slate-100" />
                   <button
                     type="button"
                     role="menuitem"
                     onClick={handleSignOut}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-semibold rounded-xl hover:bg-rose-50 text-rose-600 transition-colors text-left cursor-pointer"
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 text-[13px] font-semibold rounded-xl hover:bg-rose-50 text-rose-600 transition-colors text-left cursor-pointer"
                   >
                     <span className="material-symbols-outlined text-[18px]">logout</span>
                     Sign Out

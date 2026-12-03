@@ -3,16 +3,17 @@ import type * as Leaflet from "leaflet";
 export type KayodMapPinVariant = "primary" | "branch" | "employee" | "verified";
 
 export const KAYOD_TILE_LAYER = {
-  url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-  subdomains: "abc",
-  maxZoom: 19,
+  url: "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
+  attribution:
+    '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+  subdomains: "abcd",
+  maxZoom: 20,
 } as const;
 
 export const KAYOD_GEOFENCE_STYLE = {
-  default: { color: "#4338CA", fillColor: "#6366F1", fillOpacity: 0.14, weight: 2 },
-  branch: { color: "#4338CA", fillColor: "#6366F1", fillOpacity: 0.14, weight: 2 },
-  wfh: { color: "#4338CA", fillColor: "#6366F1", fillOpacity: 0.14, weight: 2 },
+  default: { color: "#1E1B4B", fillColor: "#1E1B4B", fillOpacity: 0.1, weight: 2 },
+  branch: { color: "#1E1B4B", fillColor: "#1E1B4B", fillOpacity: 0.1, weight: 2 },
+  wfh: { color: "#1E1B4B", fillColor: "#1E1B4B", fillOpacity: 0.1, weight: 2 },
   verified: { color: "#059669", fillColor: "#10B981", fillOpacity: 0.14, weight: 2 },
   inside: { color: "#059669", fillColor: "#10B981", fillOpacity: 0.14, weight: 2 },
   pending: { color: "#D97706", fillColor: "#F59E0B", fillOpacity: 0.14, weight: 2 },

@@ -10,6 +10,7 @@ import { SolidSurfaceCard } from "@/components/ui/option-b-surfaces";
 import { PortalHeroBanner, PortalHeroStatTile } from "@/components/pwa/PortalHeroBanner";
 import { resolveEmployeeSourceOfTruth } from "@/lib/work-arrangement";
 import { formatLeaveTypeDisplayLabel } from "@/lib/leave-policy";
+import EmployeeLeavesView from "./_components/EmployeeLeavesView";
 
 interface Props {
   searchParams: Promise<{ error?: string; success?: string }>;
@@ -35,6 +36,7 @@ export default async function LeavesPage({ searchParams }: Props) {
 
   let leaveRequests: LeaveRequest[] = [];
   let balances: LeaveBalance[] = [];
+  let hasSupervisor = false;
   let ledgerBalances: Array<{
     id: string;
     leave_type: string;
@@ -55,13 +57,14 @@ export default async function LeavesPage({ searchParams }: Props) {
     const admin = getAdminClient();
     const { data: employee } = await admin
       .from("employees")
-      .select("id")
+      .select("id, reports_to")
       .eq("profile_id", user.id)
       .order("created_at", { ascending: false })
       .limit(1)
-      .maybeSingle();
+      .maybeSingle<{ id: string; reports_to?: string | null }>();
 
     if (!employee) redirect("/applicant/dashboard");
+    hasSupervisor = Boolean(employee.reports_to);
 
     const currentYear = new Date().getFullYear();
     const [{ data: leaves }, { data: ledger }, { data: bal }] = await Promise.all([
@@ -192,29 +195,38 @@ export default async function LeavesPage({ searchParams }: Props) {
         )}
 
         {/* ── Leave list ── */}
-        <div className="space-y-3">
-          {leaveRequests.length === 0 ? (
-            <SolidSurfaceCard className="border-dashed p-8 text-center">
-              <span className="material-symbols-outlined mb-2 text-[32px] text-text-secondary opacity-40">
-                event_note
-              </span>
-              <p className="text-sm font-medium text-[#1E1B4B]">No leave requests yet</p>
-              {!isHR && (
-                <Link
-                  href="/employee/leaves/new"
-                  className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#1E1B4B] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#1E1B4B]/90"
-                >
-                  <span className="material-symbols-outlined text-[16px]">add</span>
-                  File your first leave
-                </Link>
-              )}
-            </SolidSurfaceCard>
-          ) : (
-            leaveRequests.map((leave) => (
-              <LeaveCard key={leave.id} leave={leave} isHR={isHR} />
-            ))
-          )}
-        </div>
+        {!isHR ? (
+          <EmployeeLeavesView
+            leaveRequests={leaveRequests}
+            credits={{
+              vlRemaining,
+              slRemaining,
+              silRemaining,
+              hasVl: Boolean(vlRow),
+              hasSl: Boolean(slRow),
+              hasSil: Boolean(silRow),
+            }}
+            hasSupervisor={hasSupervisor}
+            todayPhtIso={new Date().toLocaleDateString("en-CA", {
+              timeZone: "Asia/Manila",
+            })}
+          />
+        ) : (
+          <div className="space-y-3">
+            {leaveRequests.length === 0 ? (
+              <SolidSurfaceCard className="border-dashed p-8 text-center">
+                <span className="material-symbols-outlined mb-2 text-[32px] text-text-secondary opacity-40">
+                  event_note
+                </span>
+                <p className="text-sm font-medium text-[#1E1B4B]">No leave requests yet</p>
+              </SolidSurfaceCard>
+            ) : (
+              leaveRequests.map((leave) => (
+                <LeaveCard key={leave.id} leave={leave} isHR={isHR} />
+              ))
+            )}
+          </div>
+        )}
         </div>
       </div>
     </PageContainer>

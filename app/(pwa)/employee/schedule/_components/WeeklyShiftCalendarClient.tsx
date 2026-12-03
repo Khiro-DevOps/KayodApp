@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { Calendar, ChevronDown, ChevronUp } from "lucide-react";
 import { toast } from "sonner";
 import ApplyUndertimeModal from "@/components/undertime/ApplyUndertimeModal";
+import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
 import { cancelUndertimeRequestAction } from "@/app/actions/undertime";
 import {
   computeLeaveOffsetDays,
@@ -156,6 +158,10 @@ export default function WeeklyShiftCalendarClient({
   const [modalScheduledOut, setModalScheduledOut] = useState(shiftEnd);
   const [lockModalDate, setLockModalDate] = useState(false);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [selectedDate, setSelectedDate] = useState<string>(
+    () => weekDays.find((d) => d.isToday)?.dateStr ?? weekDays[0]?.dateStr ?? todayDateStr
+  );
+  const [showFullWeek, setShowFullWeek] = useState(false);
 
   const openModalForDate = (
     dateStr: string,
@@ -197,75 +203,110 @@ export default function WeeklyShiftCalendarClient({
     }
   };
 
+  const displayedDays = showFullWeek
+    ? weekDays
+    : weekDays.filter((d) => d.dateStr === selectedDate);
+
   return (
     <div className="space-y-5">
-      {/* Personal Weekly Shift Calendar */}
-      <div className="rounded-2xl border border-[#e6e4f0] bg-white p-5 shadow-[0_4px_12px_rgba(39,36,84,0.06)] space-y-4">
+      {/* Personal Weekly Shift Selector */}
+      <WorkspaceCard variant="glass" className="p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-text-secondary">
-              Personal Weekly Shift Calendar
-            </p>
-            {isSchedulePublished && (
-              <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700">
-                Published
-              </span>
-            )}
-          </div>
-          <p className="text-xs text-text-secondary font-medium">{weekRangeLabel}</p>
-        </div>
-
-        {/* 7-Day interactive strip (Mon - Sun) */}
-        <div className="grid grid-cols-7 gap-1.5">
-          {weekDays.map((day) => (
-            <div
-              key={day.dateStr}
-              className={`flex flex-col items-center rounded-xl py-2.5 text-center text-xs transition-colors ${
-                day.isToday
-                  ? "bg-[#1e1b4b] text-white shadow-sm ring-2 ring-[#1e1b4b]/20"
-                  : day.leaveType
-                    ? "bg-amber-50 border border-amber-200 text-amber-800"
-                    : day.isOff
-                      ? "bg-[#f7f6fc] border border-[#e6e4f0] text-text-secondary opacity-75"
-                      : day.isOnsite
-                        ? "bg-indigo-50 border border-indigo-200 text-indigo-800"
-                        : "bg-emerald-50 border border-emerald-200 text-emerald-800"
-              }`}
-            >
-              <span className="font-semibold">{day.dayShort}</span>
-              <span
-                className={`mt-0.5 text-[11px] ${
-                  day.isToday ? "text-white/80" : "opacity-75"
-                }`}
-              >
-                {day.dayNumber}
-              </span>
-              <span
-                className={`mt-1 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                  day.isToday
-                    ? day.isOff
-                      ? "bg-white/15 text-white"
-                      : day.isOnsite
-                        ? "bg-indigo-500/40 text-white"
-                        : "bg-emerald-500/40 text-white"
-                    : ""
-                }`}
-              >
-                {day.leaveType
-                  ? "On Leave"
-                  : day.isOff
-                    ? "Off"
-                    : day.isOnsite
-                      ? "Onsite"
-                      : "WFH"}
-              </span>
+          <div className="flex items-center gap-2.5">
+            <WorkspaceIconBadge tone="indigo">
+              <Calendar className="h-4 w-4" />
+            </WorkspaceIconBadge>
+            <div>
+              <div className="flex items-center gap-2">
+                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#5B5896]">
+                  Weekly Shift Selector
+                </p>
+                {isSchedulePublished && (
+                  <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                    Published
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-[#5B5896] font-medium">{weekRangeLabel}</p>
             </div>
-          ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowFullWeek((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#1E1B4B]/10 bg-white px-3 py-1.5 text-xs font-semibold text-[#1E1B4B] hover:bg-[#ECEAF9]/60 transition-colors cursor-pointer"
+          >
+            {showFullWeek ? (
+              <>
+                <ChevronUp className="h-3.5 w-3.5" />
+                Selected Day Only
+              </>
+            ) : (
+              <>
+                <ChevronDown className="h-3.5 w-3.5" />
+                Show Full Week
+              </>
+            )}
+          </button>
         </div>
 
-        {/* Detailed Day-by-Day Shift Cards */}
-        <div className="space-y-2 pt-2">
+        {/* 7-Day interactive selector pills (Mon - Sun) */}
+        <div className="grid grid-cols-7 gap-1.5">
           {weekDays.map((day) => {
+            const isSelected = !showFullWeek && day.dateStr === selectedDate;
+            return (
+              <button
+                key={day.dateStr}
+                type="button"
+                onClick={() => {
+                  setSelectedDate(day.dateStr);
+                  if (showFullWeek) setShowFullWeek(false);
+                }}
+                className={`flex flex-col items-center rounded-xl py-2.5 text-center text-xs transition-all cursor-pointer ${
+                  isSelected
+                    ? "bg-[#1E1B4B] text-white shadow-sm ring-2 ring-[#1E1B4B]/20"
+                    : day.isToday
+                      ? "bg-[#ECEAF9] border border-[#1E1B4B]/25 text-[#1E1B4B]"
+                      : day.leaveType
+                        ? "bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100/70"
+                        : day.isOff
+                          ? "bg-[#F8F9FC] border border-[#1E1B4B]/[0.08] text-[#5B5896] hover:bg-white"
+                          : day.isOnsite
+                            ? "bg-indigo-50/70 border border-indigo-200 text-indigo-800 hover:bg-indigo-100/70"
+                            : "bg-emerald-50/70 border border-emerald-200 text-emerald-800 hover:bg-emerald-100/70"
+                }`}
+              >
+                <span className="font-semibold">{day.dayShort}</span>
+                <span
+                  className={`mt-0.5 text-[11px] ${
+                    isSelected ? "text-white/80" : "opacity-75"
+                  }`}
+                >
+                  {day.dayNumber}
+                </span>
+                <span
+                  className={`mt-1 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                    isSelected
+                      ? "bg-white/15 text-white"
+                      : ""
+                  }`}
+                >
+                  {day.leaveType
+                    ? "Leave"
+                    : day.isOff
+                      ? "Off"
+                      : day.isOnsite
+                        ? "Onsite"
+                        : "WFH"}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Selected Day (or Full Week) Detailed Shift Card(s) */}
+        <div className="space-y-2 pt-1">
+          {displayedDays.map((day) => {
             const utReq = getActiveOrLatestUndertimeForDate(day.dateStr);
             const hasActiveUt =
               utReq !== null &&
@@ -280,25 +321,30 @@ export default function WeeklyShiftCalendarClient({
                 key={day.dateStr}
                 className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 transition-all ${
                   day.isToday
-                    ? "border-slate-300 bg-slate-50 shadow-sm"
-                    : "border-[#e6e4f0] bg-white hover:border-slate-300"
+                    ? "border-[#1E1B4B]/20 bg-[#ECEAF9]/40"
+                    : "border-[#1E1B4B]/[0.08] bg-[#F8F9FC]"
                 }`}
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex flex-col items-center justify-center rounded-xl bg-[#f7f6fc] border border-[#e6e4f0] w-12 h-12 shrink-0">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-text-secondary">
+                  <div className="flex flex-col items-center justify-center rounded-xl bg-white border border-[#1E1B4B]/[0.08] w-12 h-12 shrink-0">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#5B5896]">
                       {day.dayShort}
                     </span>
-                    <span className="text-base font-extrabold text-text-primary leading-tight">
+                    <span className="text-base font-extrabold text-[#1E1B4B] leading-tight">
                       {day.dayNumber}
                     </span>
                   </div>
 
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-sm font-bold text-text-primary">
+                      <p className="text-sm font-bold text-[#1E1B4B]">
                         {day.shiftTitle}
                       </p>
+                      {day.isToday && (
+                        <span className="rounded-full bg-[#1E1B4B] px-2 py-0.5 text-[10px] font-bold text-white">
+                          Today
+                        </span>
+                      )}
                       {!day.isOff && !day.leaveType && (
                         <span
                           className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
@@ -318,7 +364,7 @@ export default function WeeklyShiftCalendarClient({
                         </span>
                       )}
                     </div>
-                    <p className="mt-0.5 text-xs text-text-secondary font-medium">
+                    <p className="mt-0.5 text-xs text-[#5B5896] font-medium">
                       {day.leaveType
                         ? "Approved Leave"
                         : day.isOff
@@ -335,7 +381,7 @@ export default function WeeklyShiftCalendarClient({
                       onClick={() =>
                         openModalForDate(day.dateStr, day.scheduledOut, true)
                       }
-                      className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-semibold text-[#1E1B4B] hover:bg-indigo-100 transition-colors"
+                      className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-semibold text-[#1E1B4B] hover:bg-indigo-100 transition-colors cursor-pointer"
                     >
                       <span className="material-symbols-outlined text-[14px]">
                         schedule_send
@@ -353,10 +399,10 @@ export default function WeeklyShiftCalendarClient({
             );
           })}
         </div>
-      </div>
+      </WorkspaceCard>
 
       {/* My Undertime Requests List */}
-      <div className="rounded-2xl border border-[#e6e4f0] bg-white p-5 shadow-[0_4px_12px_rgba(39,36,84,0.06)] space-y-3">
+      <WorkspaceCard variant="glass" className="p-5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-text-secondary">
@@ -449,7 +495,7 @@ export default function WeeklyShiftCalendarClient({
             })}
           </div>
         )}
-      </div>
+      </WorkspaceCard>
 
       <ApplyUndertimeModal
         isOpen={modalOpen}

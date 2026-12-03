@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { Banknote } from "lucide-react";
 import type { EmployeePayslip } from "@/lib/types";
 import PayslipDetailModal from "./_components/PayslipDetailModal";
 import { PortalHeroBanner, PortalHeroStatTile } from "@/components/pwa/PortalHeroBanner";
+import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
 
 interface EmployeePayslipsClientProps {
   payslips: EmployeePayslip[];
@@ -105,14 +107,19 @@ export default function EmployeePayslipsClient({
         </div>
       ) : (
         <>
-          {/* Featured Latest Net Pay Banner */}
-          <div className="relative overflow-hidden rounded-3xl border border-[#cfcaf8] bg-gradient-to-br from-[#1F195E] via-[#2A2375] to-[#3B3293] p-6 text-white shadow-md">
-            <div className="flex items-center justify-between border-b border-white/15 pb-4">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-purple-200">
-                LATEST NET TAKE-HOME PAY
-              </span>
+          {/* Featured Latest Net Pay Card */}
+          <WorkspaceCard variant="glass" className="p-6">
+            <div className="flex items-center justify-between border-b border-[#1E1B4B]/[0.08] pb-4">
+              <div className="flex items-center gap-3">
+                <WorkspaceIconBadge tone="indigo">
+                  <Banknote className="h-5 w-5" />
+                </WorkspaceIconBadge>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#5B5896]">
+                  LATEST NET TAKE-HOME PAY
+                </span>
+              </div>
               {latestPayslip && (
-                <span className="rounded-full bg-emerald-400/20 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-300 border border-emerald-400/30">
+                <span className="rounded-full bg-emerald-50 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-700 border border-emerald-200">
                   PUBLISHED
                 </span>
               )}
@@ -120,35 +127,35 @@ export default function EmployeePayslipsClient({
 
             <div className="mt-4 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
               <div>
-                <p className="text-3xl sm:text-4xl font-black tracking-tight text-white">
+                <p className="text-3xl sm:text-4xl font-black tracking-tight text-[#1E1B4B]">
                   {latestPayslip ? formatPHP(Number(latestPayslip.net_pay)) : "₱0.00"}
                 </p>
                 {latestPayslip && (
-                  <p className="mt-1 text-xs text-purple-200/90 font-medium">
+                  <p className="mt-1 text-xs text-[#5B5896] font-medium">
                     Pay Period: {formatDateRange(latestPayslip.payroll_period_start, latestPayslip.payroll_period_end)}
                   </p>
                 )}
               </div>
 
-              <div className="border-t sm:border-t-0 border-white/10 pt-3 sm:pt-0 sm:text-right">
-                <p className="text-[10px] uppercase font-semibold text-purple-200/80">YTD Net Earnings</p>
-                <p className="text-lg font-bold text-emerald-300">{formatPHP(ytdEarnings)}</p>
+              <div className="border-t sm:border-t-0 border-[#1E1B4B]/[0.08] pt-3 sm:pt-0 sm:text-right">
+                <p className="text-[10px] uppercase font-semibold text-[#5B5896]">YTD Net Earnings</p>
+                <p className="text-lg font-bold text-emerald-700">{formatPHP(ytdEarnings)}</p>
               </div>
             </div>
 
             {latestPayslip && (
-              <div className="mt-5 border-t border-white/15 pt-4">
+              <div className="mt-5 border-t border-[#1E1B4B]/[0.08] pt-4">
                 <button
                   type="button"
                   onClick={() => setSelectedPayslip(latestPayslip)}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-white px-5 py-2.5 text-xs font-bold text-[#1F195E] shadow-xs transition-colors hover:bg-purple-50 active:scale-[0.99]"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-[#1E1B4B] px-5 py-2.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#2a2666] active:scale-[0.99] cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[18px]">receipt_long</span>
                   View &amp; Print Breakdown
                 </button>
               </div>
             )}
-          </div>
+          </WorkspaceCard>
 
           {/* Historical Payslips Responsive Grid */}
           <div className="space-y-3">
