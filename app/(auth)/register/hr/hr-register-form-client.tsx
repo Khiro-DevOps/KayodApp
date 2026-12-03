@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  ArrowLeft,
   ArrowRight,
   Building2,
   CheckCircle2,
@@ -20,6 +21,7 @@ import {
   AuthOrbitalRings,
   AuthOrbitingCarouselPanel,
 } from "@/components/auth/AuthShowcase";
+import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
 import {
   acceptHrInviteAtomic,
   registerHrWorkspaceAtomic,
@@ -75,11 +77,8 @@ export default function HrRegisterFormClient({
     isUrlInviteMode ? "invite" : initialMode
   );
 
-  // Create Workspace state
-  const [companyName, setCompanyName] = useState("");
-  const [industry, setIndustry] = useState("");
-  const [companySize, setCompanySize] = useState("");
-  const [address, setAddress] = useState("");
+  // Create Workspace 2-step state
+  const [createStep, setCreateStep] = useState<1 | 2>(1);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
@@ -87,11 +86,17 @@ export default function HrRegisterFormClient({
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showCreatePassword, setShowCreatePassword] = useState(false);
+
+  const [companyName, setCompanyName] = useState("");
+  const [industry, setIndustry] = useState("");
+  const [companySize, setCompanySize] = useState("");
+  const [address, setAddress] = useState("");
+
   const [createSubmitting, setCreateSubmitting] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [createSuccess, setCreateSuccess] = useState<string | null>(null);
 
-  // Join via Invite state
+  // Join via Invite state (parity personal credential fields)
   const [inviteInput, setInviteInput] = useState(inviteToken ?? "");
   const [activeToken, setActiveToken] = useState<string | null>(
     initialValidInvite && inviteToken ? inviteToken : null
@@ -103,11 +108,8 @@ export default function HrRegisterFormClient({
   const [inviteFirstName, setInviteFirstName] = useState("");
   const [inviteLastName, setInviteLastName] = useState("");
   const [invitePhone, setInvitePhone] = useState("");
-  const [inviteDob, setInviteDob] = useState("");
-  const [inviteAddress, setInviteAddress] = useState("");
-  const [inviteCity, setInviteCity] = useState("");
-  const [inviteCountry, setInviteCountry] = useState("Philippines");
   const [invitePassword, setInvitePassword] = useState("");
+  const [inviteConfirmPassword, setInviteConfirmPassword] = useState("");
   const [showInvitePassword, setShowInvitePassword] = useState(false);
   const [inviteSubmitting, setInviteSubmitting] = useState(false);
   const [inviteSuccess, setInviteSuccess] = useState<string | null>(null);
@@ -186,6 +188,11 @@ export default function HrRegisterFormClient({
       return;
     }
 
+    if (invitePassword !== inviteConfirmPassword) {
+      setInviteError("Passwords do not match.");
+      return;
+    }
+
     setInviteSubmitting(true);
     try {
       const res = await acceptHrInviteAtomic({
@@ -193,10 +200,10 @@ export default function HrRegisterFormClient({
         firstName: inviteFirstName,
         lastName: inviteLastName,
         phone: invitePhone,
-        dateOfBirth: inviteDob || null,
-        address: inviteAddress || null,
-        city: inviteCity || null,
-        country: inviteCountry || "Philippines",
+        dateOfBirth: null,
+        address: null,
+        city: null,
+        country: "Philippines",
         password: invitePassword,
       });
 
@@ -228,17 +235,33 @@ export default function HrRegisterFormClient({
     }
   }
 
-  async function handleCreateWorkspace(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  function handleContinueCreateStep1() {
     setCreateError(null);
-
+    if (!firstName.trim() || !lastName.trim()) {
+      setCreateError("Please enter your first and last name.");
+      return;
+    }
+    if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setCreateError("Please enter a valid work email address.");
+      return;
+    }
     if (password.length < 8) {
       setCreateError("Password must be at least 8 characters.");
       return;
     }
-
     if (password !== confirmPassword) {
       setCreateError("Passwords do not match.");
+      return;
+    }
+    setCreateStep(2);
+  }
+
+  async function handleCreateWorkspace(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setCreateError(null);
+
+    if (!companyName.trim()) {
+      setCreateError("Please enter your company name.");
       return;
     }
 
@@ -282,21 +305,21 @@ export default function HrRegisterFormClient({
   }
 
   const lightInputClass =
-    "min-h-[42px] w-full rounded-[12px] border border-[#1E1B4B]/12 bg-[#F5F6FB] px-3.5 py-2 text-sm text-[#1E1B4B] placeholder:text-[#4E4B73]/60 outline-none transition-colors focus:border-[#1E1B4B] focus:bg-white focus:ring-2 focus:ring-[#1E1B4B]/10";
+    "min-h-[40px] w-full rounded-[12px] border border-[#1E1B4B]/12 bg-[#F5F6FB] px-3.5 py-2 text-sm text-[#1E1B4B] placeholder:text-[#4E4B73]/60 outline-none transition-colors focus:border-[#1E1B4B] focus:bg-white focus:ring-2 focus:ring-[#1E1B4B]/10";
 
   const renderInviteFormBody = () => (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {inviteError ? (
         <div
           role="alert"
-          className="rounded-[12px] border border-error/25 bg-error-bg px-4 py-3 text-sm font-medium text-error"
+          className="rounded-[12px] border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700"
         >
           {inviteError}
         </div>
       ) : null}
 
       {inviteSuccess ? (
-        <div className="flex items-center gap-2 rounded-[12px] border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
+        <div className="flex items-center gap-2 rounded-[12px] border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-800">
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{inviteSuccess}</span>
         </div>
@@ -305,7 +328,7 @@ export default function HrRegisterFormClient({
       {!validInvite ? (
         <form onSubmit={handleValidateInvite} className="space-y-4">
           <div className="space-y-1.5">
-            <label htmlFor="inviteTokenInput" className="block text-sm font-semibold text-[#1E1B4B]">
+            <label htmlFor="inviteTokenInput" className="block text-xs font-semibold text-[#1E1B4B]">
               Invite Link or Token
             </label>
             <div className="relative">
@@ -341,16 +364,21 @@ export default function HrRegisterFormClient({
           </button>
         </form>
       ) : (
-        <form onSubmit={handleAcceptInvite} className="space-y-4">
-          <div className="flex items-center justify-between gap-2 rounded-[14px] border border-[#1E1B4B]/12 bg-[#F5F6FB] px-4 py-3">
-            <div className="space-y-1">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5B5896]">
-                Invited Company
+        <form onSubmit={handleAcceptInvite} className="space-y-3">
+          {/* Compact Read-Only Company & HR Role Banner */}
+          <div className="flex items-center justify-between gap-2 rounded-[14px] border border-[#1E1B4B]/12 bg-[#F5F6FB] px-4 py-2.5">
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#5B5896]">
+                Invited Workspace
               </p>
-              <p className="text-sm font-bold text-[#1E1B4B]">{validInvite.tenantName}</p>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-0.5 text-xs font-semibold text-[#1E1B4B]">
-                You are joining as {HR_ROLE_LABELS[validInvite.invitedHrRole]}
-              </span>
+              <div className="mt-0.5 flex flex-wrap items-center gap-2">
+                <p className="truncate text-sm font-bold text-[#1E1B4B]">
+                  {validInvite.tenantName}
+                </p>
+                <span className="inline-flex items-center rounded-full bg-[#ECEAF9] px-2.5 py-0.5 text-[11px] font-semibold text-[#1E1B4B]">
+                  {HR_ROLE_LABELS[validInvite.invitedHrRole]}
+                </span>
+              </div>
             </div>
             {!isUrlInviteMode ? (
               <button
@@ -360,29 +388,16 @@ export default function HrRegisterFormClient({
                   setActiveToken(null);
                   setInviteError(null);
                 }}
-                className="cursor-pointer text-xs font-semibold text-[#5B5896] underline-offset-2 hover:text-[#1E1B4B] hover:underline"
+                className="shrink-0 cursor-pointer text-xs font-semibold text-[#5B5896] underline-offset-2 hover:text-[#1E1B4B] hover:underline"
               >
                 Change
               </button>
             ) : null}
           </div>
 
-          <div className="space-y-1.5">
-            <label htmlFor="inviteEmail" className="block text-sm font-semibold text-[#1E1B4B]">
-              Invited Email
-            </label>
-            <input
-              id="inviteEmail"
-              type="email"
-              readOnly
-              value={validInvite.invitedEmail}
-              className="min-h-[42px] w-full cursor-not-allowed rounded-[12px] border border-[#1E1B4B]/10 bg-[#ECEAF9]/50 px-3.5 py-2 text-sm text-[#4E4B73] outline-none"
-            />
-          </div>
-
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <label htmlFor="inviteFirstName" className="block text-sm font-semibold text-[#1E1B4B]">
+            <div className="space-y-1">
+              <label htmlFor="inviteFirstName" className="block text-xs font-semibold text-[#1E1B4B]">
                 First name *
               </label>
               <input
@@ -391,13 +406,13 @@ export default function HrRegisterFormClient({
                 required
                 value={inviteFirstName}
                 onChange={(e) => setInviteFirstName(e.target.value)}
-                placeholder="First name"
+                placeholder="Juan"
                 className={lightInputClass}
               />
             </div>
 
-            <div className="space-y-1.5">
-              <label htmlFor="inviteLastName" className="block text-sm font-semibold text-[#1E1B4B]">
+            <div className="space-y-1">
+              <label htmlFor="inviteLastName" className="block text-xs font-semibold text-[#1E1B4B]">
                 Last name *
               </label>
               <input
@@ -406,15 +421,28 @@ export default function HrRegisterFormClient({
                 required
                 value={inviteLastName}
                 onChange={(e) => setInviteLastName(e.target.value)}
-                placeholder="Last name"
+                placeholder="Dela Cruz"
                 className={lightInputClass}
               />
             </div>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <label htmlFor="invitePhone" className="block text-sm font-semibold text-[#1E1B4B]">
+            <div className="space-y-1">
+              <label htmlFor="inviteEmail" className="block text-xs font-semibold text-[#1E1B4B]">
+                Work email
+              </label>
+              <input
+                id="inviteEmail"
+                type="email"
+                readOnly
+                value={validInvite.invitedEmail}
+                className="min-h-[40px] w-full cursor-not-allowed rounded-[12px] border border-[#1E1B4B]/10 bg-[#ECEAF9]/50 px-3.5 py-2 text-sm text-[#4E4B73] outline-none"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label htmlFor="invitePhone" className="block text-xs font-semibold text-[#1E1B4B]">
                 Phone number <span className="font-normal text-[#4E4B73]">(optional)</span>
               </label>
               <input
@@ -426,89 +454,54 @@ export default function HrRegisterFormClient({
                 className={lightInputClass}
               />
             </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="inviteDob" className="block text-sm font-semibold text-[#1E1B4B]">
-                Date of birth <span className="font-normal text-[#4E4B73]">(optional)</span>
-              </label>
-              <input
-                id="inviteDob"
-                type="date"
-                value={inviteDob}
-                onChange={(e) => setInviteDob(e.target.value)}
-                className={lightInputClass}
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="inviteAddress" className="block text-sm font-semibold text-[#1E1B4B]">
-              Street address <span className="font-normal text-[#4E4B73]">(optional)</span>
-            </label>
-            <input
-              id="inviteAddress"
-              type="text"
-              value={inviteAddress}
-              onChange={(e) => setInviteAddress(e.target.value)}
-              placeholder="Building, street, barangay"
-              className={lightInputClass}
-            />
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <label htmlFor="inviteCity" className="block text-sm font-semibold text-[#1E1B4B]">
-                City <span className="font-normal text-[#4E4B73]">(optional)</span>
+            <div className="space-y-1">
+              <label htmlFor="invitePassword" className="block text-xs font-semibold text-[#1E1B4B]">
+                Password *
               </label>
-              <input
-                id="inviteCity"
-                type="text"
-                value={inviteCity}
-                onChange={(e) => setInviteCity(e.target.value)}
-                placeholder="e.g. Makati City"
-                className={lightInputClass}
-              />
+              <div className="relative">
+                <input
+                  id="invitePassword"
+                  type={showInvitePassword ? "text" : "password"}
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  value={invitePassword}
+                  onChange={(e) => setInvitePassword(e.target.value)}
+                  placeholder="At least 8 characters"
+                  className={`${lightInputClass} pr-10`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowInvitePassword((prev) => !prev)}
+                  aria-label={showInvitePassword ? "Hide password" : "Show password"}
+                  className="absolute right-1 top-1/2 flex h-[34px] w-[34px] -translate-y-1/2 items-center justify-center rounded-[10px] text-[#4E4B73] transition-colors hover:bg-[#ECEAF9] hover:text-[#1E1B4B]"
+                >
+                  {showInvitePassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
 
-            <div className="space-y-1.5">
-              <label htmlFor="inviteCountry" className="block text-sm font-semibold text-[#1E1B4B]">
-                Country
+            <div className="space-y-1">
+              <label
+                htmlFor="inviteConfirmPassword"
+                className="block text-xs font-semibold text-[#1E1B4B]"
+              >
+                Confirm password *
               </label>
               <input
-                id="inviteCountry"
-                type="text"
-                value={inviteCountry}
-                onChange={(e) => setInviteCountry(e.target.value)}
-                placeholder="Philippines"
-                className={lightInputClass}
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="invitePassword" className="block text-sm font-semibold text-[#1E1B4B]">
-              Password *
-            </label>
-            <div className="relative">
-              <input
-                id="invitePassword"
+                id="inviteConfirmPassword"
                 type={showInvitePassword ? "text" : "password"}
                 required
                 minLength={8}
                 autoComplete="new-password"
-                value={invitePassword}
-                onChange={(e) => setInvitePassword(e.target.value)}
-                placeholder="At least 8 characters"
-                className={`${lightInputClass} pr-12`}
+                value={inviteConfirmPassword}
+                onChange={(e) => setInviteConfirmPassword(e.target.value)}
+                placeholder="Repeat password"
+                className={lightInputClass}
               />
-              <button
-                type="button"
-                onClick={() => setShowInvitePassword((prev) => !prev)}
-                aria-label={showInvitePassword ? "Hide password" : "Show password"}
-                className="absolute right-1 top-1/2 flex h-[36px] w-[36px] -translate-y-1/2 items-center justify-center rounded-[10px] text-[#4E4B73] transition-colors hover:bg-[#ECEAF9] hover:text-[#1E1B4B]"
-              >
-                {showInvitePassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
             </div>
           </div>
 
@@ -538,12 +531,12 @@ export default function HrRegisterFormClient({
     <>
       <AuthOrbitalRings />
 
-      <div className="relative z-10 grid h-[84vh] max-h-[740px] w-full max-w-5xl grid-cols-1 overflow-hidden rounded-[28px] border border-[#1E1B4B]/10 bg-white shadow-xl lg:grid-cols-2">
-        {/* Left White Column: Fixed header + pinned 2-tab switcher + internally scrollable form */}
-        <div className="flex h-full min-h-0 flex-col bg-white p-8 sm:p-10">
+      <div className="relative z-10 grid w-full max-w-5xl grid-cols-1 overflow-hidden rounded-[24px] border border-[#1E1B4B]/10 bg-white shadow-[0_20px_50px_rgba(30,27,75,0.08)] lg:h-[680px] lg:grid-cols-12">
+        {/* Left White Column: Fixed non-scrolling split layout */}
+        <div className="flex h-full flex-col justify-between bg-white p-6 sm:p-8 lg:col-span-6 lg:p-9">
           {/* Pinned Header */}
-          <div className="shrink-0 space-y-4">
-            <div className="flex items-center justify-between">
+          <div className="shrink-0 space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
               <Link
                 href="/"
                 className="inline-flex min-h-[40px] items-center gap-2 font-[family-name:var(--font-poppins)] text-2xl font-bold tracking-tight text-[#1E1B4B]"
@@ -553,12 +546,19 @@ export default function HrRegisterFormClient({
                 </span>
                 <span>Kayod</span>
               </Link>
-              <Link
-                href="/jobs"
-                className="inline-flex min-h-[36px] items-center rounded-full bg-[#ECEAF9] px-4 text-xs font-semibold text-[#5B5896] transition-colors hover:bg-[#DFDCFF]"
-              >
-                Browse jobs
-              </Link>
+              <div className="flex items-center gap-2">
+                {!isUrlInviteMode && mode === "create" ? (
+                  <span className="inline-flex items-center rounded-full border border-[#1E1B4B]/10 bg-[#F5F6FB] px-3 py-1 text-[11px] font-bold text-[#1E1B4B]">
+                    Step {createStep} of 2
+                  </span>
+                ) : null}
+                <Link
+                  href="/jobs"
+                  className="inline-flex min-h-[34px] items-center rounded-full bg-[#ECEAF9] px-3.5 text-xs font-semibold text-[#5B5896] transition-colors hover:bg-[#DFDCFF]"
+                >
+                  Browse jobs
+                </Link>
+              </div>
             </div>
 
             {!isUrlInviteMode ? (
@@ -581,8 +581,12 @@ export default function HrRegisterFormClient({
                       type="button"
                       role="tab"
                       aria-selected={active}
-                      onClick={() => setMode(tab.id)}
-                      className={`inline-flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] px-3 py-1.5 text-xs font-semibold transition-all ${
+                      onClick={() => {
+                        setMode(tab.id);
+                        setCreateError(null);
+                        setInviteError(null);
+                      }}
+                      className={`inline-flex min-h-[36px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] px-3 py-1.5 text-xs font-semibold transition-all ${
                         active
                           ? "bg-[#1E1B4B] text-white shadow-xs"
                           : "text-[#4E4B73] hover:bg-white hover:text-[#1E1B4B]"
@@ -595,46 +599,44 @@ export default function HrRegisterFormClient({
                 })}
               </div>
             ) : null}
+
+            <div>
+              <h1 className="font-[family-name:var(--font-poppins)] text-2xl font-bold tracking-tight text-[#1E1B4B]">
+                {mode === "invite"
+                  ? validInvite
+                    ? `Join ${validInvite.tenantName}`
+                    : "Join Existing Company"
+                  : "Create Company Workspace"}
+              </h1>
+              <p className="mt-0.5 text-sm text-[#4E4B73]">
+                {mode === "invite"
+                  ? validInvite
+                    ? "Your invite is verified. Complete your HR profile below to join your team."
+                    : "Have an invite link or token from your HR Manager? Paste it below to join."
+                  : createStep === 1
+                    ? "Step 1: Set up your primary HR Admin account credentials."
+                    : "Step 2: Configure your company workspace details."}
+              </p>
+            </div>
           </div>
 
-          {/* Internally Scrollable Form Body */}
-          <div className="mt-5 flex-1 min-h-0 space-y-4 overflow-y-auto pr-2">
-            {isUrlInviteMode ? (
-              <>
-                <div>
-                  <h1 className="font-[family-name:var(--font-poppins)] text-2xl font-bold tracking-tight text-[#1E1B4B]">
-                    {validInvite ? `Join ${validInvite.tenantName}` : "Join Existing Company"}
-                  </h1>
-                  <p className="mt-1 text-sm text-[#4E4B73]">
-                    Your invite is verified. Complete your HR profile below to join your team.
-                  </p>
-                </div>
-                {renderInviteFormBody()}
-              </>
-            ) : null}
-
-            {!isUrlInviteMode && mode === "create" ? (
-              <>
-                <div>
-                  <h1 className="font-[family-name:var(--font-poppins)] text-2xl font-bold tracking-tight text-[#1E1B4B]">
-                    Create Company Workspace
-                  </h1>
-                  <p className="mt-1 text-sm text-[#4E4B73]">
-                    Register your organization and primary HR Manager account.
-                  </p>
-                </div>
-
+          {/* Middle Form Body (Fixed height, zero internal scroll) */}
+          <div className="my-auto py-3">
+            {mode === "invite" ? (
+              renderInviteFormBody()
+            ) : (
+              <div className="space-y-3">
                 {createError ? (
                   <div
                     role="alert"
-                    className="rounded-[12px] border border-error/25 bg-error-bg px-4 py-3 text-sm font-medium text-error"
+                    className="rounded-[12px] border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700"
                   >
                     {createError}
                   </div>
                 ) : null}
 
                 {createSuccess ? (
-                  <div className="flex items-center gap-2 rounded-[12px] border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
+                  <div className="flex items-center gap-2 rounded-[12px] border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-800">
                     <CheckCircle2 className="h-4 w-4 shrink-0" />
                     <span>{createSuccess}</span>
                   </div>
@@ -642,226 +644,246 @@ export default function HrRegisterFormClient({
 
                 <form
                   onSubmit={handleCreateWorkspace}
-                  className="space-y-4"
                   aria-label="Create company workspace form"
                 >
-                  <div className="space-y-1.5">
-                    <label htmlFor="companyName" className="block text-sm font-semibold text-[#1E1B4B]">
-                      Company name *
-                    </label>
-                    <input
-                      id="companyName"
-                      type="text"
-                      required
-                      value={companyName}
-                      onChange={(e) => setCompanyName(e.target.value)}
-                      placeholder="Enter your company name"
-                      className={lightInputClass}
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <label htmlFor="industry" className="block text-sm font-semibold text-[#1E1B4B]">
-                        Industry
-                      </label>
-                      <input
-                        id="industry"
-                        type="text"
-                        value={industry}
-                        onChange={(e) => setIndustry(e.target.value)}
-                        placeholder="e.g. Engineering, Tech"
-                        className={lightInputClass}
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label htmlFor="companySize" className="block text-sm font-semibold text-[#1E1B4B]">
-                        Company size
-                      </label>
-                      <select
-                        id="companySize"
-                        value={companySize}
-                        onChange={(e) => setCompanySize(e.target.value)}
-                        className={lightInputClass}
-                      >
-                        <option value="">Select size</option>
-                        <option value="1-10">1-10 employees</option>
-                        <option value="11-50">11-50 employees</option>
-                        <option value="51-200">51-200 employees</option>
-                        <option value="201-500">201-500 employees</option>
-                        <option value="500+">500+ employees</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label htmlFor="address" className="block text-sm font-semibold text-[#1E1B4B]">
-                      Address
-                    </label>
-                    <input
-                      id="address"
-                      type="text"
-                      value={address}
-                      onChange={(e) => setAddress(e.target.value)}
-                      placeholder="Street, City, Country"
-                      className={lightInputClass}
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <label htmlFor="firstName" className="block text-sm font-semibold text-[#1E1B4B]">
-                        First name *
-                      </label>
-                      <input
-                        id="firstName"
-                        type="text"
-                        required
-                        autoComplete="given-name"
-                        value={firstName}
-                        onChange={(e) => setFirstName(e.target.value)}
-                        placeholder="Juan"
-                        className={lightInputClass}
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label htmlFor="lastName" className="block text-sm font-semibold text-[#1E1B4B]">
-                        Last name *
-                      </label>
-                      <input
-                        id="lastName"
-                        type="text"
-                        required
-                        autoComplete="family-name"
-                        value={lastName}
-                        onChange={(e) => setLastName(e.target.value)}
-                        placeholder="Dela Cruz"
-                        className={lightInputClass}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <label htmlFor="email" className="block text-sm font-semibold text-[#1E1B4B]">
-                        Work email *
-                      </label>
-                      <input
-                        id="email"
-                        type="email"
-                        required
-                        autoComplete="email"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="hr@company.com"
-                        className={lightInputClass}
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label htmlFor="phone" className="block text-sm font-semibold text-[#1E1B4B]">
-                        Phone <span className="font-normal text-[#4E4B73]">(optional)</span>
-                      </label>
-                      <input
-                        id="phone"
-                        type="tel"
-                        autoComplete="tel"
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
-                        placeholder="09XXXXXXXXX"
-                        className={lightInputClass}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <label htmlFor="password" className="block text-sm font-semibold text-[#1E1B4B]">
-                        Password *
-                      </label>
-                      <div className="relative">
+                  {/* Step 1: Your HR Account */}
+                  <div className={createStep === 1 ? "space-y-3" : "hidden"}>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="space-y-1">
+                        <label htmlFor="firstName" className="block text-xs font-semibold text-[#1E1B4B]">
+                          First name *
+                        </label>
                         <input
-                          id="password"
+                          id="firstName"
+                          type="text"
+                          required
+                          autoComplete="given-name"
+                          value={firstName}
+                          onChange={(e) => setFirstName(e.target.value)}
+                          placeholder="Juan"
+                          className={lightInputClass}
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label htmlFor="lastName" className="block text-xs font-semibold text-[#1E1B4B]">
+                          Last name *
+                        </label>
+                        <input
+                          id="lastName"
+                          type="text"
+                          required
+                          autoComplete="family-name"
+                          value={lastName}
+                          onChange={(e) => setLastName(e.target.value)}
+                          placeholder="Dela Cruz"
+                          className={lightInputClass}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="space-y-1">
+                        <label htmlFor="email" className="block text-xs font-semibold text-[#1E1B4B]">
+                          Work email *
+                        </label>
+                        <input
+                          id="email"
+                          type="email"
+                          required
+                          autoComplete="email"
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          placeholder="hr@company.com"
+                          className={lightInputClass}
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label htmlFor="phone" className="block text-xs font-semibold text-[#1E1B4B]">
+                          Phone number <span className="font-normal text-[#4E4B73]">(optional)</span>
+                        </label>
+                        <input
+                          id="phone"
+                          type="tel"
+                          autoComplete="tel"
+                          value={phone}
+                          onChange={(e) => setPhone(e.target.value)}
+                          placeholder="09XXXXXXXXX"
+                          className={lightInputClass}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="space-y-1">
+                        <label htmlFor="password" className="block text-xs font-semibold text-[#1E1B4B]">
+                          Password *
+                        </label>
+                        <div className="relative">
+                          <input
+                            id="password"
+                            type={showCreatePassword ? "text" : "password"}
+                            required
+                            minLength={8}
+                            autoComplete="new-password"
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            placeholder="At least 8 characters"
+                            className={`${lightInputClass} pr-10`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowCreatePassword((prev) => !prev)}
+                            aria-label={showCreatePassword ? "Hide password" : "Show password"}
+                            className="absolute right-1 top-1/2 flex h-[34px] w-[34px] -translate-y-1/2 items-center justify-center rounded-[10px] text-[#4E4B73] transition-colors hover:bg-[#ECEAF9] hover:text-[#1E1B4B]"
+                          >
+                            {showCreatePassword ? (
+                              <EyeOff className="h-4 w-4" />
+                            ) : (
+                              <Eye className="h-4 w-4" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="confirmPassword"
+                          className="block text-xs font-semibold text-[#1E1B4B]"
+                        >
+                          Confirm password *
+                        </label>
+                        <input
+                          id="confirmPassword"
                           type={showCreatePassword ? "text" : "password"}
                           required
                           minLength={8}
                           autoComplete="new-password"
-                          value={password}
-                          onChange={(e) => setPassword(e.target.value)}
-                          placeholder="At least 8 characters"
-                          className={`${lightInputClass} pr-12`}
+                          value={confirmPassword}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          placeholder="Repeat password"
+                          className={lightInputClass}
                         />
-                        <button
-                          type="button"
-                          onClick={() => setShowCreatePassword((prev) => !prev)}
-                          aria-label={showCreatePassword ? "Hide password" : "Show password"}
-                          className="absolute right-1 top-1/2 flex h-[36px] w-[36px] -translate-y-1/2 items-center justify-center rounded-[10px] text-[#4E4B73] transition-colors hover:bg-[#ECEAF9] hover:text-[#1E1B4B]"
-                        >
-                          {showCreatePassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                        </button>
                       </div>
                     </div>
 
-                    <div className="space-y-1.5">
-                      <label htmlFor="confirmPassword" className="block text-sm font-semibold text-[#1E1B4B]">
-                        Confirm password *
+                    <button
+                      type="button"
+                      onClick={handleContinueCreateStep1}
+                      className="mt-1 inline-flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 rounded-[14px] bg-[#1E1B4B] px-5 py-2.5 font-[family-name:var(--font-poppins)] text-sm font-semibold text-white transition-colors hover:bg-[#282463]"
+                    >
+                      <span>Continue</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  {/* Step 2: Company Workspace */}
+                  <div className={createStep === 2 ? "space-y-3" : "hidden"}>
+                    <div className="space-y-1">
+                      <label htmlFor="companyName" className="block text-xs font-semibold text-[#1E1B4B]">
+                        Company name *
                       </label>
                       <input
-                        id="confirmPassword"
-                        type={showCreatePassword ? "text" : "password"}
+                        id="companyName"
+                        type="text"
                         required
-                        minLength={8}
-                        autoComplete="new-password"
-                        value={confirmPassword}
-                        onChange={(e) => setConfirmPassword(e.target.value)}
-                        placeholder="Repeat password"
+                        value={companyName}
+                        onChange={(e) => setCompanyName(e.target.value)}
+                        placeholder="Enter your company name"
                         className={lightInputClass}
                       />
                     </div>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="space-y-1">
+                        <label htmlFor="industry" className="block text-xs font-semibold text-[#1E1B4B]">
+                          Industry
+                        </label>
+                        <input
+                          id="industry"
+                          type="text"
+                          value={industry}
+                          onChange={(e) => setIndustry(e.target.value)}
+                          placeholder="e.g. Engineering, Tech"
+                          className={lightInputClass}
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label htmlFor="companySize" className="block text-xs font-semibold text-[#1E1B4B]">
+                          Company size
+                        </label>
+                        <WorkspaceSelect
+                          id="companySize"
+                          value={companySize}
+                          onChange={setCompanySize}
+                          placeholder="Select size"
+                          triggerClassName="min-h-[40px] py-2 text-sm"
+                          options={[
+                            { value: "1-10", label: "1-10 employees" },
+                            { value: "11-50", label: "11-50 employees" },
+                            { value: "51-200", label: "51-200 employees" },
+                            { value: "201-500", label: "201-500 employees" },
+                            { value: "500+", label: "500+ employees" },
+                          ]}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label htmlFor="address" className="block text-xs font-semibold text-[#1E1B4B]">
+                        Company address
+                      </label>
+                      <input
+                        id="address"
+                        type="text"
+                        value={address}
+                        onChange={(e) => setAddress(e.target.value)}
+                        placeholder="Street, City, Country"
+                        className={lightInputClass}
+                      />
+                    </div>
+
+                    <div className="flex items-center gap-2.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCreateError(null);
+                          setCreateStep(1);
+                        }}
+                        className="inline-flex min-h-[46px] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[14px] border border-[#1E1B4B]/15 bg-white px-4 py-2.5 text-sm font-semibold text-[#1E1B4B] transition-colors hover:bg-[#F5F6FB]"
+                      >
+                        <ArrowLeft className="h-4 w-4" />
+                        <span>Back</span>
+                      </button>
+
+                      <button
+                        type="submit"
+                        disabled={createSubmitting}
+                        className="inline-flex min-h-[46px] flex-1 cursor-pointer items-center justify-center gap-2 rounded-[14px] bg-[#1E1B4B] px-5 py-2.5 font-[family-name:var(--font-poppins)] text-sm font-semibold text-white transition-colors hover:bg-[#282463] disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {createSubmitting ? (
+                          <>
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                            <span>Creating Workspace...</span>
+                          </>
+                        ) : (
+                          <>
+                            <span>Create Workspace</span>
+                            <ArrowRight className="h-4 w-4" />
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </div>
-
-                  <button
-                    type="submit"
-                    disabled={createSubmitting}
-                    className="inline-flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 rounded-[14px] bg-[#1E1B4B] px-5 py-2.5 font-[family-name:var(--font-poppins)] text-sm font-semibold text-white transition-colors hover:bg-[#282463] disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {createSubmitting ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        <span>Creating Workspace...</span>
-                      </>
-                    ) : (
-                      <>
-                        <span>Create Workspace</span>
-                        <ArrowRight className="h-4 w-4" />
-                      </>
-                    )}
-                  </button>
                 </form>
-              </>
-            ) : null}
-
-            {!isUrlInviteMode && mode === "invite" ? (
-              <>
-                <div>
-                  <h1 className="font-[family-name:var(--font-poppins)] text-2xl font-bold tracking-tight text-[#1E1B4B]">
-                    {validInvite ? `Join ${validInvite.tenantName}` : "Join Existing Company"}
-                  </h1>
-                  <p className="mt-1 text-sm text-[#4E4B73]">
-                    {validInvite
-                      ? "Your invite is verified. Complete your HR profile below to join your team."
-                      : "Have an invite link or token from your HR Manager? Paste it below to join their workspace."}
-                  </p>
-                </div>
-                {renderInviteFormBody()}
-              </>
-            ) : null}
+              </div>
+            )}
           </div>
 
           {/* Pinned Footer */}
-          <div className="mt-4 flex shrink-0 items-center justify-between gap-2 border-t border-[#1E1B4B]/8 pt-4 text-[11.5px] text-[#4E4B73]">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[#1E1B4B]/8 pt-4 text-[11.5px] text-[#4E4B73]">
             <span className="whitespace-nowrap">
               Already have an account?{" "}
               <Link href="/login" className="font-semibold text-[#1E1B4B] hover:text-[#5B5896] hover:underline">
@@ -878,7 +900,9 @@ export default function HrRegisterFormClient({
         </div>
 
         {/* Right Panel: Shared 5-Card Animated Orbiting Carousel */}
-        <AuthOrbitingCarouselPanel />
+        <div className="lg:col-span-6">
+          <AuthOrbitingCarouselPanel />
+        </div>
       </div>
     </>
   );
