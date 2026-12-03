@@ -8,8 +8,9 @@ import Link from "next/link";
 import { roleLabel, isCandidateRole } from "@/lib/roles";
 import { resolveUserRoutingContext } from "@/lib/offboarding-server";
 import ProfileDetailsForm from "./profile-details-form";
-import { SolidSurfaceCard } from "@/components/ui/option-b-surfaces";
-import PwaHeroBanner from "@/components/pwa/PwaHeroBanner";
+import { ArrowRight, FileText, UserCheck } from "lucide-react";
+import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
+import { PortalHeroBanner } from "@/components/pwa/PortalHeroBanner";
 import SeparationRecordsVault, {
   type SeparationRecordItem,
 } from "@/components/offboarding/SeparationRecordsVault";
@@ -157,76 +158,77 @@ export default async function ProfilePage() {
 
   return (
     <PageContainer>
-      <div className="w-full min-w-0">
-        <PwaHeroBanner
+      <div className="w-full min-w-0 space-y-6">
+        <PortalHeroBanner
           title={displayName}
           subtitle={displayEmail}
           avatar={
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-white/20 bg-white/15 text-xl font-bold text-white">
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-white/20 bg-white/15 text-xl font-bold text-white">
               {displayName.charAt(0).toUpperCase() || "?"}
             </div>
           }
           badge={
-            <span className="inline-flex w-fit items-center rounded-full border border-white/20 bg-white/15 px-3.5 py-1 text-xs font-semibold uppercase tracking-wider text-white">
+            <span className="inline-flex w-fit shrink-0 items-center rounded-full border border-white/20 bg-white/15 px-3.5 py-1 text-xs font-semibold uppercase tracking-wider text-white">
               {roleLabel(effective)}
             </span>
           }
         />
 
         {/* Responsive 2-Column Desktop Layout */}
-        <div className="mx-auto grid w-full max-w-[1440px] grid-cols-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-12 lg:px-10">
+        <div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-12 items-start min-w-0">
           {/* Left Column: Account Summary + Links + Sign Out */}
-          <div className="space-y-6 lg:col-span-5">
-            <SolidSurfaceCard className="space-y-4 p-5 sm:p-6">
-              <h2 className="text-base font-bold text-[#1E1B4B]">Account Details</h2>
+          <div className="space-y-6 lg:col-span-5 min-w-0">
+            <WorkspaceCard variant="glass" className="space-y-4 p-5 sm:p-6">
+              <div className="flex items-center gap-3">
+                <WorkspaceIconBadge tone="indigo">
+                  <UserCheck className="h-5 w-5" />
+                </WorkspaceIconBadge>
+                <h2 className="text-base font-bold text-[#1E1B4B]">Account Details</h2>
+              </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1">
-                <div className="rounded-2xl bg-slate-50/80 border border-slate-100 p-3.5">
-                  <p className="text-xs text-text-secondary">Name</p>
+                <WorkspaceCard variant="inset" className="p-3.5">
+                  <p className="text-xs text-[#5B5896]">Name</p>
                   <p className="mt-0.5 text-sm font-semibold text-[#1E1B4B]">{displayName}</p>
-                </div>
-                <div className="rounded-2xl bg-slate-50/80 border border-slate-100 p-3.5">
-                  <p className="text-xs text-text-secondary">Email</p>
+                </WorkspaceCard>
+                <WorkspaceCard variant="inset" className="p-3.5">
+                  <p className="text-xs text-[#5B5896]">Email</p>
                   <p className="mt-0.5 text-sm font-semibold text-[#1E1B4B] break-all">{displayEmail}</p>
-                </div>
-                <div className="rounded-2xl bg-slate-50/80 border border-slate-100 p-3.5">
-                  <p className="text-xs text-text-secondary">Phone Number</p>
+                </WorkspaceCard>
+                <WorkspaceCard variant="inset" className="p-3.5">
+                  <p className="text-xs text-[#5B5896]">Phone Number</p>
                   <p className="mt-0.5 text-sm font-semibold text-[#1E1B4B]">{displayPhone}</p>
-                </div>
-                <div className="rounded-2xl bg-slate-50/80 border border-slate-100 p-3.5">
-                  <p className="text-xs text-text-secondary">Account Type</p>
+                </WorkspaceCard>
+                <WorkspaceCard variant="inset" className="p-3.5">
+                  <p className="text-xs text-[#5B5896]">Account Type</p>
                   <p className="mt-0.5 text-sm font-semibold capitalize text-[#1E1B4B]">
                     {roleLabel(effective)}
                   </p>
-                </div>
+                </WorkspaceCard>
               </div>
-            </SolidSurfaceCard>
+            </WorkspaceCard>
 
             {isCandidateRole(effective) && (
               <Link
                 href="/applicant/resume"
-                className="flex items-center justify-between rounded-3xl border border-slate-200/80 bg-white p-4 text-sm font-semibold text-[#1E1B4B] shadow-xs transition-colors hover:border-[#1E1B4B]/40"
+                className="flex items-center justify-between rounded-[24px] border border-[#1E1B4B]/[0.08] bg-white p-4 text-sm font-semibold text-[#1E1B4B] shadow-[0_12px_32px_-8px_rgba(30,27,75,0.06)] transition-colors hover:border-[#1E1B4B]/30"
               >
                 <div className="flex items-center gap-3">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-[#1E1B4B]">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4">
-                      <path d="M3 3.5A1.5 1.5 0 0 1 4.5 2h6.879a1.5 1.5 0 0 1 1.06.44l4.122 4.12A1.5 1.5 0 0 1 17 7.622V16.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 16.5v-13Z" />
-                    </svg>
-                  </div>
-                  My Resumes
+                  <WorkspaceIconBadge tone="indigo">
+                    <FileText className="h-4 w-4" />
+                  </WorkspaceIconBadge>
+                  <span>My Resumes</span>
                 </div>
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-5 h-5 text-text-secondary">
-                  <path fillRule="evenodd" d="M3 10a.75.75 0 0 1 .75-.75h10.638L10.23 5.29a.75.75 0 1 1 1.04-1.08l5.5 5.25a.75.75 0 0 1 0 1.08l-5.5 5.25a.75.75 0 1 1-1.04-1.08l4.158-3.96H3.75A.75.75 0 0 1 3 10Z" clipRule="evenodd" />
-                </svg>
+                <ArrowRight className="h-4 w-4 text-[#5B5896]" />
               </Link>
             )}
 
-            <SolidSurfaceCard className="p-4">
+            <WorkspaceCard variant="glass" className="p-4">
               <PwaSignOutButton />
-            </SolidSurfaceCard>
+            </WorkspaceCard>
           </div>
 
           {/* Right Column: Editable Personal & Location Details + Alumni Vault */}
-          <div className="space-y-6 lg:col-span-7">
+          <div className="space-y-6 lg:col-span-7 min-w-0">
             <ProfileDetailsForm profile={resolvedProfile ?? null} />
             <SeparationRecordsVault records={separationRecords} />
           </div>

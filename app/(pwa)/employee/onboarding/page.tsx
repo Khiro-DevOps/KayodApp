@@ -3,6 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { getEmployeeOnboardingProgress } from "@/app/actions/onboarding-documents";
 import DocumentUploadCard from "./_components/DocumentUploadCard";
 import PageContainer from "@/components/ui/page-container";
+import { WorkspaceCard } from "@/components/hr/WorkspaceCard";
+import { PortalHeroBanner, PortalHeroStatTile } from "@/components/pwa/PortalHeroBanner";
 
 export const revalidate = 0;
 
@@ -40,72 +42,45 @@ export default async function EmployeeOnboardingPage() {
 
   return (
     <PageContainer>
-      <div className="w-full max-w-6xl min-w-0 px-4 py-6 lg:px-6 space-y-6">
-        {/* Header & Progress Card */}
-        <div className="rounded-2xl border border-border bg-card-bg p-6 shadow-sm space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h1 className="text-xl font-bold text-text-main">
-                Document Submission
-              </h1>
-              <p className="text-xs text-text-muted mt-1">
-                Complete your pre-employment and onboarding document verification.
-              </p>
-            </div>
-            <div className="text-right">
-              <span className="text-2xl font-extrabold text-brand">
-                {completionPercentage}%
-              </span>
-              <p className="text-[11px] text-text-muted font-medium">
-                {approvedCount} of {totalRequirements} Approved
-              </p>
-            </div>
+      <div className="w-full min-w-0 space-y-6">
+        <PortalHeroBanner
+          eyebrow="Pre-Employment & Onboarding"
+          title="Document Submission"
+          subtitle="Complete your pre-employment and onboarding document verification."
+          badge={
+            <span className="inline-flex items-center rounded-full border border-white/20 bg-white/15 px-3.5 py-1 text-xs font-bold text-white">
+              {approvedCount} of {totalRequirements} Approved ({completionPercentage}%)
+            </span>
+          }
+        >
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <PortalHeroStatTile label="Pending" value={counts.pending} />
+            <PortalHeroStatTile label="Under Review" value={counts.submitted} />
+            <PortalHeroStatTile label="Approved" value={counts.approved} />
+            <PortalHeroStatTile label="Rejected" value={counts.rejected} />
           </div>
+        </PortalHeroBanner>
 
-          {/* Progress Bar */}
-          <div className="w-full bg-surface-bg rounded-full h-3 overflow-hidden border border-border/50">
+        <WorkspaceCard variant="glass" className="p-5 sm:p-6 space-y-3">
+          <div className="flex items-center justify-between text-xs font-semibold text-[#1E1B4B]">
+            <span>Overall Verification Progress</span>
+            <span>{completionPercentage}%</span>
+          </div>
+          <div className="w-full bg-[#ECEAF9] rounded-full h-2.5 overflow-hidden">
             <div
-              className="bg-brand h-full rounded-full transition-all duration-500 ease-out"
+              className="bg-[#1E1B4B] h-full rounded-full transition-all duration-500 ease-out"
               style={{ width: `${completionPercentage}%` }}
             />
           </div>
-
-          {/* Itemized Status Counts */}
-          <div className="grid grid-cols-4 gap-2 pt-2 text-center text-xs">
-            <div className="rounded-xl bg-amber-500/10 border border-amber-500/20 p-2">
-              <p className="font-bold text-amber-600 dark:text-amber-400">
-                {counts.pending}
-              </p>
-              <p className="text-[10px] text-text-muted">Pending</p>
-            </div>
-            <div className="rounded-xl bg-blue-500/10 border border-blue-500/20 p-2">
-              <p className="font-bold text-blue-600 dark:text-blue-400">
-                {counts.submitted}
-              </p>
-              <p className="text-[10px] text-text-muted">Review</p>
-            </div>
-            <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/20 p-2">
-              <p className="font-bold text-emerald-600 dark:text-emerald-400">
-                {counts.approved}
-              </p>
-              <p className="text-[10px] text-text-muted">Approved</p>
-            </div>
-            <div className="rounded-xl bg-rose-500/10 border border-rose-500/20 p-2">
-              <p className="font-bold text-rose-600 dark:text-rose-400">
-                {counts.rejected}
-              </p>
-              <p className="text-[10px] text-text-muted">Rejected</p>
-            </div>
-          </div>
-        </div>
+        </WorkspaceCard>
 
         {/* Requirements List */}
-        <div className="space-y-4">
-          <h2 className="text-sm font-semibold text-text-muted uppercase tracking-wider px-1">
+        <div className="space-y-4 min-w-0">
+          <h2 className="text-sm font-bold text-[#1E1B4B] uppercase tracking-wider px-1">
             Required Documents ({items.length})
           </h2>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start min-w-0">
             {items.map((item) => (
               <DocumentUploadCard
                 key={item.requirement.id}

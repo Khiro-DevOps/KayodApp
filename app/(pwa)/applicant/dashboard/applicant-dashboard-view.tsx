@@ -2,14 +2,15 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { ArrowRight, Briefcase, Building2, Calendar, FileText, Sparkles } from "lucide-react";
 import { getApplicantDashboardData } from "@/app/actions/interviews";
 import { formatPhtDate, formatPhtTime } from "@/lib/interview-date";
 import { isPastConfirmedInterview, isProposalExpired } from "@/lib/interview-guardrails";
 import { formatInterviewStatus, formatInterviewType, formatModality } from "@/lib/interview-labels";
 import JoinInterviewButton from "@/components/interviews/JoinInterviewButton";
-import PwaHeroBanner from "@/components/pwa/PwaHeroBanner";
-
+import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
+import { PortalHeroBanner, PortalHeroStatTile } from "@/components/pwa/PortalHeroBanner";
+import { MatchScorePill } from "@/components/ui/match-score-pill";
 
 type DashboardIdentity = {
   userId: string;
@@ -20,6 +21,15 @@ type CandidateStats = {
   interviews: number;
   nextInterviewLabel: string;
   resumes: number;
+};
+
+type TopMatchItem = {
+  id: string;
+  title: string;
+  companyName: string;
+  location: string | null;
+  workSetup: string | null;
+  matchScore: number;
 };
 
 const initialStats: CandidateStats = {
@@ -70,12 +80,12 @@ export default function ApplicantDashboardView({
 }) {
   const [stats, setStats] = useState<CandidateStats>(initialStats);
   const [upcomingInterviews, setUpcomingInterviews] = useState<DashboardInterviewRow[]>([]);
+  const [topMatches, setTopMatches] = useState<TopMatchItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let isMounted = true;
-    const supabase = createClient();
 
     const loadDashboard = async () => {
       setIsLoading(true);
@@ -155,7 +165,6 @@ export default function ApplicantDashboardView({
           return false;
         });
 
-        // Sort: upcoming confirmed first, then proposals, then same-day completed
         activeUpcoming.sort((a, b) => {
           const aCompleted = a.status === "completed" ? 1 : 0;
           const bCompleted = b.status === "completed" ? 1 : 0;
@@ -187,6 +196,7 @@ export default function ApplicantDashboardView({
         });
 
         setUpcomingInterviews(activeUpcoming.slice(0, 6));
+        setTopMatches(dashRes.topMatches ?? []);
       } catch {
         if (isMounted) {
           setError("Unable to load applicant dashboard data.");
@@ -206,77 +216,89 @@ export default function ApplicantDashboardView({
   }, [identity.userId]);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 min-w-0">
       {error ? (
-        <div className="mx-auto max-w-[1440px] px-4 pt-4 sm:px-6 lg:px-10">
-          <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
-          </div>
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          {error}
         </div>
       ) : null}
 
-      <PwaHeroBanner
+      {/* Midnight Indigo Welcome Hero (Flush Mobile Canopy + Rounded Desktop Card) */}
+      <PortalHeroBanner
         eyebrow="Hello,"
         title={displayName}
         subtitle="Find your next opportunity"
       >
         <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4">
-          <StatCardVision title="Applications" value={stats.applications} />
-          <StatCardVision title="Interview pending" value={stats.interviews} />
-          <StatCardVision title="Next Interview" value={stats.nextInterviewLabel} />
-          <StatCardVision title="Resumes" value={stats.resumes} />
+          <PortalHeroStatTile label="Applications" value={stats.applications} />
+          <PortalHeroStatTile label="Interview pending" value={stats.interviews} />
+          <PortalHeroStatTile label="Next Interview" value={stats.nextInterviewLabel} />
+          <PortalHeroStatTile label="Resumes" value={stats.resumes} />
         </div>
-      </PwaHeroBanner>
+      </PortalHeroBanner>
 
-      {/* --- SHARED MAIN CONTENT AREA --- */}
-      <div className="mx-auto w-full max-w-[1440px] space-y-6 px-4 sm:px-6 lg:px-10">
-        {hasSeparatedEmployee && (
-          <div className="flex flex-col gap-3 rounded-3xl border border-indigo-200/80 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 shadow-xs">
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-[#1C1A4E]">
-                Past Employment &amp; Separation Records
-              </p>
-              <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-                Access your Certificate of Employment (COE), Final Pay Statement, and historical payslips in read-only mode.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <Link
-                href="/employee/offboarding"
-                className="rounded-xl bg-[#1C1A4E] px-3.5 py-2 text-xs font-bold text-white hover:bg-indigo-950 transition-colors"
-              >
-                COE &amp; Final Pay
-              </Link>
-              <Link
-                href="/employee/payslips"
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-[#1C1A4E] hover:bg-slate-100 transition-colors"
-              >
-                Historical Payslips
-              </Link>
-            </div>
+      {hasSeparatedEmployee && (
+        <WorkspaceCard variant="glass" className="p-4 sm:p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#1E1B4B]">
+              Past Employment &amp; Separation Records
+            </p>
+            <p className="text-xs sm:text-sm text-[#5B5896] mt-0.5">
+              Access your Certificate of Employment (COE), Final Pay Statement, and historical payslips in read-only mode.
+            </p>
           </div>
-        )}
-        <section className="grid gap-4 xl:grid-cols-[1.15fr_0.85fr]">
-          <div className="rounded-[28px] border border-[#E0D9FC] bg-white p-5 shadow-[0_12px_28px_rgba(46,37,102,0.08)] space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#6b688d]">Upcoming Interviews</p>
-                <h2 className="mt-1 font-[family-name:var(--font-poppins)] text-[20px] font-semibold text-on-background">
-                  Scheduled & Proposed Calls
-                </h2>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Link
+              href="/employee/offboarding"
+              className="rounded-xl bg-[#1E1B4B] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#2a2666] transition-colors"
+            >
+              COE &amp; Final Pay
+            </Link>
+            <Link
+              href="/employee/payslips"
+              className="rounded-xl border border-[#1E1B4B]/12 bg-[#F8F9FC] px-3.5 py-2 text-xs font-bold text-[#1E1B4B] hover:bg-white transition-colors"
+            >
+              Historical Payslips
+            </Link>
+          </div>
+        </WorkspaceCard>
+      )}
+
+      {/* Main 2-Column Content Grid */}
+      <section className="grid gap-6 xl:grid-cols-[1.15fr_0.85fr] items-start min-w-0">
+        {/* Left Column: Scheduled & Proposed Calls + Top AI Job Matches */}
+        <div className="space-y-6 min-w-0">
+          <WorkspaceCard variant="glass" className="p-4 sm:p-6 space-y-4 min-w-0 overflow-hidden">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <WorkspaceIconBadge tone="indigo">
+                  <Calendar className="h-5 w-5" />
+                </WorkspaceIconBadge>
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#5B5896]">
+                    Upcoming Interviews
+                  </p>
+                  <h2 className="text-lg font-bold text-[#1E1B4B]">
+                    Scheduled &amp; Proposed Calls
+                  </h2>
+                </div>
               </div>
               <Link
                 href="/applicant/interviews"
-                className="text-xs font-semibold text-primary hover:underline"
+                className="text-xs font-semibold text-[#4F46E5] hover:underline shrink-0"
               >
                 View all →
               </Link>
             </div>
 
-            {upcomingInterviews.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-[#E0D9FC] bg-[#FCFBFF] p-6 text-center text-sm text-outline">
+            {isLoading ? (
+              <WorkspaceCard variant="inset" className="p-6 text-center text-sm text-[#5B5896]">
+                Loading interviews...
+              </WorkspaceCard>
+            ) : upcomingInterviews.length === 0 ? (
+              <WorkspaceCard variant="inset" className="p-6 text-center text-sm text-[#5B5896]">
                 No upcoming interviews right now.
-              </div>
+              </WorkspaceCard>
             ) : (
               <div className="space-y-3">
                 {upcomingInterviews.map((item) => {
@@ -301,23 +323,24 @@ export default function ApplicantDashboardView({
                     : "/applicant/interviews";
 
                   return (
-                    <div
+                    <WorkspaceCard
                       key={item.id}
-                      className="rounded-2xl border border-[#E0D9FC] bg-[#FCFBFF] p-4 space-y-3 transition-colors hover:border-primary/40"
+                      variant="inset"
+                      className="p-4 space-y-3 transition-colors hover:border-[#1E1B4B]/20"
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                            <span className="rounded-full bg-[#EDE9F9] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#1C1A4E]">
+                            <span className="rounded-full bg-[#ECEAF9] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#1E1B4B]">
                               {typeLabel}
                             </span>
                             <span
                               className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${
                                 isCompleted
-                                  ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                  ? "border-indigo-200 bg-[#ECEAF9] text-[#1E1B4B]"
                                   : isProposal
                                   ? "border-amber-200 bg-amber-50 text-amber-800"
-                                  : "border-indigo-200 bg-indigo-50 text-[#1C1A4E]"
+                                  : "border-indigo-200 bg-indigo-50 text-[#1E1B4B]"
                               }`}
                             >
                               {statusLabel}
@@ -325,7 +348,7 @@ export default function ApplicantDashboardView({
                           </div>
                           <Link
                             href={detailHref}
-                            className="block truncate text-base font-semibold text-on-background hover:text-primary hover:underline"
+                            className="block truncate text-base font-semibold text-[#1E1B4B] hover:text-[#4F46E5] hover:underline"
                           >
                             {item.jobTitle}
                           </Link>
@@ -336,19 +359,19 @@ export default function ApplicantDashboardView({
                                 : "Action Required · Review proposed time slots"}
                             </p>
                           ) : item.scheduledAt ? (
-                            <p className="text-xs text-outline mt-0.5">
+                            <p className="text-xs text-[#5B5896] mt-0.5">
                               {formatPhtDate(item.scheduledAt)} at {formatPhtTime(item.scheduledAt)} PHT
                             </p>
                           ) : null}
                         </div>
 
-                        <span className="shrink-0 rounded-full border border-[#E0D9FC] bg-[#F8F6FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#5B5784]">
+                        <span className="shrink-0 rounded-full border border-[#1E1B4B]/10 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#5B5896]">
                           {modeLabel}
                         </span>
                       </div>
 
-                      <div className="flex items-center justify-between border-t border-[#E0D9FC]/60 pt-3">
-                        <span className="text-xs font-medium text-text-muted">
+                      <div className="flex items-center justify-between border-t border-[#1E1B4B]/[0.06] pt-3">
+                        <span className="text-xs font-medium text-[#5B5896]">
                           {isCompleted
                             ? "Completed today"
                             : isProposal
@@ -359,17 +382,17 @@ export default function ApplicantDashboardView({
                         {isCompleted ? (
                           <Link
                             href={detailHref}
-                            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#1C1A4E] hover:bg-slate-50"
+                            className="inline-flex items-center gap-1 rounded-xl border border-[#1E1B4B]/12 bg-white px-3 py-1.5 text-xs font-semibold text-[#1E1B4B] hover:bg-[#F5F6FB]"
                           >
                             <span>View Details</span>
                           </Link>
                         ) : isProposal ? (
                           <Link
                             href={detailHref}
-                            className="inline-flex items-center gap-1 rounded-xl bg-[#1C1A4E] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#15133D] transition-colors shadow-xs"
+                            className="inline-flex items-center gap-1 rounded-xl bg-[#1E1B4B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#2a2666] transition-colors"
                           >
                             <span>Review Proposal</span>
-                            <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
+                            <ArrowRight className="h-3.5 w-3.5" />
                           </Link>
                         ) : (
                           <JoinInterviewButton
@@ -383,47 +406,128 @@ export default function ApplicantDashboardView({
                           />
                         )}
                       </div>
-                    </div>
+                    </WorkspaceCard>
                   );
                 })}
               </div>
             )}
-          </div>
+          </WorkspaceCard>
 
-          <div className="space-y-4">
-            <div className="rounded-[28px] border border-card-border bg-white p-5 shadow-[0_12px_28px_rgba(46,37,102,0.08)]">
-              <div className="flex items-start justify-between gap-4">
+          {/* Top AI Job Matches Preview Card */}
+          <WorkspaceCard variant="glass" className="p-4 sm:p-6 space-y-4 min-w-0 overflow-hidden">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <WorkspaceIconBadge tone="violet">
+                  <Sparkles className="h-5 w-5" />
+                </WorkspaceIconBadge>
                 <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#6b688d]">Need a shortcut</p>
-                  <h2 className="mt-2 font-[family-name:var(--font-poppins)] text-[20px] font-semibold text-on-background">
-                    Interviews live inside Applications
-                  </h2>
-                  <p className="mt-1 text-sm text-outline">
-                    Open the applications hub to review your scheduled interview details and the latest status updates.
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#5B5896]">
+                    AI Recommendations
                   </p>
+                  <h2 className="text-lg font-bold text-[#1E1B4B]">
+                    Top AI Job Matches
+                  </h2>
                 </div>
               </div>
-
               <Link
-                href="/applicant/applications"
-                className="mt-4 inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-primary/90"
+                href="/applicant/jobs"
+                className="text-xs font-semibold text-[#4F46E5] hover:underline shrink-0"
               >
-                Open Applications
-                <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+                Browse all →
               </Link>
             </div>
 
-            <div className="rounded-[28px] border border-card-border bg-white p-5 shadow-[0_12px_28px_rgba(46,37,102,0.08)]">
-              <ActivityCard stats={stats} upcomingCount={upcomingInterviews.length} />
+            {stats.resumes === 0 ? (
+              <WorkspaceCard variant="inset" className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <p className="text-sm font-bold text-[#1E1B4B]">
+                    Unlock Personalized AI Match Scores
+                  </p>
+                  <p className="text-xs text-[#5B5896]">
+                    Upload or create your resume to unlock AI match scores and see top roles tailored to your skills.
+                  </p>
+                </div>
+                <Link
+                  href="/applicant/resume"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#1E1B4B] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#2a2666] transition-colors"
+                >
+                  <span>Create or Upload Resume</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </WorkspaceCard>
+            ) : topMatches.length === 0 ? (
+              <WorkspaceCard variant="inset" className="p-6 text-center text-sm text-[#5B5896]">
+                No open job matches found right now. Check back soon!
+              </WorkspaceCard>
+            ) : (
+              <div className="space-y-2.5">
+                {topMatches.map((job) => (
+                  <Link
+                    key={job.id}
+                    href={`/applicant/jobs?jobId=${encodeURIComponent(job.id)}`}
+                    className="block rounded-[16px] border border-[#1E1B4B]/[0.06] bg-[#F8F9FC] p-4 transition-all hover:bg-white hover:border-[#1E1B4B]/20"
+                  >
+                    <div className="flex items-start justify-between gap-3 min-w-0">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-bold text-[#1E1B4B]">
+                          {job.title}
+                        </p>
+                        <p className="mt-1 flex items-center gap-1.5 text-xs text-[#5B5896] min-w-0">
+                          <Building2 className="h-3.5 w-3.5 shrink-0 text-[#1E1B4B]" />
+                          <span className="truncate font-medium">{job.companyName}</span>
+                          {job.location ? <span className="truncate">• {job.location}</span> : null}
+                        </p>
+                      </div>
+                      <div className="shrink-0">
+                        <MatchScorePill score={job.matchScore} />
+                      </div>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </WorkspaceCard>
+        </div>
+
+        {/* Right Column: Shortcut + Application Journey */}
+        <div className="space-y-6 min-w-0">
+          <WorkspaceCard variant="glass" className="p-4 sm:p-6 min-w-0 overflow-hidden">
+            <div className="flex items-start gap-3">
+              <WorkspaceIconBadge tone="indigo">
+                <Briefcase className="h-5 w-5" />
+              </WorkspaceIconBadge>
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#5B5896]">
+                  Need a shortcut
+                </p>
+                <h2 className="mt-1 text-lg font-bold text-[#1E1B4B]">
+                  Interviews live inside Applications
+                </h2>
+                <p className="mt-1 text-sm text-[#5B5896]">
+                  Open the applications hub to review your scheduled interview details and the latest status updates.
+                </p>
+              </div>
             </div>
-          </div>
-        </section>
-      </div>
+
+            <Link
+              href="/applicant/applications"
+              className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#1E1B4B] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#2a2666]"
+            >
+              <span>Open Applications</span>
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </WorkspaceCard>
+
+          <WorkspaceCard variant="glass" className="p-5 sm:p-6">
+            <ActivityCard stats={stats} upcomingCount={upcomingInterviews.length} />
+          </WorkspaceCard>
+        </div>
+      </section>
     </div>
   );
 }
 
-function StatCardVision({
+function HeroStatTile({
   title,
   value,
 }: {
@@ -432,37 +536,15 @@ function StatCardVision({
 }) {
   const isText = typeof value === "string";
   return (
-    <div className="rounded-2xl bg-white p-5 shadow-sm text-[#1F195E] flex flex-col justify-between">
+    <div className="rounded-2xl bg-white/[0.08] border border-white/12 p-4 text-white flex flex-col justify-between backdrop-blur-sm">
       <p
-        className={`font-bold text-[#4C3A96] mb-2 ${
-          isText ? "text-base sm:text-lg leading-snug" : "text-[32px] leading-none"
+        className={`font-bold text-white mb-1.5 ${
+          isText ? "text-sm sm:text-base leading-snug" : "text-2xl sm:text-[30px] leading-none"
         }`}
       >
         {value}
       </p>
-      <p className="text-sm font-semibold text-[#1F195E]">{title}</p>
-    </div>
-  );
-}
-
-function InfoChip({
-  icon,
-  label,
-  value,
-}: {
-  icon: string;
-  label: string;
-  value: string;
-}) {
-  return (
-    <div className="flex items-center gap-3 rounded-2xl border border-[#E0D9FC] bg-[#FCFBFF] px-4 py-3">
-      <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#F0ECFF] text-primary">
-        <span className="material-symbols-outlined text-[20px]">{icon}</span>
-      </span>
-      <div>
-        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#6b688d]">{label}</p>
-        <p className="text-sm font-semibold text-on-background">{value}</p>
-      </div>
+      <p className="text-xs font-medium text-indigo-200">{title}</p>
     </div>
   );
 }
@@ -478,10 +560,14 @@ function ActivityCard({
     <div>
       <div className="mb-5 flex items-center justify-between gap-4">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#6b688d]">Application Journey</p>
-          <p className="mt-1 text-sm text-outline">A compact view of where you stand right now.</p>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#5B5896]">
+            Application Journey
+          </p>
+          <p className="mt-1 text-sm text-[#5B5896]">
+            A compact view of where you stand right now.
+          </p>
         </div>
-        <span className="rounded-full border border-[#E0D9FC] bg-[#F8F6FF] px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#5B5784]">
+        <span className="rounded-full border border-[#1E1B4B]/10 bg-[#ECEAF9] px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#1E1B4B]">
           Overview
         </span>
       </div>
@@ -508,7 +594,7 @@ function ActivityCard({
         <JourneyRow
           href="/applicant/resume"
           label="Resume"
-          value="Ready to submit"
+          value={stats.resumes > 0 ? "Ready to submit" : "Upload or create"}
           icon="upload_file"
         />
       </div>
@@ -530,18 +616,18 @@ function JourneyRow({
   return (
     <Link
       href={href}
-      className="flex items-center justify-between gap-4 rounded-2xl border border-[#E0D9FC] bg-[#FCFBFF] px-4 py-3 cursor-pointer hover:border-purple-300 hover:bg-purple-50/30 transition"
+      className="flex items-center justify-between gap-4 rounded-[16px] border border-[#1E1B4B]/[0.06] bg-[#F8F9FC] px-4 py-3 cursor-pointer hover:border-[#1E1B4B]/20 hover:bg-white transition"
     >
-      <div className="flex items-center gap-3">
-        <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#F0ECFF] text-primary">
+      <div className="flex items-center gap-3 min-w-0">
+        <WorkspaceIconBadge tone="indigo">
           <span className="material-symbols-outlined text-[20px]">{icon}</span>
-        </span>
-        <div>
-          <p className="text-sm font-semibold text-on-background">{label}</p>
-          <p className="text-xs text-outline">{value}</p>
+        </WorkspaceIconBadge>
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-[#1E1B4B] truncate">{label}</p>
+          <p className="text-xs text-[#5B5896] truncate">{value}</p>
         </div>
       </div>
-      <span className="material-symbols-outlined text-[18px] text-[#5B5784]">arrow_forward</span>
+      <ArrowRight className="h-4 w-4 text-[#5B5896]" />
     </Link>
   );
 }

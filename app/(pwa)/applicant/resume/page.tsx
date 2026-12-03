@@ -38,8 +38,33 @@ function lookupStaticProvinceName(provinceId: string | null | undefined): string
   return PH_PROVINCES.find((p) => p.id === provinceId)?.name ?? "";
 }
 
-import { SolidSurfaceCard } from "@/components/ui/option-b-surfaces";
-import PwaHeroBanner from "@/components/pwa/PwaHeroBanner";
+import Link from "next/link";
+import { ArrowRight, CheckCircle2, FileText, Sparkles, UploadCloud } from "lucide-react";
+import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
+import { PortalHeroBanner, PortalHeroStatTile } from "@/components/pwa/PortalHeroBanner";
+
+function extractParsedSkills(resumes: Resume[]): string[] {
+  const skills = new Set<string>();
+  for (const resume of resumes) {
+    const inputData = resume.input_data as Record<string, unknown> | undefined;
+    if (inputData && Array.isArray(inputData.skills)) {
+      for (const s of inputData.skills) {
+        if (typeof s === "string" && s.trim()) {
+          skills.add(s.trim());
+        }
+      }
+    }
+    const parsedData = (resume as unknown as { parsed_data?: { skills?: unknown } }).parsed_data;
+    if (parsedData && Array.isArray(parsedData.skills)) {
+      for (const s of parsedData.skills) {
+        if (typeof s === "string" && s.trim()) {
+          skills.add(s.trim());
+        }
+      }
+    }
+  }
+  return Array.from(skills).slice(0, 12);
+}
 
 export const dynamic = "force-dynamic";
 
@@ -198,11 +223,13 @@ export default async function ResumePage() {
   const resumeList = resumes ?? [];
   const resumeCount = resumeList.length;
   const isLimitReached = resumeCount >= 3;
+  const parsedSkills = extractParsedSkills(resumeList);
+  const latestResume = resumeList[0] ?? null;
 
   return (
     <PageContainer>
       <div className="space-y-6">
-        <PwaHeroBanner
+        <PortalHeroBanner
           title="Resumes & AI Builder"
           subtitle="Build tailored resumes with AI or upload your PDF for instant job matching"
           actions={
@@ -210,8 +237,8 @@ export default async function ResumePage() {
               <span
                 className={`inline-flex items-center rounded-full border px-3 py-1.5 text-xs font-semibold ${
                   isLimitReached
-                    ? "border-amber-300 bg-amber-50 text-amber-800"
-                    : "border-white/30 bg-white/15 text-white"
+                    ? "border-amber-300/60 bg-amber-500/20 text-amber-100"
+                    : "border-white/20 bg-white/10 text-white"
                 }`}
               >
                 {resumeCount} / 3 Resumes Used
@@ -225,42 +252,139 @@ export default async function ResumePage() {
           }
         >
           <div className="grid grid-cols-2 gap-3 sm:max-w-md sm:gap-4">
-            <div className="rounded-2xl border border-white/20 bg-white p-3.5 text-slate-900 shadow-sm">
-              <p className="text-xs font-medium text-slate-500">Saved Resumes</p>
-              <p className="mt-1 text-xl font-bold text-[#1E1B4B] sm:text-2xl">{resumeCount} / 3</p>
-            </div>
-            <div className="rounded-2xl border border-white/20 bg-white p-3.5 text-slate-900 shadow-sm">
-              <p className="text-xs font-medium text-slate-500">AI Matching</p>
-              <p className="mt-1 text-sm font-bold text-emerald-700 sm:text-base">Ready</p>
-            </div>
+            <PortalHeroStatTile label="Saved Resumes" value={`${resumeCount} / 3`} />
+            <PortalHeroStatTile
+              label="AI Matching"
+              value={resumeCount > 0 ? "Active & Ready" : "Upload Needed"}
+            />
           </div>
-        </PwaHeroBanner>
+        </PortalHeroBanner>
 
-        <div className="mx-auto grid w-full max-w-[1440px] grid-cols-1 gap-5 px-4 sm:px-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(280px,0.85fr)] lg:px-10">
-          <SolidSurfaceCard className="p-5 sm:p-6">
+        <div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(300px,0.85fr)] items-start min-w-0">
+          <WorkspaceCard variant="glass" className="p-4 sm:p-6 min-w-0">
             <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <h2 className="text-base font-bold text-[#1E1B4B]">Your Resumes ({resumeCount})</h2>
-                <p className="mt-1 text-sm text-text-secondary">
-                  You can store up to 3 resumes at a time. Delete an existing resume to free up a slot.
-                </p>
+              <div className="flex items-start gap-3">
+                <WorkspaceIconBadge tone="indigo">
+                  <FileText className="h-5 w-5" />
+                </WorkspaceIconBadge>
+                <div>
+                  <h2 className="text-base font-bold text-[#1E1B4B]">Your Resumes ({resumeCount})</h2>
+                  <p className="mt-0.5 text-sm text-[#5B5896]">
+                    You can store up to 3 resumes at a time. Delete an existing resume to free up a slot.
+                  </p>
+                </div>
               </div>
               <span
                 className={`inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${
                   isLimitReached
                     ? "border-amber-200 bg-amber-50 text-amber-800"
-                    : "border-slate-200 bg-slate-50 text-slate-700"
+                    : "border-[#1E1B4B]/12 bg-[#ECEAF9] text-[#1E1B4B]"
                 }`}
               >
                 {resumeCount} / 3 Resumes Used
               </span>
             </div>
             <ResumeListClient resumes={resumeList} />
-          </SolidSurfaceCard>
+          </WorkspaceCard>
 
-          <SolidSurfaceCard className="p-5 sm:p-6">
-            <ResumeUploadClient resumeCount={resumeCount} />
-          </SolidSurfaceCard>
+          <div className="space-y-6 min-w-0">
+            <WorkspaceCard variant="glass" className="p-5 sm:p-6 space-y-4">
+              <div className="flex items-center gap-3">
+                <WorkspaceIconBadge tone="indigo">
+                  <UploadCloud className="h-5 w-5" />
+                </WorkspaceIconBadge>
+                <div>
+                  <h2 className="text-base font-bold text-[#1E1B4B]">Upload PDF Resume</h2>
+                  <p className="text-xs text-[#5B5896]">
+                    Instant text extraction for AI job matching
+                  </p>
+                </div>
+              </div>
+              <ResumeUploadClient resumeCount={resumeCount} />
+            </WorkspaceCard>
+
+            {/* AI Match Readiness & Parsed Skills Summary Card */}
+            <WorkspaceCard variant="glass" className="p-5 sm:p-6 space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <WorkspaceIconBadge tone="violet">
+                    <Sparkles className="h-5 w-5" />
+                  </WorkspaceIconBadge>
+                  <div>
+                    <h2 className="text-base font-bold text-[#1E1B4B]">
+                      AI Match Readiness
+                    </h2>
+                    <p className="text-xs text-[#5B5896]">
+                      Parsed skills &amp; matching signal
+                    </p>
+                  </div>
+                </div>
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                    resumeCount > 0
+                      ? "bg-[#ECEAF9] text-[#1E1B4B]"
+                      : "bg-amber-50 text-amber-800 border border-amber-200"
+                  }`}
+                >
+                  {resumeCount > 0 ? (
+                    <>
+                      <CheckCircle2 className="h-3 w-3 text-[#4F46E5]" />
+                      Ready
+                    </>
+                  ) : (
+                    "Pending Resume"
+                  )}
+                </span>
+              </div>
+
+              <WorkspaceCard variant="inset" className="p-4 space-y-3">
+                {resumeCount === 0 ? (
+                  <p className="text-xs text-[#5B5896] leading-relaxed">
+                    Upload a PDF or build a resume using AI to extract your skills, calculate match percentages across open roles, and unlock one-click applications.
+                  </p>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-[#5B5896]">Primary Match Resume</span>
+                      <span className="font-semibold text-[#1E1B4B] truncate max-w-[180px]">
+                        {latestResume?.title || "Active Resume"}
+                      </span>
+                    </div>
+
+                    {parsedSkills.length > 0 ? (
+                      <div className="space-y-2 pt-1">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#5B5896]">
+                          Detected Skills
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {parsedSkills.map((skill) => (
+                            <span
+                              key={skill}
+                              className="rounded-full border border-[#1E1B4B]/10 bg-white px-2.5 py-0.5 text-xs font-medium text-[#1E1B4B]"
+                            >
+                              {skill}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-[#5B5896]">
+                        Your resume content is indexed and ready for AI job matching on Browse Jobs.
+                      </p>
+                    )}
+                  </>
+                )}
+              </WorkspaceCard>
+
+              <Link
+                href="/applicant/jobs"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#1E1B4B] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#2a2666] transition-colors"
+              >
+                <span>Browse Matched Jobs</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </WorkspaceCard>
+          </div>
         </div>
       </div>
     </PageContainer>

@@ -128,10 +128,8 @@ export default async function EmployeeProfilePage() {
           resolvedAssignedLocation={sourceOfTruth.assignedLocation}
         />
 
-        <div className="mx-auto w-full max-w-[1440px] px-4 pb-6 sm:px-6 lg:px-10">
-          <div className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-xs">
-            <PwaSignOutButton />
-          </div>
+        <div className="rounded-[24px] border border-[#1E1B4B]/[0.08] bg-white p-4 shadow-[0_12px_32px_-8px_rgba(30,27,75,0.06)]">
+          <PwaSignOutButton />
         </div>
       </div>
     </PageContainer>

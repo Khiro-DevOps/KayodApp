@@ -8,6 +8,8 @@ import { formatModality } from "@/lib/interview-labels";
 import { normalizeMeetingType, type MeetingType } from "@/lib/meeting-type";
 import { DEFAULT_DURATION_MINUTES } from "@/lib/interview-schedule-config";
 import { getDefaultVideoProvider } from "@/lib/video-provider";
+import { computeCanonicalJobMatch } from "@/lib/match-scoring";
+import type { JobPosting, Resume } from "@/lib/types";
 import { isPastConfirmedInterview, isProposalExpired, isSlotInFuture } from "@/lib/interview-guardrails";
 import {
   formatPhtConflictDate,
@@ -1089,7 +1091,7 @@ export async function getApplicantDashboardData() {
   }
 
   const admin = getAdminClient();
-  const [applicationsResult, interviewsResult, resumesResult] = await Promise.all([
+  const [applicationsResult, interviewsResult, resumesResult, latestResumeResult, openJobsResult, profileResult] = await Promise.all([
     admin
       .from("job_applications")
       .select("id, status")
@@ -1114,6 +1116,24 @@ export async function getApplicantDashboardData() {
       .from("resumes")
       .select("id", { count: "exact", head: true })
       .eq("candidate_id", user.id),
+    admin
+      .from("resumes")
+      .select("*")
+      .eq("candidate_id", user.id)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle<Resume>(),
+    admin
+      .from("job_postings")
+      .select("*, tenant:tenants(name)")
+      .eq("is_published", true)
+      .order("created_at", { ascending: false })
+      .limit(20),
+    admin
+      .from("profiles")
+      .select("city_id, province_id, work_setup, city")
+      .eq("id", user.id)
+      .maybeSingle<{ city_id?: string | null; province_id?: string | null; work_setup?: string | null; city?: string | null }>(),
   ]);
 
   const activeApplicationsCount = (
@@ -1125,11 +1145,42 @@ export async function getApplicantDashboardData() {
       )
   ).length;
 
+  const latestResume = latestResumeResult.data ?? null;
+  const candidateProfile = profileResult.data ?? null;
+  const openJobs = (openJobsResult.data ?? []) as JobPosting[];
+  const topMatches = latestResume
+    ? openJobs
+        .map((job) => {
+          const match = computeCanonicalJobMatch({
+            resume: latestResume,
+            job,
+            candidate: {
+              city_id: candidateProfile?.city_id ?? null,
+              province_id: candidateProfile?.province_id ?? null,
+              preferred_work_setup: candidateProfile?.work_setup ?? null,
+              location: candidateProfile?.city ?? null,
+            },
+          });
+          const tenantRel = Array.isArray(job.tenant) ? job.tenant[0] : job.tenant;
+          return {
+            id: job.id,
+            title: job.title,
+            companyName: tenantRel?.name?.trim() || job.companyName?.trim() || "Company",
+            location: job.location ?? null,
+            workSetup: job.work_setup ?? null,
+            matchScore: match.score,
+          };
+        })
+        .sort((a, b) => b.matchScore - a.matchScore)
+        .slice(0, 3)
+    : [];
+
   return {
     success: true as const,
     activeApplicationsCount,
     interviews: interviewsResult.data ?? [],
     resumesCount: resumesResult.count ?? 0,
+    topMatches,
   };
 }
 

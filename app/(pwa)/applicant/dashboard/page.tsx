@@ -134,7 +134,7 @@ export default function DashboardPage() {
 
   if (error) {
     return (
-      <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-4 px-6 py-6 text-sm text-rose-600">
+      <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
         {error}
       </div>
     );
@@ -142,7 +142,7 @@ export default function DashboardPage() {
 
   if (isLoading || !identity) {
     return (
-      <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-4 px-6 py-6 text-sm text-outline">
+      <div className="rounded-2xl border border-[#1E1B4B]/[0.08] bg-white px-5 py-6 text-sm text-[#5B5896]">
         Loading dashboard...
       </div>
     );

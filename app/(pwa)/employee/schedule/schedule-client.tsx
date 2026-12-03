@@ -19,7 +19,8 @@ import {
 import { cancelUndertimeRequestAction } from "@/app/actions/undertime";
 import WorkspaceMap from "@/components/schedule/workspace-map";
 import ApplyUndertimeModal from "@/components/undertime/ApplyUndertimeModal";
-import PwaHeroBanner from "@/components/pwa/PwaHeroBanner";
+import { PortalHeroBanner, PortalHeroStatTile } from "@/components/pwa/PortalHeroBanner";
+import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
 import { validateAndClassifyOvertimeRequest } from "@/lib/shift-calculations";
 import {
   computeLeaveOffsetDays,
@@ -1133,9 +1134,9 @@ export default function ScheduleClient({
   return (
     <div className="space-y-6 min-w-0">
       {/* =====================================================================
-          HERO BANNER (Matches /employee/dashboard PwaHeroBanner)
+          HERO BANNER (Flush Mobile Canopy + Rounded Desktop Card)
          ===================================================================== */}
-      <PwaHeroBanner
+      <PortalHeroBanner
         title="My Schedule & Attendance"
         subtitle="Clock in from your assigned zone and track your weekly shifts"
         actions={
@@ -1220,42 +1221,26 @@ export default function ScheduleClient({
         }
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
-          <div className="rounded-2xl border border-white/20 bg-white p-3.5 text-slate-900 shadow-sm">
-            <p className="text-xs font-medium text-slate-500">Today&apos;s Status</p>
-            <div className="mt-1 flex flex-wrap items-center gap-2">
-              <p className="text-base font-bold text-[#1E1B4B] sm:text-lg">
-                {todayDailyModelLabel}
-              </p>
-              <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#1E1B4B]">
-                Work Setup: {workSetupLabel}
-              </span>
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-white/20 bg-white p-3.5 text-slate-900 shadow-sm">
-            <p className="text-xs font-medium text-slate-500">Shift Hours (PHT)</p>
-            <p className="mt-1 truncate text-base font-bold text-[#1E1B4B] sm:text-lg">
-              {formatTime12h(shiftStart)} – {formatTime12h(shiftEnd)}
-            </p>
-            <p className="mt-0.5 text-[11px] font-medium text-slate-500">
-              8h paid · Lunch {formatTime12h(lunchStart)}–{formatTime12h(lunchEnd)} · 2×15m breaks
-            </p>
-          </div>
-
-          <div className="rounded-2xl border border-white/20 bg-white p-3.5 text-slate-900 shadow-sm">
-            <p className="text-xs font-medium text-slate-500">Assigned Zone</p>
-            <p className="mt-1 truncate text-base font-bold text-[#1E1B4B] sm:text-lg">
-              {locationName}
-            </p>
-            <p className="mt-0.5 text-[11px] font-medium text-slate-500">
-              Geofence radius: {allowedRadiusMeters}m
-            </p>
-          </div>
+          <PortalHeroStatTile
+            label="Today's Status"
+            value={todayDailyModelLabel}
+            sublabel={`Setup: ${workSetupLabel}`}
+          />
+          <PortalHeroStatTile
+            label="Shift Hours (PHT)"
+            value={`${formatTime12h(shiftStart)} – ${formatTime12h(shiftEnd)}`}
+            sublabel="8h paid"
+          />
+          <PortalHeroStatTile
+            label="Assigned Zone"
+            value={locationName}
+            sublabel={`${allowedRadiusMeters}m radius`}
+          />
         </div>
-      </PwaHeroBanner>
+      </PortalHeroBanner>
 
       {/* Main Content Container */}
-      <div className="mx-auto w-full max-w-[1440px] space-y-5 px-4 sm:px-6 lg:px-10">
+      <div className="space-y-5 min-w-0">
         {/* Clock-In / Clock-Out Command Bar */}
         <section
           ref={attendanceCardRef}
@@ -1988,8 +1973,14 @@ export default function ScheduleClient({
       )}
 
       {showCorrectionModal && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
-          <div className="w-[92vw] max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4 text-slate-900 max-h-[90vh] overflow-y-auto">
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-[#1E1B4B]/45 p-4 sm:p-8 backdrop-blur-xs"
+          onClick={() => setShowCorrectionModal(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-[24px] border border-[#1E1B4B]/[0.08] bg-white p-6 shadow-2xl space-y-4 text-slate-900 max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-base font-bold text-[#1E1B4B]">
@@ -2026,17 +2017,13 @@ export default function ScheduleClient({
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Correction Type
                   </label>
-                  <select
+                  <WorkspaceSelect
                     value={correctionType}
-                    onChange={(e) => setCorrectionType(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#1E1B4B] focus:outline-none bg-white"
-                  >
-                    {CORRECTION_TYPES.map((t) => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setCorrectionType(val)}
+                    options={CORRECTION_TYPES.map((t) => ({ value: t, label: t }))}
+                    ariaLabel="Correction Type"
+                    triggerClassName="!py-2 !px-3 !text-xs"
+                  />
                 </div>
               </div>
 
@@ -2104,8 +2091,14 @@ export default function ScheduleClient({
       )}
 
       {showWorkModeModal && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
-          <div className="w-[92vw] max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4 text-slate-900 max-h-[90vh] overflow-y-auto">
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-[#1E1B4B]/45 p-4 sm:p-8 backdrop-blur-xs"
+          onClick={() => setShowWorkModeModal(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-[24px] border border-[#1E1B4B]/[0.08] bg-white p-6 shadow-2xl space-y-4 text-slate-900 max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-base font-bold text-[#1E1B4B]">
@@ -2144,14 +2137,16 @@ export default function ScheduleClient({
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Requested Mode
                   </label>
-                  <select
+                  <WorkspaceSelect
                     value={wmMode}
-                    onChange={(e) => setWmMode(e.target.value as "wfh" | "onsite")}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:border-[#1E1B4B] focus:outline-none"
-                  >
-                    <option value="wfh">WFH (Work From Home)</option>
-                    <option value="onsite">Onsite (Office Branch)</option>
-                  </select>
+                    onChange={(val) => setWmMode(val as "wfh" | "onsite")}
+                    options={[
+                      { value: "wfh", label: "WFH (Work From Home)" },
+                      { value: "onsite", label: "Onsite (Office Branch)" },
+                    ]}
+                    ariaLabel="Requested Mode"
+                    triggerClassName="!py-2 !px-3 !text-xs"
+                  />
                 </div>
               </div>
 

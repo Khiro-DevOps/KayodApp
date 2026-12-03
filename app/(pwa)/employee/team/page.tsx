@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import PageContainer from "@/components/ui/page-container";
-import PwaHeroBanner from "@/components/pwa/PwaHeroBanner";
+import { PortalHeroBanner, PortalHeroStatTile } from "@/components/pwa/PortalHeroBanner";
 import { normalizeJobLevel } from "@/lib/workforce-hierarchy";
 import {
   resolveDailyWorkModel,
@@ -725,43 +725,20 @@ export default async function EmployeeTeamPage({
 
   return (
     <PageContainer>
-      <div className="space-y-6">
-        <PwaHeroBanner
+      <div className="space-y-6 min-w-0">
+        <PortalHeroBanner
           eyebrow="Team Hub"
           title="My Team"
           subtitle="Manage your direct reports, today's work mode, and team schedule"
-          className="min-h-0 py-5 sm:py-6"
-          actions={
-            <div className="grid grid-cols-3 gap-2 sm:gap-2.5 w-full sm:w-auto">
-              <div className="rounded-2xl border border-white/15 bg-white/10 px-3.5 py-2 backdrop-blur-md">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-indigo-200">
-                  Direct Reports
-                </p>
-                <p className="mt-0.5 text-lg font-bold text-white leading-tight">
-                  {directReports.length}
-                </p>
-              </div>
-              <div className="rounded-2xl border border-white/15 bg-white/10 px-3.5 py-2 backdrop-blur-md">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-indigo-200">
-                  Onsite
-                </p>
-                <p className="mt-0.5 text-lg font-bold text-white leading-tight">
-                  {onsiteCount}
-                </p>
-              </div>
-              <div className="rounded-2xl border border-white/15 bg-white/10 px-3.5 py-2 backdrop-blur-md">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-indigo-200">
-                  WFH / Hybrid
-                </p>
-                <p className="mt-0.5 text-lg font-bold text-white leading-tight">
-                  {wfhHybridCount}
-                </p>
-              </div>
-            </div>
-          }
-        />
+        >
+          <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
+            <PortalHeroStatTile label="Direct Reports" value={directReports.length} />
+            <PortalHeroStatTile label="Onsite" value={onsiteCount} />
+            <PortalHeroStatTile label="WFH / Hybrid" value={wfhHybridCount} />
+          </div>
+        </PortalHeroBanner>
 
-        <div className="mx-auto w-full max-w-[1440px] space-y-5 px-4 sm:px-6 lg:px-10">
+        <div className="space-y-5 min-w-0">
           <TeamHubClient
             directReports={directReports}
             pendingApprovals={pendingApprovals}

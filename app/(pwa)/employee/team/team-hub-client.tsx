@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -1760,17 +1761,15 @@ export default function TeamHubClient({
                   <label className="block text-xs font-semibold text-[#171542]">
                     Offense Category
                   </label>
-                  <select
-                    value={irOffenseCategory}
-                    onChange={(e) => setIrOffenseCategory(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-[#171542] focus:border-[#1E1B4B] focus:outline-none"
-                  >
-                    {OFFENSE_CATEGORIES.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="mt-1">
+                    <WorkspaceSelect
+                      value={irOffenseCategory}
+                      onChange={setIrOffenseCategory}
+                      options={OFFENSE_CATEGORIES.map((cat) => ({ value: cat, label: cat }))}
+                      ariaLabel="Offense Category"
+                      triggerClassName="!py-2 !px-3 !text-sm"
+                    />
+                  </div>
                 </div>
               </div>
 

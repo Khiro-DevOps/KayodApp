@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { EmployeePayslip } from "@/lib/types";
 import PayslipDetailModal from "./_components/PayslipDetailModal";
-import PwaHeroBanner from "@/components/pwa/PwaHeroBanner";
+import { PortalHeroBanner, PortalHeroStatTile } from "@/components/pwa/PortalHeroBanner";
 
 interface EmployeePayslipsClientProps {
   payslips: EmployeePayslip[];
@@ -61,7 +61,7 @@ export default function EmployeePayslipsClient({
 
   return (
     <div className="w-full min-w-0 flex flex-col space-y-6">
-      <PwaHeroBanner
+      <PortalHeroBanner
         title="My Payslips"
         subtitle="View your itemized paystubs, statutory contributions, and net earnings history."
         badge={
@@ -70,61 +70,27 @@ export default function EmployeePayslipsClient({
           </span>
         }
       >
-        <div className="grid grid-cols-2 gap-3 sm:gap-4">
-          <div className="col-span-2 rounded-2xl border border-white/20 bg-white p-4 text-slate-900 shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Latest Net Pay
-              </span>
-              <span className="material-symbols-outlined rounded-lg bg-indigo-50 p-1.5 text-[18px] text-[#1E1B4B]">
-                payments
-              </span>
-            </div>
-            <p className="mt-2 text-2xl font-extrabold tracking-tight text-[#1E1B4B]">
-              {latestPayslip ? formatPHP(Number(latestPayslip.net_pay)) : "₱0.00"}
-            </p>
-            <p className="mt-1 text-xs text-slate-500">
-              {latestPayslip
-                ? `Pay Date: ${formatDate(latestPayslip.pay_date)}`
-                : "No payslips issued yet"}
-            </p>
-          </div>
-
-          <div className="rounded-2xl border border-white/20 bg-white p-4 text-slate-900 shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Published Payslips
-              </span>
-              <span className="material-symbols-outlined rounded-lg bg-emerald-50 p-1.5 text-[18px] text-emerald-700">
-                receipt_long
-              </span>
-            </div>
-            <p className="mt-2 text-2xl font-extrabold tracking-tight text-[#1E1B4B]">
-              {payslips.length}
-            </p>
-            <p className="mt-1 text-xs text-slate-500">
-              YTD Net: <span className="font-semibold text-[#1E1B4B]">{formatPHP(ytdEarnings)}</span>
-            </p>
-          </div>
-
-          <div className="rounded-2xl border border-white/20 bg-white p-4 text-slate-900 shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Pay Cadence
-              </span>
-              <span className="material-symbols-outlined rounded-lg bg-indigo-50 p-1.5 text-[18px] text-[#1E1B4B]">
-                calendar_month
-              </span>
-            </div>
-            <p className="mt-2 text-2xl font-extrabold tracking-tight text-[#1E1B4B]">
-              Semi-Monthly
-            </p>
-            <p className="mt-1 text-xs text-slate-500">15th &amp; 30th Payroll Cycle</p>
-          </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
+          <PortalHeroStatTile
+            label="Latest Net Pay"
+            value={latestPayslip ? formatPHP(Number(latestPayslip.net_pay)) : "₱0.00"}
+            sublabel={latestPayslip ? formatDate(latestPayslip.pay_date) : "None yet"}
+            className="col-span-2 sm:col-span-1"
+          />
+          <PortalHeroStatTile
+            label="Published Payslips"
+            value={payslips.length}
+            sublabel={`YTD: ${formatPHP(ytdEarnings)}`}
+          />
+          <PortalHeroStatTile
+            label="Pay Cadence"
+            value="Semi-Monthly"
+            sublabel="15th & 30th"
+          />
         </div>
-      </PwaHeroBanner>
+      </PortalHeroBanner>
 
-      <div className="mx-auto w-full max-w-[1440px] space-y-6 px-4 sm:px-6 lg:px-10">
+      <div className="space-y-6 min-w-0">
 
       {payslips.length === 0 ? (
         /* Empty State */

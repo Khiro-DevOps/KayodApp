@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Profile, Resume } from "@/lib/types";
 import GenerateResumeTrigger from "./generate-resume-trigger";
 import ResumeBuilderClient from "./resume-builder-client";
@@ -23,13 +23,31 @@ export default function ResumeBuilderModal({ resumes, profile, prefill }: Resume
   const resumeCount = resumes.length;
   const isLimitReached = resumeCount >= 3;
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen]);
+
   return (
     <>
       <GenerateResumeTrigger onClick={() => setIsOpen(true)} />
 
       {isOpen && (
-        <div className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-black/50 p-4 text-slate-900 sm:p-8">
-          <div className="w-full max-w-3xl rounded-xl bg-surface-bg p-4 shadow-xl sm:p-6">
+        <div
+          className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-[#1E1B4B]/45 p-4 text-slate-900 backdrop-blur-xs sm:p-8"
+          onClick={() => setIsOpen(false)}
+          role="presentation"
+        >
+          <div
+            className="w-full max-w-3xl rounded-[24px] border border-[#1E1B4B]/[0.08] bg-[#F5F6FB] p-4 shadow-[0_24px_48px_-12px_rgba(30,27,75,0.25)] sm:p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="mb-4 flex items-start justify-between gap-4">
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2.5">

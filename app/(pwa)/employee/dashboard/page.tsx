@@ -14,7 +14,8 @@ import {
   resolveEmployeeSourceOfTruth,
 } from "@/lib/work-arrangement";
 import PageContainer from "@/components/ui/page-container";
-import PwaHeroBanner from "@/components/pwa/PwaHeroBanner";
+import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
+import { PortalHeroBanner, PortalHeroStatTile } from "@/components/pwa/PortalHeroBanner";
 import { formatPhtDate, formatPhtTime } from "@/lib/interview-date";
 import { isPastConfirmedInterview } from "@/lib/interview-guardrails";
 import { formatInterviewType, formatModality } from "@/lib/interview-labels";
@@ -344,8 +345,8 @@ export default async function EmployeeDashboardPage({
 
   return (
     <PageContainer>
-      <div className="space-y-6">
-        <PwaHeroBanner
+      <div className="space-y-6 min-w-0">
+        <PortalHeroBanner
           eyebrow="Welcome back,"
           title={`Hello, ${firstName}`}
           subtitle={todayLabel}
@@ -356,30 +357,18 @@ export default async function EmployeeDashboardPage({
           }
         >
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
-            <div className="rounded-2xl border border-white/20 bg-white p-3.5 text-slate-900 shadow-sm">
-              <p className="text-xs font-medium text-slate-500">Leave Credits</p>
-              <p className="mt-1 text-xl font-bold text-[#1E1B4B] sm:text-2xl">{totalLeaveRemaining}d</p>
-            </div>
-            <div className="rounded-2xl border border-white/20 bg-white p-3.5 text-slate-900 shadow-sm">
-              <p className="text-xs font-medium text-slate-500">Recent Logs</p>
-              <p className="mt-1 text-xl font-bold text-[#1E1B4B] sm:text-2xl">{recentTimeLogs.length}</p>
-            </div>
-            <div className="rounded-2xl border border-white/20 bg-white p-3.5 text-slate-900 shadow-sm">
-              <p className="text-xs font-medium text-slate-500">Latest Net Pay</p>
-              <p className="mt-1 truncate text-base font-bold text-[#1E1B4B] sm:text-lg">
-                {latestPayslip ? `₱${Number(latestPayslip.net_pay).toLocaleString("en-PH")}` : "—"}
-              </p>
-            </div>
-            <div className="rounded-2xl border border-white/20 bg-white p-3.5 text-slate-900 shadow-sm">
-              <p className="text-xs font-medium text-slate-500">Last Activity</p>
-              <p className="mt-1 truncate text-sm font-bold text-[#1E1B4B]">
-                {latestTimeLog ? latestTimeLog.punch_type.replace(/_/g, " ") : "No logs yet"}
-              </p>
-            </div>
+            <PortalHeroStatTile label="Leave Credits" value={`${totalLeaveRemaining}d`} />
+            <PortalHeroStatTile label="Recent Logs" value={recentTimeLogs.length} />
+            <PortalHeroStatTile
+              label="Latest Net Pay"
+              value={latestPayslip ? `₱${Number(latestPayslip.net_pay).toLocaleString("en-PH")}` : "—"}
+            />
+            <PortalHeroStatTile
+              label="Last Activity"
+              value={latestTimeLog ? latestTimeLog.punch_type.replace(/_/g, " ") : "No logs yet"}
+            />
           </div>
-        </PwaHeroBanner>
-
-        <div className="mx-auto w-full max-w-[1440px] space-y-6 px-4 sm:px-6 lg:px-10">
+        </PortalHeroBanner>
 
         {openNteResult.data && (() => {
           const openNte = openNteResult.data;
@@ -481,14 +470,14 @@ export default async function EmployeeDashboardPage({
           </SurfaceCard>
         )}
 
-        <section className="grid gap-4 xl:grid-cols-[1.05fr_0.95fr]">
-          <div className="grid gap-4 sm:grid-cols-2">
+        <section className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr] min-w-0 items-start">
+          <div className="grid gap-6 sm:grid-cols-2 min-w-0">
             <SurfaceCard>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <CardLabel>LEAVE BALANCE</CardLabel>
-                <div className="p-2.5 bg-purple-50 text-purple-600 rounded-xl flex items-center justify-center w-10 h-10 shrink-0">
+                <WorkspaceIconBadge tone="indigo">
                   <Palmtree className="w-5 h-5" />
-                </div>
+                </WorkspaceIconBadge>
               </div>
               <div className="mt-4 flex items-end justify-between gap-4">
                 <div>
@@ -521,11 +510,11 @@ export default async function EmployeeDashboardPage({
             </SurfaceCard>
 
             <SurfaceCard>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <CardLabel>NEXT PAYSLIP</CardLabel>
-                <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center w-10 h-10 shrink-0">
+                <WorkspaceIconBadge tone="emerald">
                   <Banknote className="w-5 h-5" />
-                </div>
+                </WorkspaceIconBadge>
               </div>
               {latestPayslip?.payroll_periods ? (
                 <div className="mt-4 space-y-4">
@@ -557,7 +546,7 @@ export default async function EmployeeDashboardPage({
             </SurfaceCard>
           </div>
 
-          <div className="grid gap-4">
+          <div className="grid gap-6 min-w-0">
             <SurfaceCard>
               <CardLabel>NEED HELP</CardLabel>
               <div className="mt-4 space-y-3">
@@ -660,7 +649,7 @@ export default async function EmployeeDashboardPage({
           </div>
         </section>
 
-        <section className="grid gap-4 xl:grid-cols-[1.05fr_0.95fr]">
+        <section className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr] min-w-0 items-start">
           <SurfaceCard>
             <div className="flex items-center justify-between gap-4">
               <div>
@@ -722,13 +711,12 @@ export default async function EmployeeDashboardPage({
           </SurfaceCard>
         </section>
       </div>
-      </div>
     </PageContainer>
   );
 }
 
 function SurfaceCard({ children }: { children: ReactNode }) {
-  return <div className="rounded-[28px] border border-[#e6e4f0] bg-white p-5 shadow-[0_12px_30px_rgba(39,36,84,0.08)]">{children}</div>;
+  return <WorkspaceCard variant="glass" className="p-5 sm:p-6 min-w-0">{children}</WorkspaceCard>;
 }
 
 function CardLabel({ children }: { children: ReactNode }) {

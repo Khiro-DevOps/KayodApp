@@ -80,7 +80,7 @@ export default function ProfileDetailsForm({ profile }: Props) {
   }
 
   return (
-    <form onSubmit={onSubmit} className="rounded-3xl border border-slate-200/80 bg-white p-5 sm:p-6 shadow-xs space-y-4">
+    <form onSubmit={onSubmit} className="rounded-[24px] border border-[#1E1B4B]/[0.08] bg-white p-5 sm:p-6 shadow-[0_12px_32px_-8px_rgba(30,27,75,0.06)] space-y-4">
       <h2 className="text-base font-bold text-[#1E1B4B]">Personal Details</h2>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

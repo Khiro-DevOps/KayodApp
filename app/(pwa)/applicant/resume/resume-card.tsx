@@ -46,10 +46,10 @@ export default function ResumeCard({
 
   return (
     <div
-      className={`rounded-2xl border-2 transition-all duration-200 ${
+      className={`min-w-0 rounded-[16px] border transition-all duration-200 ${
         isSelected
-          ? "border-primary bg-primary/5"
-          : "border-border bg-surface hover:border-primary/30 hover:shadow-sm"
+          ? "border-[#4F46E5] bg-[#ECEAF9]/50"
+          : "border-[#1E1B4B]/[0.08] bg-[#F8F9FC] hover:border-[#1E1B4B]/25 hover:bg-white"
       }`}
     >
       {/* TITLE ROW */}

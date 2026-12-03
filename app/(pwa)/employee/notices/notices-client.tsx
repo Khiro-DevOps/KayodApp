@@ -27,7 +27,7 @@ import {
   getDisciplinaryDocumentUrlAction,
   submitEmployeeExplanationAction,
 } from "@/app/actions/incident-reports";
-import PwaHeroBanner from "@/components/pwa/PwaHeroBanner";
+import { PortalHeroBanner, PortalHeroStatTile } from "@/components/pwa/PortalHeroBanner";
 import DisciplinaryPdfViewer from "@/components/disciplinary/DisciplinaryPdfViewer";
 import SignaturePad from "@/components/disciplinary/SignaturePad";
 
@@ -170,12 +170,11 @@ export default function NoticesClient({
 
   return (
     <div className="w-full space-y-6 pb-8">
-      {/* Kayod Flushed Navy Hero Banner (Matching /employee/schedule & /employee/dashboard) */}
-      <PwaHeroBanner
+      {/* Kayod Flushed Navy Hero Banner */}
+      <PortalHeroBanner
         eyebrow="Due Process & Compliance"
         title="Disciplinary Notices & Explanations"
         subtitle="Review formal Notices to Explain (NTE), submit your written explanation within the 5-calendar-day window, and view HR's Notice of Decision."
-        className="bg-[#1C1A4E]"
         actions={
           notices.length > 1 ? (
             <div className="no-scrollbar flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-white/15 bg-white/10 p-1 backdrop-blur-md">
@@ -201,79 +200,38 @@ export default function NoticesClient({
       >
         {activeNotice ? (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
-            {/* Pill 1: Case Reference */}
-            <div className="rounded-2xl border border-white/20 bg-white p-3.5 text-slate-900 shadow-sm">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Case Reference
-              </p>
-              <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                <span className="font-mono text-base font-bold text-[#1C1A4E]">
-                  {activeNotice.caseNumber}
-                </span>
-                <span
-                  className={`inline-flex whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${INCIDENT_STATUS_META[activeNotice.status].badgeClass
-                    }`}
-                >
-                  {INCIDENT_STATUS_META[activeNotice.status].label}
-                </span>
-              </div>
-            </div>
-
-            {/* Pill 2: Offense & Incident Date */}
-            <div className="rounded-2xl border border-white/20 bg-white p-3.5 text-slate-900 shadow-sm">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Offense &amp; Incident Date
-              </p>
-              <p className="mt-1.5 truncate text-sm font-bold text-[#1C1A4E]">
-                {activeNotice.offenseCategory}
-              </p>
-              <p className="mt-0.5 truncate text-xs text-slate-500">
-                {formatManilaDate(activeNotice.incidentDate)}
-                {activeNotice.policyViolated
-                  ? ` · ${activeNotice.policyViolated}`
-                  : ""}
-              </p>
-            </div>
-
-            {/* Pill 3: 5-Calendar-Day Response Window */}
-            <div className="rounded-2xl border border-white/20 bg-white p-3.5 text-slate-900 shadow-sm">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                5-Calendar-Day Response Window
-              </p>
-              <p className="mt-1.5 truncate text-sm font-bold text-[#1C1A4E]">
-                {activeNotice.nteDeadlineAt
+            <PortalHeroStatTile
+              label="Case Reference"
+              value={activeNotice.caseNumber}
+              sublabel={INCIDENT_STATUS_META[activeNotice.status].label}
+            />
+            <PortalHeroStatTile
+              label="Offense & Incident Date"
+              value={activeNotice.offenseCategory}
+              sublabel={formatManilaDate(activeNotice.incidentDate)}
+            />
+            <PortalHeroStatTile
+              label="5-Calendar-Day Window"
+              value={
+                activeNotice.nteDeadlineAt
                   ? formatManilaDateTime(activeNotice.nteDeadlineAt)
-                  : "Pending NTE"}
-              </p>
-              <div className="mt-1">
-                {activeNotice.status === "nte_issued" && activeCountdown ? (
-                  <span
-                    className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold ${activeCountdown.isOverdue
-                        ? "border-rose-200 bg-rose-50 text-rose-700"
-                        : "border-amber-200 bg-amber-50 text-amber-800"
-                      }`}
-                  >
-                    <Clock className="h-3 w-3" />
-                    {activeCountdown.label}
-                  </span>
-                ) : activeNotice.status === "explanation_submitted" ||
-                  activeNotice.status === "under_review" ? (
-                  <span className="inline-flex whitespace-nowrap rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
-                    Submitted
-                  </span>
-                ) : (
-                  <span className="inline-flex whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                    Closed
-                  </span>
-                )}
-              </div>
-            </div>
+                  : "Pending NTE"
+              }
+              sublabel={
+                activeNotice.status === "nte_issued" && activeCountdown
+                  ? activeCountdown.label
+                  : activeNotice.status === "explanation_submitted" ||
+                    activeNotice.status === "under_review"
+                  ? "Submitted"
+                  : "Closed"
+              }
+            />
           </div>
         ) : null}
-      </PwaHeroBanner>
+      </PortalHeroBanner>
 
-      {/* Main Content Container (Full Kayod Workspace Width) */}
-      <div className="mx-auto w-full max-w-[1440px] px-4 sm:px-6 lg:px-10">
+      {/* Main Content Container */}
+      <div className="w-full min-w-0">
         {notices.length === 0 ? (
           <div className="rounded-2xl border border-slate-200/80 bg-white p-10 text-center shadow-sm">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">

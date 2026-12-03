@@ -31,7 +31,7 @@ import {
   submitVoluntaryResignationAction,
 } from "@/app/actions/offboarding";
 import SignaturePad from "@/components/disciplinary/SignaturePad";
-import PwaHeroBanner from "@/components/pwa/PwaHeroBanner";
+import { PortalHeroBanner } from "@/components/pwa/PortalHeroBanner";
 import type { EmployeeOffboardingCaseData } from "./page";
 
 type LetterMode = "compose" | "upload";
@@ -170,7 +170,7 @@ export default function EmployeeOffboardingClient({
 
   return (
     <div className="w-full min-w-0 flex flex-col space-y-6 pb-24">
-      <PwaHeroBanner
+      <PortalHeroBanner
         eyebrow={companyName}
         title={isSeparated ? "Post-Employment Read-Only Portal" : "Resignation & Offboarding"}
         subtitle={
@@ -187,7 +187,7 @@ export default function EmployeeOffboardingClient({
       />
 
       {/* Spacious 12-Column Desktop / Single-Column Mobile Workspace Grid */}
-      <div className="mx-auto w-full max-w-[1440px] px-4 sm:px-6 lg:px-10">
+      <div className="w-full min-w-0">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left / Main Column */}
           <div className="lg:col-span-8 space-y-6 min-w-0">

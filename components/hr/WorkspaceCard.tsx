@@ -14,7 +14,7 @@ const VARIANT_CLASSES: Record<WorkspaceCardVariant, string> = {
   inset:
     "bg-[#F8F9FC] rounded-[16px] border border-[#1E1B4B]/[0.06]",
   midnight:
-    "bg-[#1E1B4B] text-white rounded-[24px] border border-white/10 shadow-[0_20px_44px_-12px_rgba(30,27,75,0.28)] relative overflow-hidden",
+    "bg-[#1E1B4B] text-white rounded-[24px] border-0 ring-0 shadow-none lg:border lg:border-white/10 lg:ring-1 lg:ring-white/10 lg:shadow-[0_20px_44px_-12px_rgba(30,27,75,0.28)] relative overflow-hidden",
 };
 
 export function WorkspaceCard({
@@ -26,14 +26,6 @@ export function WorkspaceCard({
   if (variant === "midnight") {
     return (
       <div className={`${VARIANT_CLASSES.midnight} ${className}`} {...props}>
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full bg-indigo-500/20 blur-3xl"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -bottom-16 -left-10 h-40 w-40 rounded-full bg-indigo-400/10 blur-3xl"
-        />
         <div className="relative z-10 h-full">{children}</div>
       </div>
     );

@@ -2,22 +2,23 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { createContext, useContext, useState, useEffect, type ReactNode } from "react";
+import { createContext, useContext, useState, useEffect, useRef, type ReactNode } from "react";
 import { createClient } from "@/lib/supabase/client";
 import NotificationBell from "@/components/notifications/notification-bell";
 import InterviewReminderListener from "@/components/notifications/interview-reminder-listener";
+import { AmbientCanvas } from "@/components/ui/option-b-surfaces";
 
 export const pwaShellBackground =
-  "h-screen h-dvh overflow-hidden flex flex-col w-full bg-[#FDF8F2]/80 text-[#171542] antialiased";
+  "h-screen h-dvh overflow-hidden flex flex-col w-full bg-[#F5F6FB] text-[#1E1B4B] antialiased";
 
 export const pwaAppFrame =
-  "flex flex-1 min-h-0 w-full flex-col overflow-hidden bg-[#FDF8F2]/80 md:flex-row";
+  "relative flex flex-1 min-h-0 w-full lg:pl-[220px] overflow-hidden";
 
 export const pwaNavBase =
-  "fixed inset-x-0 bottom-0 z-50 flex h-16 w-full items-center justify-around border-t border-indigo-100/80 bg-white/90 px-4 backdrop-blur-md";
+  "fixed bottom-3 inset-x-4 z-40 rounded-full border border-[#1E1B4B]/10 bg-white/85 backdrop-blur-xl shadow-[0_12px_32px_-8px_rgba(30,27,75,0.18)] px-2 py-1.5 flex items-center justify-around gap-1";
 
 export const pwaNavItemBase =
-  "flex min-h-[44px] flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 py-1 text-[10px] font-medium transition-all duration-200";
+  "flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-full px-1 py-1 text-[10px] transition-all duration-200";
 
 export type PwaVariant = "applicant" | "employee";
 
@@ -58,7 +59,7 @@ const defaultPwaShellConfigByVariant: Record<PwaVariant, PwaShellConfig> = {
   },
 };
 
-const PwaShellContext = createContext(false);
+export const PwaShellContext = createContext(false);
 
 export function usePwaShellContext() {
   return useContext(PwaShellContext);
@@ -76,8 +77,11 @@ function PwaDesktopNav({ variant, navItems }: { variant: PwaVariant; navItems: P
   const pathname = usePathname() ?? "";
 
   return (
-    <aside className="hidden w-[220px] shrink-0 overflow-y-auto border-r border-[#e6e4f0] bg-white md:flex md:flex-col">
-      <nav className="flex-1 space-y-1 px-3 py-3">
+    <aside className="hidden lg:flex lg:flex-col lg:justify-between lg:absolute lg:inset-y-0 lg:left-0 lg:top-0 lg:z-10 lg:w-[220px] border-r border-indigo-100/80 bg-white/75 p-4 backdrop-blur-xl">
+      <nav className="flex-1 space-y-1 overflow-y-auto scrollbar-none">
+        <p className="px-3 mb-2 text-[11px] font-bold tracking-wider text-slate-400 uppercase">
+          {variant === "employee" ? "Employee Portal" : "Applicant Portal"}
+        </p>
         {navItems.map((item) => {
           const isActive = isActiveNavItem(pathname, item);
 
@@ -85,16 +89,51 @@ function PwaDesktopNav({ variant, navItems }: { variant: PwaVariant; navItems: P
             <Link
               key={`${item.label}-${item.href}`}
               href={item.href}
-              className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
-                isActive ? "bg-[#EDE9F9] text-[#1E1B4B] font-semibold" : "text-[#5d5a75] hover:bg-[#FDF8F2] hover:text-[#1E1B4B]"
+              className={`flex items-center gap-3 rounded-xl my-0.5 px-3.5 py-2.5 text-sm transition-colors ${
+                isActive
+                  ? "bg-[#EDE9F9] text-[#1E1B4B] font-semibold"
+                  : "text-slate-600 hover:bg-white/80 hover:text-[#1E1B4B] font-medium"
               }`}
             >
-              <span className="material-symbols-outlined text-[20px]">{item.icon}</span>
-              <span>{item.label}</span>
+              <span
+                className={`material-symbols-outlined text-[20px] ${
+                  isActive ? "text-[#1E1B4B]" : "text-slate-500"
+                }`}
+              >
+                {item.icon}
+              </span>
+              <span className="truncate">{item.label}</span>
             </Link>
           );
         })}
       </nav>
+
+      {variant === "employee" && (
+        <div className="pt-2 border-t border-indigo-100/80 space-y-0.5 shrink-0">
+          <Link
+            href="/employee/onboarding"
+            className={`rounded-xl flex items-center gap-3 px-3.5 py-2.5 text-sm transition-colors ${
+              pathname.startsWith("/employee/onboarding")
+                ? "bg-[#EDE9F9] text-[#1E1B4B] font-semibold"
+                : "text-slate-600 hover:bg-white/80 hover:text-[#1E1B4B] font-medium"
+            }`}
+          >
+            <span className="material-symbols-outlined text-[20px]">checklist</span>
+            <span>Onboarding</span>
+          </Link>
+          <Link
+            href="/employee/notices"
+            className={`rounded-xl flex items-center gap-3 px-3.5 py-2.5 text-sm transition-colors ${
+              pathname.startsWith("/employee/notices")
+                ? "bg-[#EDE9F9] text-[#1E1B4B] font-semibold"
+                : "text-slate-600 hover:bg-white/80 hover:text-[#1E1B4B] font-medium"
+            }`}
+          >
+            <span className="material-symbols-outlined text-[20px]">campaign</span>
+            <span>Notices</span>
+          </Link>
+        </div>
+      )}
     </aside>
   );
 }
@@ -113,7 +152,7 @@ function PwaMobileNav({ navItems }: { navItems: PwaNavItem[] }) {
   const pathname = usePathname() ?? "";
 
   return (
-    <nav className={`${pwaNavBase} md:hidden`}>
+    <nav aria-label="Mobile navigation" className={`${pwaNavBase} lg:hidden`}>
       {navItems.map((item) => {
         const isActive = isActiveNavItem(pathname, item);
 
@@ -122,12 +161,12 @@ function PwaMobileNav({ navItems }: { navItems: PwaNavItem[] }) {
             key={`${item.label}-${item.href}`}
             href={item.href}
             className={`${pwaNavItemBase} text-center ${
-              isActive ? "bg-[#e9e5ff] text-[#2d2b68]" : "text-[#5d5a75] hover:text-[#2d2b68]"
+              isActive ? "bg-[#ECEAF9] text-[#1E1B4B] font-bold" : "text-[#5B5896] font-medium hover:text-[#1E1B4B]"
             }`}
           >
             <span className="relative flex items-center justify-center">
               <span
-                className="material-symbols-outlined text-[22px]"
+                className="material-symbols-outlined text-[20px]"
                 style={{ fontVariationSettings: isActive ? "'FILL' 1" : "'FILL' 0" }}
               >
                 {item.icon}
@@ -138,7 +177,7 @@ function PwaMobileNav({ navItems }: { navItems: PwaNavItem[] }) {
                 </span>
               ) : null}
             </span>
-            <span className="uppercase tracking-[0.08em]">{item.label}</span>
+            <span className="truncate leading-none">{item.label}</span>
           </Link>
         );
       })}
@@ -211,22 +250,68 @@ export default function PwaShell({
   variant,
   config,
   userInitials,
+  initialDisplayName,
+  initialAvatarUrl,
   initialCompanyName,
   children,
 }: {
   variant: PwaVariant;
   config?: PwaShellConfig;
   userInitials?: string;
+  initialDisplayName?: string | null;
+  initialAvatarUrl?: string | null;
   initialCompanyName?: string | null;
   children: ReactNode;
 }) {
   const resolvedConfig = config ?? defaultPwaShellConfigByVariant[variant];
   const pathname = usePathname() ?? "";
-  const pageHeader = getPageHeader(pathname, variant);
   const [companyName, setCompanyName] = useState<string | null>(
     initialCompanyName?.trim() || null
   );
+  const [displayName, setDisplayName] = useState<string>(
+    initialDisplayName?.trim() || (variant === "employee" ? "Employee" : "Applicant")
+  );
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(initialAvatarUrl ?? null);
   const [initials, setInitials] = useState<string>(userInitials || "U");
+  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const [isScrolled, setIsScrolled] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement | null>(null);
+  const mainScrollRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    setIsScrolled((mainScrollRef.current?.scrollTop ?? 0) > 8 || window.scrollY > 8);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!isDropdownOpen) return;
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+        setIsDropdownOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isDropdownOpen]);
+
+  const handleSignOut = async () => {
+    setIsDropdownOpen(false);
+    try {
+      const supabase = createClient();
+      await supabase.auth.signOut();
+    } catch {
+      // Proceed to login redirect
+    }
+    window.location.href = "/login";
+  };
 
   useEffect(() => {
     let isMounted = true;
@@ -243,6 +328,11 @@ export default function PwaShell({
           setInitials(computeInitials(metaFirst, metaLast, user.email));
         }
 
+        const metaName = [metaFirst, metaLast].filter(Boolean).join(" ").trim();
+        if (!initialDisplayName && metaName && isMounted) {
+          setDisplayName(metaName);
+        }
+
         if (variant === "employee") {
           const metaCompany =
             user.user_metadata?.company_name ||
@@ -255,18 +345,29 @@ export default function PwaShell({
 
         const { data: profile } = await supabase
           .from("profiles")
-          .select("first_name, last_name, tenant_id, tenants(name)")
+          .select("first_name, last_name, avatar_url, tenant_id, tenants(name)")
           .eq("id", user.id)
           .maybeSingle();
 
         const typedProfile = profile as {
           first_name?: string | null;
           last_name?: string | null;
+          avatar_url?: string | null;
           tenant_id: string | null;
           tenants: { name: string } | null;
         } | null;
 
         if (isMounted && typedProfile) {
+          const profName = [typedProfile.first_name ?? "", typedProfile.last_name ?? ""]
+            .filter(Boolean)
+            .join(" ")
+            .trim();
+          if (profName) {
+            setDisplayName(profName);
+          }
+          if (typedProfile.avatar_url) {
+            setAvatarUrl(typedProfile.avatar_url);
+          }
           if (!userInitials) {
             setInitials(
               computeInitials(
@@ -317,25 +418,34 @@ export default function PwaShell({
     };
   }, [variant, userInitials, initialCompanyName]);
 
-  const isApplicantDashboard = variant === "applicant" && pathname === "/applicant/dashboard";
   const isInterviewRoom =
     /^\/applicant\/interviews\/[^/]+\/room(?:\/|$)/.test(pathname ?? "") ||
     /^\/employee\/team\/interviews\/[^/]+(?:\/|$)/.test(pathname ?? "");
 
+  const roleLabelText = variant === "employee" ? "EMPLOYEE" : "APPLICANT";
+  const profileHref = variant === "employee" ? "/employee/profile" : "/applicant/profile";
+
   return (
     <PwaShellContext.Provider value>
       <div className={`pwa-portal-shell ${pwaShellBackground}`} data-pwa-shell={variant}>
-        {/* HEADER: #1C1A4E unified top bar pinned above scroll container */}
+        {/* HEADER: #1E1B4B unified top bar matching HR Header Pattern + Scroll-Aware Glass */}
         <header
           className={`${
-            isInterviewRoom ? "hidden md:flex" : "flex"
-          } shrink-0 z-30 min-h-[72px] items-center justify-between gap-6 bg-[#1C1A4E] px-6 py-3 text-white shadow-[0_8px_20px_rgba(30,27,75,0.18)]`}
+            isInterviewRoom ? "hidden lg:flex" : "flex"
+          } sticky top-0 z-40 shrink-0 h-[56px] w-full items-center justify-between gap-4 px-4 sm:px-6 text-white transition-all duration-200 ${
+            isScrolled
+              ? "bg-[#1E1B4B]/92 backdrop-blur-xl border-b border-white/10 shadow-[0_10px_28px_-8px_rgba(15,12,41,0.38)]"
+              : "bg-[#1E1B4B] border-b-0 shadow-none"
+          }`}
         >
           <div className="flex min-w-0 items-center gap-3">
-            <Link href={variant === "employee" ? "/employee/dashboard" : "/applicant/dashboard"} className="shrink-0 text-xl font-bold tracking-tight text-white transition-opacity hover:opacity-90">
+            <Link
+              href={variant === "employee" ? "/employee/dashboard" : "/applicant/dashboard"}
+              className="shrink-0 text-xl font-bold tracking-tight text-white transition-opacity hover:opacity-90"
+            >
               Kayod
             </Link>
-            <div className="h-4 w-px shrink-0 bg-white/20" />
+            <div className="h-4 w-px shrink-0 bg-white/20 mx-1" />
             <div className="flex min-w-0 items-center rounded-md border border-white/10 bg-white/10 px-3 py-1 text-xs font-medium text-white/90">
               <span className="truncate">
                 {variant === "employee"
@@ -347,21 +457,107 @@ export default function PwaShell({
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             <InterviewReminderListener />
             <NotificationBell />
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-xs font-bold text-[#1E1B4B]">
-              {initials}
-            </div>
-            <div className="hidden md:flex items-center gap-2">
-              <Link
-                href={variant === "employee" ? "/employee/profile" : "/applicant/profile"}
-                className="p-2 text-white/80 hover:bg-white/10 rounded-full transition-colors"
-                title="Settings"
+            <Link
+              href={profileHref}
+              className="hidden lg:inline-flex p-2 text-white/80 hover:bg-white/10 rounded-full transition-colors"
+              title="Settings"
+              aria-label="Profile settings"
+            >
+              <span className="material-symbols-outlined text-[20px]">settings</span>
+            </Link>
+
+            <div
+              ref={dropdownRef}
+              className="relative flex items-center gap-2.5 ml-1 pl-3 border-l border-white/20"
+            >
+              <button
+                type="button"
+                onClick={() => setIsDropdownOpen((prev) => !prev)}
+                aria-haspopup="menu"
+                aria-expanded={isDropdownOpen}
+                className="flex items-center gap-2.5 text-left rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-white/40 cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[20px]">settings</span>
-              </Link>
-              <PwaSignOutButton />
+                <div className="text-right mr-0.5 hidden lg:block">
+                  <p className="text-xs font-semibold text-white leading-tight max-w-[160px] truncate">
+                    {displayName}
+                  </p>
+                  <p className="text-[10px] text-white/70 font-medium uppercase tracking-wider">
+                    {roleLabelText}
+                  </p>
+                </div>
+                {avatarUrl ? (
+                  <img
+                    alt={displayName}
+                    className="w-8 h-8 rounded-full object-cover border border-white/20"
+                    src={avatarUrl}
+                  />
+                ) : (
+                  <div className="w-8 h-8 rounded-full bg-white text-[#1E1B4B] border border-white/20 flex items-center justify-center text-xs font-bold">
+                    {initials}
+                  </div>
+                )}
+              </button>
+
+              {isDropdownOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 top-full mt-2 w-56 z-50 rounded-[18px] border border-[#1E1B4B]/[0.08] bg-white p-2 shadow-[0_18px_40px_-10px_rgba(30,27,75,0.16)] text-[#1E1B4B]"
+                >
+                  <div className="px-3 py-2 border-b border-[#1E1B4B]/[0.08] mb-1">
+                    <p className="text-[10px] font-bold text-[#5B5896] uppercase tracking-wider">
+                      {roleLabelText}
+                    </p>
+                    <p className="text-[13px] font-semibold text-[#1E1B4B] truncate">
+                      {displayName}
+                    </p>
+                  </div>
+                  <div className="space-y-0.5">
+                    <Link
+                      href={profileHref}
+                      role="menuitem"
+                      onClick={() => setIsDropdownOpen(false)}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-medium rounded-xl hover:bg-[#F5F6FB] text-[#1E1B4B] transition-colors text-left"
+                    >
+                      <span className="material-symbols-outlined text-[18px] text-[#5B5896]">person</span>
+                      My Profile
+                    </Link>
+                    {variant === "employee" ? (
+                      <Link
+                        href="/employee/schedule"
+                        role="menuitem"
+                        onClick={() => setIsDropdownOpen(false)}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-medium rounded-xl hover:bg-[#F5F6FB] text-[#1E1B4B] transition-colors text-left"
+                      >
+                        <span className="material-symbols-outlined text-[18px] text-[#5B5896]">calendar_today</span>
+                        My Schedule
+                      </Link>
+                    ) : (
+                      <Link
+                        href="/applicant/resume"
+                        role="menuitem"
+                        onClick={() => setIsDropdownOpen(false)}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-medium rounded-xl hover:bg-[#F5F6FB] text-[#1E1B4B] transition-colors text-left"
+                      >
+                        <span className="material-symbols-outlined text-[18px] text-[#5B5896]">description</span>
+                        My Resumes
+                      </Link>
+                    )}
+                  </div>
+                  <div className="my-1.5 border-t border-[#1E1B4B]/[0.08]" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handleSignOut}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-semibold rounded-xl hover:bg-rose-50 text-rose-600 transition-colors text-left cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">logout</span>
+                    Sign Out
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </header>
@@ -369,12 +565,23 @@ export default function PwaShell({
         <div className={pwaAppFrame}>
           <PwaDesktopNav variant={variant} navItems={resolvedConfig.navItems} />
 
-          <div className="flex min-w-0 min-h-0 flex-1 flex-col overflow-hidden">
-            <main className={`flex-1 w-full min-w-0 min-h-0 overflow-y-auto bg-transparent ${isInterviewRoom ? "pb-0 md:pb-10" : "pb-24 md:pb-10"}`}>
+          <main
+            ref={mainScrollRef}
+            onScroll={(e) => setIsScrolled(e.currentTarget.scrollTop > 8)}
+            className="relative flex-1 w-full min-w-0 min-h-0 overflow-y-auto overflow-x-hidden bg-[#F5F6FB] scrollbar-none"
+          >
+            <AmbientCanvas />
+            <div
+              className={`relative z-10 w-full min-w-0 ${
+                isInterviewRoom
+                  ? "p-0"
+                  : "px-4 pt-0 pb-28 space-y-4 lg:px-8 lg:py-7 lg:space-y-6"
+              }`}
+            >
               {children}
-            </main>
-            {!isInterviewRoom && <PwaMobileNav navItems={resolvedConfig.navItems} />}
-          </div>
+            </div>
+          </main>
+          {!isInterviewRoom && <PwaMobileNav navItems={resolvedConfig.navItems} />}
         </div>
       </div>
     </PwaShellContext.Provider>

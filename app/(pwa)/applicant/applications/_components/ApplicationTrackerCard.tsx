@@ -17,6 +17,7 @@ export interface ApplicationTrackerCardData {
   documentsOpenCount?: number;
   interview?: {
     id: string;
+    interview_type?: string | null;
     scheduled_at?: string | null;
     duration_minutes?: number | null;
     status: string;
@@ -33,6 +34,8 @@ export interface ApplicationTrackerCardData {
 
 interface ApplicationTrackerCardProps {
   application: ApplicationTrackerCardData;
+  isSelected?: boolean;
+  onSelect?: () => void;
 }
 
 function getStatusBadge(status: string): { label: string; className: string } {
@@ -64,7 +67,11 @@ function getStatusBadge(status: string): { label: string; className: string } {
   }
 }
 
-export function ApplicationTrackerCard({ application }: ApplicationTrackerCardProps) {
+export function ApplicationTrackerCard({
+  application,
+  isSelected = false,
+  onSelect,
+}: ApplicationTrackerCardProps) {
   const router = useRouter();
   const [isWithdrawOpen, setIsWithdrawOpen] = useState(false);
 
@@ -94,6 +101,10 @@ export function ApplicationTrackerCard({ application }: ApplicationTrackerCardPr
   };
 
   const navigateToDetail = () => {
+    if (onSelect && typeof window !== "undefined" && window.innerWidth >= 1280) {
+      onSelect();
+      return;
+    }
     router.push(`/applicant/applications/${application.id}`);
   };
 
@@ -109,7 +120,11 @@ export function ApplicationTrackerCard({ application }: ApplicationTrackerCardPr
             navigateToDetail();
           }
         }}
-        className="w-full min-w-0 rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs hover:border-[#1E1B4B]/40 hover:shadow-md transition-all cursor-pointer"
+        className={`w-full min-w-0 rounded-[24px] border bg-white p-5 transition-all cursor-pointer ${
+          isSelected
+            ? "xl:border-[#1E1B4B] xl:ring-2 xl:ring-[#1E1B4B]/15 xl:shadow-[0_14px_34px_-8px_rgba(30,27,75,0.14)] border-[#1E1B4B]/[0.08] shadow-[0_12px_32px_-8px_rgba(30,27,75,0.06)]"
+            : "border-[#1E1B4B]/[0.08] shadow-[0_12px_32px_-8px_rgba(30,27,75,0.06)] hover:border-[#1E1B4B]/30 hover:shadow-[0_14px_34px_-8px_rgba(30,27,75,0.10)]"
+        }`}
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="min-w-0 flex-1 space-y-1.5">

@@ -4,8 +4,8 @@ import { useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import type { Profile, Employee, OfficeBranch, EmployeeRemoteResidence, Department } from "@/lib/types";
-import { SolidSurfaceCard } from "@/components/ui/option-b-surfaces";
-import PwaHeroBanner from "@/components/pwa/PwaHeroBanner";
+import { WorkspaceCard } from "@/components/hr/WorkspaceCard";
+import { PortalHeroBanner } from "@/components/pwa/PortalHeroBanner";
 import { resolveEmployeeSourceOfTruth } from "@/lib/work-arrangement";
 import WfhResidenceCard from "./WfhResidenceCard";
 
@@ -134,8 +134,8 @@ export default function EmployeeProfileView({
       : assignedBranch?.radius_meters || 200;
 
   return (
-    <div className="w-full min-w-0">
-      <PwaHeroBanner
+    <div className="w-full min-w-0 space-y-6">
+      <PortalHeroBanner
         title={`${profile?.first_name ?? ""} ${profile?.last_name ?? ""}`.trim() || "Employee Profile"}
         subtitle={profile?.email ?? ""}
         avatar={
@@ -151,9 +151,9 @@ export default function EmployeeProfileView({
       />
 
       {/* Two-Column Desktop Layout */}
-      <div className="mx-auto grid w-full max-w-[1440px] grid-cols-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-12 lg:px-10">
+      <div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-12 items-start min-w-0">
         {/* Left (lg:col-span-5): Editable Personal Details */}
-        <SolidSurfaceCard className="lg:col-span-5 space-y-4 p-5 sm:p-6">
+        <WorkspaceCard variant="glass" className="lg:col-span-5 space-y-4 p-5 sm:p-6 min-w-0">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <h2 className="text-base font-bold text-[#1E1B4B]">Personal Details</h2>
             <span className="rounded-full bg-indigo-50 border border-indigo-100 px-2.5 py-1 text-[11px] font-semibold text-[#1E1B4B]">
@@ -205,10 +205,10 @@ export default function EmployeeProfileView({
               </button>
             </div>
           </form>
-        </SolidSurfaceCard>
+        </WorkspaceCard>
 
         {/* Right (lg:col-span-7): HR-Assigned Employment Details & Work/Compensation Summary */}
-        <SolidSurfaceCard className="lg:col-span-7 space-y-5 p-5 sm:p-6">
+        <WorkspaceCard variant="glass" className="lg:col-span-7 space-y-5 p-5 sm:p-6 min-w-0">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <h2 className="text-base font-bold text-[#1E1B4B]">
               HR-Assigned Employment &amp; Work Parameters
@@ -287,13 +287,13 @@ export default function EmployeeProfileView({
               </span>
             </div>
           )}
-        </SolidSurfaceCard>
+        </WorkspaceCard>
       </div>
 
-      <div className="mx-auto w-full max-w-[1440px] px-4 pb-2 sm:px-6 lg:px-10 space-y-4">
+      <div className="space-y-4 min-w-0">
         <WfhResidenceCard remoteResidence={remoteResidence} workSetup={workMode} />
 
-        <div className="rounded-3xl border border-indigo-100 bg-white p-5 shadow-xs flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <WorkspaceCard variant="glass" className="p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="text-sm font-bold text-[#1C1A4E]">
               {employee?.employment_status === "separated"
@@ -312,7 +312,7 @@ export default function EmployeeProfileView({
           >
             Open Offboarding Portal
           </Link>
-        </div>
+        </WorkspaceCard>
       </div>
     </div>
   );

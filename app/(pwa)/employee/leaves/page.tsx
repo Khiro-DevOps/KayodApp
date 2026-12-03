@@ -7,7 +7,7 @@ import { LEAVE_STATUS_COLORS } from "@/lib/types";
 import Link from "next/link";
 import { reviewLeaveRequest, cancelLeaveRequest } from "./actions";
 import { SolidSurfaceCard } from "@/components/ui/option-b-surfaces";
-import PwaHeroBanner from "@/components/pwa/PwaHeroBanner";
+import { PortalHeroBanner, PortalHeroStatTile } from "@/components/pwa/PortalHeroBanner";
 import { resolveEmployeeSourceOfTruth } from "@/lib/work-arrangement";
 import { formatLeaveTypeDisplayLabel } from "@/lib/leave-policy";
 
@@ -120,8 +120,8 @@ export default async function LeavesPage({ searchParams }: Props) {
 
   return (
     <PageContainer>
-      <div className="space-y-6">
-        <PwaHeroBanner
+      <div className="space-y-6 min-w-0">
+        <PortalHeroBanner
           title="Leave Requests"
           subtitle="Track your leave balances and request time off"
           actions={
@@ -136,36 +136,31 @@ export default async function LeavesPage({ searchParams }: Props) {
             ) : undefined
           }
         >
-          <div className="grid grid-cols-2 gap-3 sm:gap-4">
-            <div className="rounded-2xl border border-white/20 bg-white p-4 text-slate-900 shadow-sm">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Leave Credits
-              </p>
-              <p className="mt-1 text-2xl font-bold text-[#1E1B4B]">{totalLeaveCredits}d</p>
-              <p className="mt-0.5 text-xs text-slate-500">
-                {silRow && !vlRow && !slRow
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
+            <PortalHeroStatTile
+              label="Leave Credits"
+              value={`${totalLeaveCredits}d`}
+              sublabel={
+                silRow && !vlRow && !slRow
                   ? `SIL ${silRemaining}d`
-                  : `VL ${vlRemaining}d · SL ${slRemaining}d${silRemaining > 0 ? ` · SIL ${silRemaining}d` : ""}`}
-              </p>
-            </div>
-            <div className="rounded-2xl border border-white/20 bg-white p-4 text-slate-900 shadow-sm">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Pending Requests
-              </p>
-              <p className="mt-1 text-2xl font-bold text-amber-700">{pending.length}</p>
-              <p className="mt-0.5 text-xs text-slate-500">Awaiting HR review</p>
-            </div>
-            <div className="col-span-2 rounded-2xl border border-white/20 bg-white p-4 text-slate-900 shadow-sm">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Approved Requests
-              </p>
-              <p className="mt-1 text-2xl font-bold text-emerald-700">{approved.length}</p>
-              <p className="mt-0.5 text-xs text-slate-500">Confirmed time off</p>
-            </div>
+                  : `VL ${vlRemaining}d · SL ${slRemaining}d`
+              }
+            />
+            <PortalHeroStatTile
+              label="Pending Requests"
+              value={pending.length}
+              sublabel="Awaiting HR"
+            />
+            <PortalHeroStatTile
+              label="Approved Requests"
+              value={approved.length}
+              sublabel="Confirmed"
+              className="col-span-2 sm:col-span-1"
+            />
           </div>
-        </PwaHeroBanner>
+        </PortalHeroBanner>
 
-        <div className="mx-auto w-full max-w-[1440px] space-y-5 px-4 sm:px-6 lg:px-10">
+        <div className="space-y-5 min-w-0">
 
         {/* ── Toast banners ── */}
         {error && (

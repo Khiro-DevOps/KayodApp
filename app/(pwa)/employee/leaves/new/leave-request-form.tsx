@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
 import { CalendarDays, Clock, FileCheck2, Send } from "lucide-react";
 import { fileLeaveRequest } from "../actions";
 
@@ -162,7 +163,7 @@ export default function LeaveRequestForm({
   return (
     <form
       action={fileLeaveRequest}
-      className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm space-y-5"
+      className="rounded-[24px] border border-[#1E1B4B]/[0.08] bg-white p-6 shadow-[0_12px_32px_-8px_rgba(30,27,75,0.06)] space-y-5"
     >
       <div className="border-b border-slate-100 pb-4">
         <h2 className="text-base font-bold text-slate-900">Leave Request Details</h2>
@@ -179,20 +180,15 @@ export default function LeaveRequestForm({
         >
           Leave Type <span className="text-rose-500">*</span>
         </label>
-        <select
+        <WorkspaceSelect
           id="leave_type"
           name="leave_type"
           required
           value={leaveType}
-          onChange={(e) => setLeaveType(e.target.value)}
-          className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm font-medium text-slate-900 outline-none transition-colors focus:border-[#1E1B4B] focus:bg-white focus:ring-2 focus:ring-[#1E1B4B]/10"
-        >
-          {leaveOptions.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
+          onChange={setLeaveType}
+          options={leaveOptions}
+          ariaLabel="Leave Type"
+        />
       </div>
 
       {/* Date Range + Live Computed Working Days Badge */}

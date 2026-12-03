@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { resolveUserRoutingContext } from "@/lib/offboarding-server";
 import type { Profile } from "@/lib/types";
 
-import PwaShell from "@/components/layout/pwa-shell";
+import ApplicantShell from "./applicant-shell";
 
 export default async function ApplicantLayout({
   children,
@@ -25,9 +25,9 @@ export default async function ApplicantLayout({
   const [{ data: profile }, routing] = await Promise.all([
     supabase
       .from("profiles")
-      .select("role, first_name, last_name")
+      .select("role, first_name, last_name, avatar_url")
       .eq("id", user.id)
-      .maybeSingle<Pick<Profile, "role" | "first_name" | "last_name">>(),
+      .maybeSingle<Pick<Profile, "role" | "first_name" | "last_name" | "avatar_url">>(),
     resolveUserRoutingContext(user.id, authRole),
   ]);
 
@@ -43,6 +43,10 @@ export default async function ApplicantLayout({
 
   const first = (profile?.first_name || (typeof user.user_metadata?.first_name === "string" ? user.user_metadata.first_name : "")).trim();
   const last = (profile?.last_name || (typeof user.user_metadata?.last_name === "string" ? user.user_metadata.last_name : "")).trim();
+  const displayName =
+    [first, last].filter(Boolean).join(" ").trim() ||
+    (typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name.trim() : "") ||
+    (user.email ?? "Applicant").split("@")[0];
   const userInitials = first && last
     ? `${first[0]}${last[0]}`.toUpperCase()
     : first
@@ -50,21 +54,12 @@ export default async function ApplicantLayout({
       : (user.email ?? "U").slice(0, 2).toUpperCase();
 
   return (
-    <PwaShell
-      variant="applicant"
-      userInitials={userInitials}
-      config={{
-        label: "Applicant Portal",
-        navItems: [
-          { label: "Home", href: "/applicant/dashboard", icon: "home" },
-          { label: "Jobs", href: "/applicant/jobs", icon: "work" },
-          { label: "Applications", href: "/applicant/applications", icon: "assignment" },
-          { label: "Resume", href: "/applicant/resume", icon: "description" },
-          { label: "Profile", href: "/applicant/profile", icon: "person" },
-        ],
-      }}
+    <ApplicantShell
+      initialDisplayName={displayName}
+      initialUserInitials={userInitials}
+      initialAvatarUrl={profile?.avatar_url ?? null}
     >
       {children}
-    </PwaShell>
+    </ApplicantShell>
   );
 }

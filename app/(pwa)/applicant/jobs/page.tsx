@@ -17,7 +17,7 @@ import Link from "next/link";
 import { JOB_INDUSTRIES } from "@/lib/constants";
 import ApplicantJobsClient from "./jobs-client";
 import JobsFilterBar from "./jobs-filter-bar";
-import PwaHeroBanner from "@/components/pwa/PwaHeroBanner";
+import { PortalHeroBanner, PortalHeroStatTile } from "@/components/pwa/PortalHeroBanner";
 import { resolveUserRoutingContext } from "@/lib/offboarding-server";
 import { buildAppliedJobsState } from "@/lib/applicant-jobs";
 
@@ -318,7 +318,7 @@ export default async function JobsPage({ searchParams }: Props) {
 
   return (
     <div className="space-y-6">
-      <PwaHeroBanner
+      <PortalHeroBanner
         title="Browse Jobs"
         subtitle={
           hasResume
@@ -327,45 +327,36 @@ export default async function JobsPage({ searchParams }: Props) {
         }
       >
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
-          <div className="rounded-2xl border border-white/20 bg-white p-3.5 text-slate-900 shadow-sm">
-            <p className="text-xs font-medium text-slate-500">Top Matches</p>
-            <p className="mt-1 text-xl font-bold text-[#1E1B4B] sm:text-2xl">{recommendedJobs.length}</p>
-          </div>
-          <div className="rounded-2xl border border-white/20 bg-white p-3.5 text-slate-900 shadow-sm">
-            <p className="text-xs font-medium text-slate-500">All Open Roles</p>
-            <p className="mt-1 text-xl font-bold text-[#1E1B4B] sm:text-2xl">{allJobs.length}</p>
-          </div>
-          <div className="col-span-2 rounded-2xl border border-white/20 bg-white p-3.5 text-slate-900 shadow-sm sm:col-span-1">
-            <p className="text-xs font-medium text-slate-500">Active Resume</p>
-            <p className="mt-1 truncate text-sm font-bold text-[#1E1B4B] sm:text-base">
-              {selectedResume?.title || (hasResume ? "Default Resume" : "No resume yet")}
-            </p>
-          </div>
+          <PortalHeroStatTile label="Top Matches" value={recommendedJobs.length} />
+          <PortalHeroStatTile label="All Open Roles" value={allJobs.length} />
+          <PortalHeroStatTile
+            label="Active Resume"
+            value={selectedResume?.title || (hasResume ? "Default Resume" : "No resume yet")}
+            className="col-span-2 sm:col-span-1"
+          />
         </div>
-      </PwaHeroBanner>
+      </PortalHeroBanner>
 
-      <div className="mx-auto w-full max-w-[1440px] space-y-6 px-4 sm:px-6 lg:px-10">
-        <JobsFilterBar
-          resumes={(resumes ?? []).map((r) => ({ id: r.id, title: r.title, created_at: r.created_at }))}
-          selectedResumeId={selectedResume?.id ?? ""}
-          initialQuery={searchQuery}
-          initialPayMin={payMin}
-          initialPayMax={payMax}
-          initialLocation={location ?? "all"}
-          initialWorkSetup={work_setup ?? ""}
-        />
+      <JobsFilterBar
+        resumes={(resumes ?? []).map((r) => ({ id: r.id, title: r.title, created_at: r.created_at }))}
+        selectedResumeId={selectedResume?.id ?? ""}
+        initialQuery={searchQuery}
+        initialPayMin={payMin}
+        initialPayMax={payMax}
+        initialLocation={location ?? "all"}
+        initialWorkSetup={work_setup ?? ""}
+      />
 
-        <ApplicantJobsClient
-          recommendedJobs={recommendedJobs}
-          allJobs={allJobs}
-          jobScoresMap={jobScoresMap}
-          selectedResumeTitle={selectedResume?.title ?? undefined}
-          appliedJobIds={appliedJobIds}
-          applicationsMap={applicationsMap}
-          isCandidate={isCandidate}
-          hasResume={hasResume}
-        />
-      </div>
+      <ApplicantJobsClient
+        recommendedJobs={recommendedJobs}
+        allJobs={allJobs}
+        jobScoresMap={jobScoresMap}
+        selectedResumeTitle={selectedResume?.title ?? undefined}
+        appliedJobIds={appliedJobIds}
+        applicationsMap={applicationsMap}
+        isCandidate={isCandidate}
+        hasResume={hasResume}
+      />
     </div>
   );
 }

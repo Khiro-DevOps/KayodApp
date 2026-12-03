@@ -41,17 +41,28 @@ export default function ResumePreviewModal({
     fetchSignedUrl();
   }, [resume]);
 
+  useEffect(() => {
+    if (!resume) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [resume, onClose]);
+
   if (!resume) return null;
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-[#1E1B4B]/45 p-4 sm:p-8 backdrop-blur-xs"
       onClick={onClose}
       role="presentation"
     >
       {/* Modal Content */}
       <div
-        className="relative max-h-[90vh] w-full max-w-4xl rounded-2xl border border-border bg-surface shadow-xl"
+        className="relative max-h-[90vh] w-full max-w-4xl rounded-[24px] border border-[#1E1B4B]/[0.08] bg-white shadow-[0_24px_48px_-12px_rgba(30,27,75,0.25)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

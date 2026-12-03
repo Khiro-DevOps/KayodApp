@@ -30,9 +30,9 @@ export default async function EmployeeLayout({
   const authRole = (user.user_metadata?.role ?? rawMetadata.role) as string | undefined;
   const { data: profile } = await supabase
     .from("profiles")
-    .select("role, first_name, last_name, tenant_id")
+    .select("role, first_name, last_name, avatar_url, tenant_id")
     .eq("id", user.id)
-    .maybeSingle<Pick<Profile, "role" | "first_name" | "last_name" | "tenant_id">>();
+    .maybeSingle<Pick<Profile, "role" | "first_name" | "last_name" | "avatar_url" | "tenant_id">>();
 
   let role = effectiveRole(profile?.role, authRole);
 
@@ -83,6 +83,10 @@ export default async function EmployeeLayout({
 
   const first = (profile?.first_name || (typeof user.user_metadata?.first_name === "string" ? user.user_metadata.first_name : "")).trim();
   const last = (profile?.last_name || (typeof user.user_metadata?.last_name === "string" ? user.user_metadata.last_name : "")).trim();
+  const displayName =
+    [first, last].filter(Boolean).join(" ").trim() ||
+    (typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name.trim() : "") ||
+    (user.email ?? "Employee").split("@")[0];
   const userInitials = first && last
     ? `${first[0]}${last[0]}`.toUpperCase()
     : first
@@ -171,6 +175,8 @@ export default async function EmployeeLayout({
     <PwaShell
       variant="employee"
       userInitials={userInitials}
+      initialDisplayName={displayName}
+      initialAvatarUrl={profile?.avatar_url ?? null}
       initialCompanyName={companyName}
       config={{
         label: "Employee Portal",

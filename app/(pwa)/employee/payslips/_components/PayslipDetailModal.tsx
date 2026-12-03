@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { EmployeePayslip } from "@/lib/types";
 
 interface PayslipDetailModalProps {
@@ -160,13 +160,31 @@ export default function PayslipDetailModal({
   const netPay = Number(payslip.net_pay || 0);
   const remarks = payslip.remarks ?? null;
 
+  useEffect(() => {
+    if (!payslip) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [payslip, onClose]);
+
   const handlePrint = () => {
     window.print();
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-slate-900/60 backdrop-blur-sm p-3 sm:p-6">
-      <div className="relative max-h-[88dvh] w-full max-w-2xl overflow-y-auto rounded-3xl bg-white p-5 sm:p-6 shadow-2xl print:max-h-none print:w-full print:max-w-none print:rounded-none print:p-0 print:shadow-none">
+    <div
+      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-[#1E1B4B]/45 backdrop-blur-xs p-4 sm:p-8"
+      onClick={onClose}
+      role="presentation"
+    >
+      <div
+        className="relative max-h-[88dvh] w-full max-w-2xl overflow-y-auto rounded-[24px] border border-[#1E1B4B]/[0.08] bg-white p-5 sm:p-6 shadow-2xl print:max-h-none print:w-full print:max-w-none print:rounded-none print:p-0 print:shadow-none"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Modal Top Header Actions (hidden when printing) */}
         <div className="flex items-center justify-between border-b border-[#e6e4f0] pb-4 print:hidden">
           <div className="flex items-center gap-2">
