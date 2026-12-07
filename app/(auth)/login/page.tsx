@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { KayodLogo } from "@/components/brand/KayodLogo";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useActionState, useEffect, useState } from "react";
 import { ArrowRight, Eye, EyeOff } from "lucide-react";
@@ -51,12 +52,9 @@ function LoginForm() {
           <div className="flex items-center justify-between">
             <Link
               href="/"
-              className="inline-flex min-h-[44px] items-center gap-2 font-[family-name:var(--font-poppins)] text-2xl font-bold tracking-tight text-[#1E1B4B]"
+              className="inline-flex min-h-[44px] items-center transition-opacity hover:opacity-90"
             >
-              <span className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-[#1E1B4B] text-sm font-extrabold text-white">
-                K
-              </span>
-              <span>Kayod</span>
+              <KayodLogo variant="onLight" size="md" />
             </Link>
             <Link
               href="/jobs"

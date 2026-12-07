@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { KayodLogo } from "@/components/brand/KayodLogo";
 import { useState } from "react";
 import { ArrowLeft, CheckCircle2, Mail } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -45,9 +46,9 @@ export default function ForgotPasswordPage() {
         <div className="flex items-center justify-between">
           <Link
             href="/"
-            className="inline-flex min-h-[44px] items-center text-xl font-bold tracking-tight text-brand-navy"
+            className="inline-flex min-h-[44px] items-center transition-opacity hover:opacity-90"
           >
-            Kayod
+            <KayodLogo variant="onLight" size="md" />
           </Link>
           <Link
             href="/login"

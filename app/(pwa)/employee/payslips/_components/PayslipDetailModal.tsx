@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { EmployeePayslip } from "@/lib/types";
+import { KayodLogo } from "@/components/brand/KayodLogo";
 
 interface PayslipDetailModalProps {
   payslip: EmployeePayslip | null;
@@ -219,9 +220,12 @@ export default function PayslipDetailModal({
         <div className="mt-4 space-y-6 print:mt-0">
           {/* Paystub Header */}
           <div className="flex flex-col justify-between gap-4 border-b border-[#e6e4f0] pb-4 sm:flex-row sm:items-center">
-            <div>
-              <h3 className="text-xl font-bold tracking-tight text-[#1F195E] uppercase">{companyName}</h3>
-              <p className="text-xs text-[#5d5a75]">Official Itemized Employee Payslip</p>
+            <div className="flex items-center gap-3">
+              <KayodLogo variant="onLight" size="sm" showWordmark={false} />
+              <div>
+                <h3 className="text-xl font-bold tracking-tight text-[#1F195E] uppercase">{companyName}</h3>
+                <p className="text-xs text-[#5d5a75]">Official Itemized Employee Payslip</p>
+              </div>
             </div>
             <div className="sm:text-right">
               <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">

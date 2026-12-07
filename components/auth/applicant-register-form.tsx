@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { KayodLogo } from "@/components/brand/KayodLogo";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useActionState, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight, Eye, EyeOff, Loader2, Upload } from "lucide-react";
@@ -137,12 +138,9 @@ export default function ApplicantRegisterForm({
           <div className="flex items-center justify-between gap-2">
             <Link
               href="/"
-              className="inline-flex min-h-[40px] items-center gap-2 font-[family-name:var(--font-poppins)] text-2xl font-bold tracking-tight text-[#1E1B4B]"
+              className="inline-flex min-h-[40px] items-center transition-opacity hover:opacity-90"
             >
-              <span className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-[#1E1B4B] text-sm font-extrabold text-white">
-                K
-              </span>
-              <span>Kayod</span>
+              <KayodLogo variant="onLight" size="md" />
             </Link>
             <div className="flex items-center gap-2">
               <span className="inline-flex items-center rounded-full border border-[#1E1B4B]/10 bg-[#F5F6FB] px-3 py-1 text-[11px] font-bold text-[#1E1B4B]">

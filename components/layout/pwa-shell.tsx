@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { KayodLogo } from "@/components/brand/KayodLogo";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useState, useEffect, useRef, type ReactNode } from "react";
 import { createClient } from "@/lib/supabase/client";
@@ -462,9 +463,9 @@ export default function PwaShell({
           <div className="flex min-w-0 items-center gap-3">
             <Link
               href={variant === "employee" ? "/employee/dashboard" : "/applicant/dashboard"}
-              className="shrink-0 text-xl font-bold tracking-tight text-white transition-opacity hover:opacity-90"
+              className="shrink-0 transition-opacity hover:opacity-90"
             >
-              Kayod
+              <KayodLogo variant="badge" size="sm" />
             </Link>
             <div className="h-4 w-px shrink-0 bg-white/20 mx-1" />
             <div className="flex min-w-0 items-center rounded-md border border-white/10 bg-white/10 px-3 py-1 text-xs font-medium text-white/90">

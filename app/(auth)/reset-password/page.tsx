@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { KayodLogo } from "@/components/brand/KayodLogo";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { CheckCircle2, Eye, EyeOff, Lock } from "lucide-react";
@@ -57,9 +58,9 @@ export default function ResetPasswordPage() {
       <div className="w-full max-w-md rounded-3xl border border-border bg-card-bg p-6 shadow-md sm:p-8">
         <Link
           href="/"
-          className="inline-flex min-h-[44px] items-center text-xl font-bold tracking-tight text-brand-navy"
+          className="inline-flex min-h-[44px] items-center transition-opacity hover:opacity-90"
         >
-          Kayod
+          <KayodLogo variant="onLight" size="md" />
         </Link>
 
         <div className="mt-3">

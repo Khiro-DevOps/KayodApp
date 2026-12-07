@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { KayodLogo } from "@/components/brand/KayodLogo";
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 
@@ -314,8 +315,8 @@ export default function HrDashboardShell({
                 {isMobileDrawerOpen ? "close" : "menu"}
               </span>
             </button>
-            <Link href={homeHref} className="font-bold text-xl text-white tracking-tight hover:opacity-90 transition-opacity">
-              Kayod
+            <Link href={homeHref} className="shrink-0 hover:opacity-90 transition-opacity">
+              <KayodLogo variant="badge" size="sm" />
             </Link>
             <div className="h-4 w-[1px] bg-white/20 mx-1"></div>
             <div className="bg-white/10 text-white/90 px-3 py-1 rounded-md text-xs font-medium border border-white/10 flex items-center">

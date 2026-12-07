@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { KayodLogo } from "@/components/brand/KayodLogo";
 
 export const metadata: Metadata = {
   title: "Choose Account Type",
@@ -22,9 +23,9 @@ export default async function RegisterChoicePage({ searchParams }: RegisterChoic
         <div className="flex items-center justify-between">
           <Link
             href="/"
-            className="inline-flex min-h-[44px] items-center text-2xl font-bold tracking-tight text-brand-navy"
+            className="inline-flex min-h-[44px] items-center transition-opacity hover:opacity-90"
           >
-            Kayod
+            <KayodLogo variant="onLight" size="lg" />
           </Link>
           <Link
             href="/login"

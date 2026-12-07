@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/client";
+import { KayodLogo } from "@/components/brand/KayodLogo";
 
 type DashboardHeaderProps = {
   companyName: string;
@@ -51,9 +52,7 @@ export default function DashboardHeader({
       {/* Left Branding Group */}
       <div className="flex items-center gap-6">
         <div className="flex items-center gap-6">
-          <span className="font-[family-name:var(--font-poppins)] text-[22px] font-bold tracking-tight text-white">
-            Kayod
-          </span>
+          <KayodLogo variant="badge" size="sm" />
           <div className="h-6 w-px bg-white/20" />
           <span className="text-[14px] font-medium text-white/80">{companyName}</span>
         </div>

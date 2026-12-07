@@ -1,4 +1,5 @@
 import { PDFDocument, StandardFonts, degrees, rgb } from "pdf-lib";
+import { KAYOD_LOGO_DARK_PNG_BASE64, base64ToUint8Array } from "@/lib/kayod-logo-base64";
 import type { ResumeOutput } from "@/lib/gemini";
 
 export interface KayodSignatureResumeData {
@@ -548,6 +549,8 @@ export async function stampKayodPdfWatermark(pdfBytes: Uint8Array): Promise<Uint
   const signatureText = "Formatted via Kayod";
   const signatureSize = 8;
   const signatureWidth = stampFont.widthOfTextAtSize(signatureText, signatureSize);
+  const logoImage = await pdfDoc.embedPng(base64ToUint8Array(KAYOD_LOGO_DARK_PNG_BASE64));
+  const logoSize = 11;
 
   for (const page of pdfDoc.getPages()) {
     const { width, height } = page.getSize();
@@ -563,9 +566,17 @@ export async function stampKayodPdfWatermark(pdfBytes: Uint8Array): Promise<Uint
       rotate: degrees(45),
     });
 
-    // Clean bottom-right signature stamp
+    // Clean bottom-right Kayod mark + signature stamp
+    const textX = Math.max(24, width - signatureWidth - 28);
+    page.drawImage(logoImage, {
+      x: Math.max(12, textX - logoSize - 4),
+      y: 18,
+      width: logoSize,
+      height: logoSize,
+      opacity: 0.55,
+    });
     page.drawText(signatureText, {
-      x: Math.max(24, width - signatureWidth - 28),
+      x: textX,
       y: 20,
       size: signatureSize,
       font: stampFont,

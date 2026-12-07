@@ -5,6 +5,7 @@ import type { ComponentType } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import Image from "next/image";
+import { KayodLogo } from "@/components/brand/KayodLogo";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, BadgeCheck, Building2, CheckCircle2, Cloud, CreditCard, Layers3, Loader2, MapPin, ShieldCheck, Upload, UserRound } from "lucide-react";
 import { z } from "zod";
@@ -313,7 +314,9 @@ export default function RegisterWizard() {
       <div className="mx-auto flex min-h-[calc(100vh-2rem)] w-full max-w-[1380px] overflow-hidden rounded-[32px] border-[4px] border-[#cfd0dc] bg-[#f5f2fb] shadow-[0_18px_52px_rgba(23,18,46,0.18)]">
         <aside className="flex w-[39%] flex-col justify-between bg-[#3b2a86] px-12 py-12 text-white sm:px-14">
           <div>
-            <div className="mb-20 text-lg font-extrabold tracking-tight">Kayod</div>
+            <div className="mb-20">
+              <KayodLogo variant="badge" size="md" />
+            </div>
             <div className="max-w-sm space-y-5">
               <h2 className="text-[32px] font-bold leading-[1.05] tracking-tight">
                 Build Your Custom Workspace Panel

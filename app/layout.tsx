@@ -23,6 +23,13 @@ export const metadata: Metadata = {
   },
   description:
     "Streamline hiring and onboarding with AI-powered resume tailoring and job matching.",
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "any" },
+      { url: "/icons/icon-192x192.png", type: "image/png", sizes: "192x192" },
+    ],
+    apple: "/apple-touch-icon.png",
+  },
 };
 
 export default function RootLayout({

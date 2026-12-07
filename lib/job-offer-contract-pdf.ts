@@ -7,6 +7,7 @@ import {
   type PDFFont,
   type PDFPage,
 } from "pdf-lib";
+import { KAYOD_LOGO_WHITE_PNG_BASE64, base64ToUint8Array } from "@/lib/kayod-logo-base64";
 import { normalizeWorkDays } from "@/lib/schedule-policy";
 
 export { normalizeWorkDays };
@@ -1183,6 +1184,9 @@ export async function generatePhilippineJobOfferPdf(
   const regular = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const oblique = await doc.embedFont(StandardFonts.HelveticaOblique);
+  const kayodWhiteLogo = await doc.embedPng(
+    base64ToUint8Array(KAYOD_LOGO_WHITE_PNG_BASE64)
+  );
 
   const refNumber =
     input.referenceNumber?.trim() ||
@@ -1250,6 +1254,24 @@ export async function generatePhilippineJobOfferPdf(
         size: 8.2,
         font: regular,
         color: rgb(0.85, 0.88, 0.98),
+      });
+
+      const kayodBadgeText = "Kayod";
+      const kayodBadgeTextW = bold.widthOfTextAtSize(kayodBadgeText, 8);
+      const kayodLogoSize = 11;
+      page.drawImage(kayodWhiteLogo, {
+        x: PAGE_WIDTH - MARGIN_X - kayodBadgeTextW - kayodLogoSize - 4,
+        y: PAGE_HEIGHT - 49,
+        width: kayodLogoSize,
+        height: kayodLogoSize,
+        opacity: 0.85,
+      });
+      page.drawText(kayodBadgeText, {
+        x: PAGE_WIDTH - MARGIN_X - kayodBadgeTextW,
+        y: PAGE_HEIGHT - 46,
+        size: 8,
+        font: bold,
+        color: rgb(0.88, 0.9, 1),
       });
 
       const statusText = input.candidateSignedAt

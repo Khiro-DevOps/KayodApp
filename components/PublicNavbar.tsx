@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Menu, X } from "lucide-react";
+import { KayodLogo } from "@/components/brand/KayodLogo";
 
 interface PublicNavbarProps {
   defaultTheme?: "dark" | "light";
@@ -79,18 +80,9 @@ export default function PublicNavbar({
         <div className="flex items-center gap-8">
           <Link
             href="/"
-            className={`inline-flex items-center gap-3 font-[family-name:var(--font-poppins)] text-2xl font-bold tracking-tight transition-colors ${
-              isDark ? "text-white" : "text-[#1E1B4B]"
-            }`}
+            className="inline-flex items-center transition-opacity hover:opacity-90"
           >
-            <span
-              className={`flex h-10 w-10 items-center justify-center rounded-xl text-lg font-bold ${
-                isDark ? "bg-white text-[#1E1B4B]" : "bg-[#1E1B4B] text-white"
-              }`}
-            >
-              K
-            </span>
-            <span>Kayod</span>
+            <KayodLogo variant={isDark ? "onDark" : "onLight"} size="lg" />
           </Link>
 
           {hasSectionButtons ? (
