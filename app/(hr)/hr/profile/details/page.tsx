@@ -7,7 +7,7 @@ import type { Profile } from "@/lib/types";
 import HrProfileDetailsClient from "./hr-profile-details-client";
 
 export const metadata = {
-  title: "Edit HR Profile Details | Kayod HR",
+  title: "Edit Profile Details",
 };
 
 export default async function HrProfileDetailsPage() {

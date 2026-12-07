@@ -14,8 +14,8 @@ export async function GET(_req: NextRequest) {
     NEXT_PUBLIC_SUPABASE_URL: Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL),
     NEXT_PUBLIC_SUPABASE_ANON_KEY: Boolean(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY),
     SUPABASE_SERVICE_ROLE_KEY: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
-    DOCUSEAL_API_KEY: Boolean(process.env.DOCUSEAL_API_KEY),
-    DOCUSEAL_API_URL: Boolean(process.env.DOCUSEAL_API_URL),
+    GEMINI_API_KEY: Boolean(process.env.GEMINI_API_KEY),
+    TURN_URL: Boolean(process.env.TURN_URL),
   };
 
   return new Response(JSON.stringify({ nodeEnv: process.env.NODE_ENV ?? null, vars }), {

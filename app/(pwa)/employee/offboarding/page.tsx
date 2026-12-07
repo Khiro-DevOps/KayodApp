@@ -14,7 +14,7 @@ import EmployeeOffboardingClient from "./employee-offboarding-client";
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "Resignation & Offboarding | Kayod",
+  title: "Resignation & Offboarding",
   description:
     "Submit a formal signed voluntary resignation, track exit clearance, and download your Certificate of Employment and Final Pay summary.",
 };

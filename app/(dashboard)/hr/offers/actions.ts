@@ -517,7 +517,7 @@ export async function revokeOffer(offerId: string): Promise<{ success: boolean; 
 }
 
 /**
- * Accept offer and create DocuSeal submission
+ * Accept offer and route to native in-app pdf-lib signing
  */
 export async function acceptOffer(offerId: string): Promise<{
   success: boolean;
@@ -552,7 +552,7 @@ export async function acceptOffer(offerId: string): Promise<{
       return { success: false, error: "This offer cannot be accepted in its current status" };
     }
 
-    // Get candidate info for DocuSeal
+    // Get candidate info for offer notification
     const { data: candidate } = await supabase
       .from("profiles")
       .select("first_name, last_name, email")
@@ -606,113 +606,6 @@ export async function acceptOffer(offerId: string): Promise<{
     return {
       success: false,
       error: error instanceof Error ? error.message : "Failed to accept offer",
-    };
-  }
-}
-
-/**
- * Process DocuSeal webhook when applicant completes signing
- */
-export async function processDocuSealCompletion(
-  submissionId: string,
-  submissionUrl: string,
-  signedPdfUrl: string
-): Promise<{ success: boolean; error?: string }> {
-  const supabase = await createClient();
-
-  try {
-    // Find offer by submission ID
-    const { data: offer, error: offerError } = await supabase
-      .from("job_offer_applications")
-      .select("id, applicant_id, hr_id, application_id")
-      .eq("submission_id", submissionId)
-      .single();
-
-    if (offerError || !offer) {
-      return { success: false, error: "Offer not found for this submission" };
-    }
-
-    // Update offer with signed PDF and mark as accepted
-    const { error: updateError } = await supabase
-      .from("job_offer_applications")
-      .update({
-        status: "accepted",
-        signed_pdf_url: signedPdfUrl,
-        accepted_at: new Date().toISOString(),
-      })
-      .eq("id", offer.id);
-
-    if (updateError) {
-      return { success: false, error: "Failed to update offer status" };
-    }
-
-    // Update application status to hired
-    await supabase
-      .from("applications")
-      .update({ status: "hired" })
-      .eq("id", offer.application_id);
-
-    const { data: modernJobOffer } = await supabase
-      .from("job_offers")
-      .select("id, status, latest_docuseal_url, application_id")
-      .eq("application_id", offer.application_id)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    if (modernJobOffer) {
-      const { error: modernJobOfferUpdateError } = await supabase
-        .from("job_offers")
-        .update({
-          status: "HIRED",
-          latest_docuseal_url: modernJobOffer.latest_docuseal_url ?? submissionUrl,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", modernJobOffer.id);
-
-      if (modernJobOfferUpdateError) {
-        console.error("Failed to update modern job offer after signing:", modernJobOfferUpdateError);
-      }
-    }
-
-    // Get applicant and job info for notification
-    const { data: applicant } = await supabase
-      .from("profiles")
-      .select("first_name, last_name")
-      .eq("id", offer.applicant_id)
-      .single();
-
-    const { data: offerDetail } = await supabase
-      .from("job_offer_applications")
-      .select("*, applications(job_postings(title))")
-      .eq("id", offer.id)
-      .single();
-
-    const jobTitle = (offerDetail?.applications as any)?.job_postings?.title || "this position";
-    const applicantName = [applicant?.first_name, applicant?.last_name].filter(Boolean).join(" ");
-
-    // Notify HR of successful signing
-    await sendNotification({
-      supabase,
-      recipientId: offer.hr_id,
-      type: "offer_accepted",
-      title: "✅ Offer Signed Successfully",
-      body: `${applicantName} has successfully signed the offer for ${jobTitle}.`,
-      actionUrl: `/job-offer/${offer.id}`,
-      senderId: offer.applicant_id,
-    });
-
-    revalidatePath(`/job-offer/${offer.id}`);
-
-    if (modernJobOffer) {
-      revalidatePath(`/job-offer/${modernJobOffer.id}`);
-    }
-    return { success: true };
-  } catch (error) {
-    console.error("Error processing DocuSeal completion:", error);
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Failed to process signing completion",
     };
   }
 }

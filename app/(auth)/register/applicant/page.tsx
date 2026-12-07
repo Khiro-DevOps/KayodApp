@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+
+export const metadata: Metadata = {
+  title: "Applicant Sign Up",
+};
 
 export default async function LegacyApplicantRegisterRedirect({
   searchParams,

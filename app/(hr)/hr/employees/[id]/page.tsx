@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import { getAdminClient } from "@/lib/supabase/admin";
+
+export const metadata: Metadata = {
+  title: "Employee Details",
+};
 import { redirect } from "next/navigation";
 import { requireHrPermission } from "@/lib/rbac/server";
 import Link from "next/link";

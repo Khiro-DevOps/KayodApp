@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import Link from "next/link";
+
+export const metadata: Metadata = {
+  title: "New Leave Request",
+};
 import { redirect } from "next/navigation";
 import { ArrowLeft, CheckCircle2, ShieldCheck, UserCheck } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";

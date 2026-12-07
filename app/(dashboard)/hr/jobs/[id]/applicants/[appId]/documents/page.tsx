@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import Link from "next/link";
+
+export const metadata: Metadata = {
+  title: "Applicant Documents",
+};
 import { redirect } from "next/navigation";
 import PageContainer from "@/components/ui/page-container";
 import HireConfirmationModal from "@/components/hr/HireConfirmationModal";

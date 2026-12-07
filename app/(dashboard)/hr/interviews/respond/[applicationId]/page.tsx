@@ -1,6 +1,11 @@
 // app/(dashboard)/interviews/respond/[applicationId]/page.tsx
 // Job seeker lands here after clicking the "You're qualified!" notification.
 // Shows job info and lets them choose online or in-person interview.
+import type { Metadata } from "next";
+
+export const metadata: Metadata = {
+  title: "Interview Response",
+};
 
 import { createClient } from "@/lib/supabase/server";
 import { redirect, notFound } from "next/navigation";

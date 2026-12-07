@@ -83,9 +83,13 @@ function parseComputationBreakdown(rawRemarks: string): BreakdownItem[] {
   for (const seg of segments) {
     const demoMatch = seg.match(/^Demo Computation\s*\(([^)]+)\)$/i);
     if (demoMatch) {
+      const cycleRaw = demoMatch[1].trim();
+      const cycleValue = /^full month simulation$/i.test(cycleRaw)
+        ? "Monthly"
+        : formatFrequencyLabel(cycleRaw);
       items.push({
         label: "Pay Cycle",
-        value: formatFrequencyLabel(demoMatch[1]),
+        value: cycleValue,
         tone: "neutral",
       });
       continue;
@@ -221,10 +225,7 @@ export default function PayslipDetailModal({
             </div>
             <div className="sm:text-right">
               <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
-                <span className="inline-block rounded-full bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800 border border-amber-200">
-                  Demo Payroll Computation
-                </span>
-                <span className="inline-block rounded-full bg-purple-100 px-3 py-1 text-xs font-bold uppercase tracking-wider text-purple-900 border border-purple-200">
+                <span className="whitespace-nowrap shrink-0 inline-flex items-center rounded-full bg-purple-100 px-2.5 py-1 text-xs font-bold uppercase tracking-wider text-purple-900 border border-purple-200">
                   {String(payslip.status) === "published" || String(payslip.status) === "paid" ? "PUBLISHED" : "DRAFT"}
                 </span>
               </div>
@@ -271,7 +272,7 @@ export default function PayslipDetailModal({
                   <span className="font-semibold text-[#171542]">{formatPHP(basicPay)}</span>
                 </div>
                 <div className="flex justify-between items-center">
-                  <span className="text-[#5d5a75]">Overtime (Lenient 1.25x)</span>
+                  <span className="text-[#5d5a75]">Overtime Pay</span>
                   <span className="font-semibold text-[#171542]">{formatPHP(overtimePay)}</span>
                 </div>
                 <div className="flex justify-between items-center">

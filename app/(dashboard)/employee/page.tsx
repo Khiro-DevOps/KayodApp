@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
+
+export const metadata: Metadata = {
+  title: "Dashboard",
+};
 import { format } from "date-fns";
 import Link from "next/link";
 import type { LeaveBalance, Payslip, TimeLog, Notification } from "@/lib/types";

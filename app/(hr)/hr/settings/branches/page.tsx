@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+
+export const metadata: Metadata = {
+  title: "Branch Settings",
+};
 import { createClient } from "@/lib/supabase/server";
 import { requireHrPermission } from "@/lib/rbac/server";
 import BranchManager from "./branch-manager";

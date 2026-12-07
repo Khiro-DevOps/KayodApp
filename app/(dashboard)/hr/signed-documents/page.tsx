@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import PageContainer from "@/components/ui/page-container";
+
+export const metadata: Metadata = {
+  title: "Signed Documents",
+};
 import SignedDocumentsTable from "@/components/hr/SignedDocumentsTable";
 import { PageHeroHeader, SolidSurfaceCard } from "@/components/ui/option-b-surfaces";
 import { effectiveRole, isHRRole } from "@/lib/roles";

@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export const metadata = {
-  title: "Offboarding & Final Pay | Kayod HR",
+  title: "Offboarding & Final Pay",
   description:
     "Manage employee resignations, terminations, departmental exit clearances, DOLE 30-day final pay, and COE generation.",
 };

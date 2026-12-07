@@ -1366,3 +1366,106 @@ export async function assignTeamOvertimeAction(
   revalidatePath("/hr/attendance");
   return { ok: true };
 }
+
+export async function reviewGeofenceExceptionAction(params: {
+  exceptionId: string;
+  decision: "validated" | "escalated_ir";
+  remarks?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { ok: false, error: "Unauthorized" };
+
+  const admin = getAdminClient();
+  const { data: supervisorEmp } = await admin
+    .from("employees")
+    .select("id, tenant_id")
+    .eq("profile_id", user.id)
+    .eq("employment_status", "active")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle<{ id: string; tenant_id: string | null }>();
+
+  if (!supervisorEmp) {
+    return { ok: false, error: "Active supervisor profile not found." };
+  }
+
+  const { data: exceptionRow } = await admin
+    .from("geofence_exception_requests")
+    .select("id, attendance_log_id, employee_id, tenant_id, distance_meters")
+    .eq("id", params.exceptionId)
+    .maybeSingle<{
+      id: string;
+      attendance_log_id: string;
+      employee_id: string;
+      tenant_id: string;
+      distance_meters: number;
+    }>();
+
+  if (!exceptionRow) {
+    return { ok: false, error: "Geofence exception not found." };
+  }
+
+  const { data: targetEmp } = await admin
+    .from("employees")
+    .select("id, profile_id, reports_to")
+    .eq("id", exceptionRow.employee_id)
+    .maybeSingle<{ id: string; profile_id: string | null; reports_to: string | null }>();
+
+  if (!targetEmp || targetEmp.reports_to !== supervisorEmp.id) {
+    return { ok: false, error: "Forbidden: Not your direct report." };
+  }
+
+  const nowIso = new Date().toISOString();
+  const nextGeofenceStatus =
+    params.decision === "validated" ? "outside_zone_justified" : "outside_zone_flagged";
+
+  const { error: updateErr } = await admin
+    .from("geofence_exception_requests")
+    .update({
+      review_status: params.decision,
+      geofence_status: nextGeofenceStatus,
+      reviewed_by: user.id,
+      reviewed_at: nowIso,
+      reviewer_remarks: params.remarks?.trim() || null,
+      updated_at: nowIso,
+    })
+    .eq("id", exceptionRow.id);
+
+  if (updateErr) {
+    return { ok: false, error: updateErr.message };
+  }
+
+  await admin
+    .from("attendance_logs")
+    .update({
+      geofence_status: nextGeofenceStatus,
+    })
+    .eq("id", exceptionRow.attendance_log_id);
+
+  if (targetEmp.profile_id) {
+    await sendNotification({
+      recipientId: targetEmp.profile_id,
+      senderId: user.id,
+      type: "general",
+      portalScope: "employee",
+      title:
+        params.decision === "validated"
+          ? "Out-of-Zone Attendance Validated"
+          : "Out-of-Zone Clock-In Escalated",
+      body:
+        params.decision === "validated"
+          ? "Your Team Lead validated your out-of-zone clock-in explanation for normal payroll processing."
+          : "Your out-of-zone clock-in was escalated to an Incident Report for HR review.",
+      actionUrl: "/employee/schedule",
+      actionName: "reviewGeofenceExceptionAction",
+    });
+  }
+
+  revalidatePath("/employee/team");
+  revalidatePath("/employee/schedule");
+  revalidatePath("/hr/attendance");
+  return { ok: true };
+}

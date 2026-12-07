@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import type { PayrollPeriod, Payslip } from "@/lib/types";
 import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
+import { Pagination, paginateItems, DEFAULT_PAGE_SIZE } from "@/components/ui/Pagination";
 import { PayrollSubmitButton } from "./payroll-submit-button";
 import {
   approvePayroll,
@@ -133,6 +134,7 @@ export default function HRPayrollClient({
   errorMessage,
 }: HRPayrollClientProps) {
   const [periodFilter, setPeriodFilter] = useState<PeriodFilter>("all");
+  const [periodsPage, setPeriodsPage] = useState(1);
   const [showNewPeriodModal, setShowNewPeriodModal] = useState(false);
   const [showAdjustments, setShowAdjustments] = useState(false);
   const [inspectedRow, setInspectedRow] = useState<HydratedPayslipRow | null>(null);
@@ -328,7 +330,10 @@ export default function HRPayrollClient({
                   <button
                     key={pill.key}
                     type="button"
-                    onClick={() => setPeriodFilter(pill.key)}
+                    onClick={() => {
+                      setPeriodFilter(pill.key);
+                      setPeriodsPage(1);
+                    }}
                     className={`whitespace-nowrap shrink-0 rounded-full px-3 py-1 text-[11px] font-semibold transition-colors ${
                       active
                         ? "bg-[#1E1B4B] text-white shadow-xs"
@@ -359,8 +364,8 @@ export default function HRPayrollClient({
                 )}
               </div>
             ) : (
-              <div className="space-y-2.5 max-h-[620px] overflow-y-auto pr-0.5">
-                {filteredPeriods.map(({ period, payslipCount }) => {
+              <div className="space-y-2.5">
+                {paginateItems(filteredPeriods, periodsPage, DEFAULT_PAGE_SIZE).map(({ period, payslipCount }) => {
                   const isSelected = reviewPeriod?.id === period.id;
                   const statusMeta = getPeriodStatusMeta(period.status);
 
@@ -405,6 +410,15 @@ export default function HRPayrollClient({
                   );
                 })}
               </div>
+            )}
+            {filteredPeriods.length > 0 && (
+              <Pagination
+                currentPage={periodsPage}
+                totalItems={filteredPeriods.length}
+                pageSize={DEFAULT_PAGE_SIZE}
+                onPageChange={setPeriodsPage}
+                itemLabel="periods"
+              />
             )}
           </WorkspaceCard>
         </div>

@@ -10,10 +10,10 @@ import PublicFooter from "@/components/PublicFooter";
 import JobsMasterDetailClient from "@/components/jobs/JobsMasterDetailClient";
 
 export const metadata: Metadata = {
-  title: "Open Jobs | Kayod",
+  title: "Open Jobs",
   description: "Browse open job opportunities on Kayod across the Philippines.",
   openGraph: {
-    title: "Open Jobs | Kayod",
+    title: "Kayod - Open Jobs",
     description: "Browse open job opportunities on Kayod across the Philippines.",
     url: getAppUrl("/jobs"),
     type: "website",

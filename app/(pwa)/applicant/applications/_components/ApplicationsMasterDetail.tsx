@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
 import { MatchScorePill } from "@/components/ui/match-score-pill";
+import { Pagination, paginateItems, DEFAULT_PAGE_SIZE } from "@/components/ui/Pagination";
 import { getDisplayMatchScore } from "@/lib/match-scoring";
 import { formatInterviewStatus, formatInterviewType } from "@/lib/interview-labels";
 import { isPastConfirmedInterview } from "@/lib/interview-guardrails";
@@ -37,6 +38,7 @@ export function ApplicationsMasterDetail({
   applications,
 }: ApplicationsMasterDetailProps) {
   const [selectedId, setSelectedId] = useState<string>(applications[0]?.id ?? "");
+  const [currentPage, setCurrentPage] = useState(1);
 
   const selected =
     applications.find((app) => app.id === selectedId) ?? applications[0] ?? null;
@@ -81,7 +83,7 @@ export function ApplicationsMasterDetail({
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start min-w-0">
         {/* Left Column: Applications List */}
         <div className="xl:col-span-5 space-y-3 min-w-0">
-          {applications.map((application) => (
+          {paginateItems(applications, currentPage, DEFAULT_PAGE_SIZE).map((application) => (
             <ApplicationTrackerCard
               key={application.id}
               application={application}
@@ -89,6 +91,13 @@ export function ApplicationsMasterDetail({
               onSelect={() => setSelectedId(application.id)}
             />
           ))}
+          <Pagination
+            currentPage={currentPage}
+            totalItems={applications.length}
+            pageSize={DEFAULT_PAGE_SIZE}
+            onPageChange={setCurrentPage}
+            itemLabel="applications"
+          />
         </div>
 
         {/* Right Column (Desktop xl+): Inline Live Application Track & Interview/Offer Inspector */}

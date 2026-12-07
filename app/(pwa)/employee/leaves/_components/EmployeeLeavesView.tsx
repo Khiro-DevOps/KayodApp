@@ -9,9 +9,11 @@ import {
   ChevronRight,
   ChevronUp,
   ClipboardList,
+  Info,
   Plus,
   Wallet,
 } from "lucide-react";
+import { Pagination, paginateItems, DEFAULT_PAGE_SIZE } from "@/components/ui/Pagination";
 import type { LeaveRequest } from "@/lib/types";
 import { LEAVE_STATUS_COLORS } from "@/lib/types";
 import { formatLeaveTypeDisplayLabel } from "@/lib/leave-policy";
@@ -70,7 +72,13 @@ export default function EmployeeLeavesView({
   todayPhtIso,
 }: EmployeeLeavesViewProps) {
   const [statusFilter, setStatusFilter] = useState<LeaveStatusFilter>("all");
+  const [currentPage, setCurrentPage] = useState(1);
   const [mobileHolidaysOpen, setMobileHolidaysOpen] = useState(false);
+
+  const handleStatusFilterChange = (nextFilter: LeaveStatusFilter) => {
+    setStatusFilter(nextFilter);
+    setCurrentPage(1);
+  };
 
   const todayDate = useMemo(() => new Date(`${todayPhtIso}T00:00:00`), [todayPhtIso]);
   const [calYear, setCalYear] = useState<number>(() => todayDate.getFullYear());
@@ -305,7 +313,7 @@ export default function EmployeeLeavesView({
               <p className="text-[10px] text-[#5B5896]">{formatDateShort(h.date)}</p>
             </div>
             <span
-              className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+              className={`whitespace-nowrap shrink-0 inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold ${
                 h.category === "regular"
                   ? "bg-rose-50 text-rose-700 border border-rose-200"
                   : "bg-amber-50 text-amber-800 border border-amber-200"
@@ -319,14 +327,18 @@ export default function EmployeeLeavesView({
     </div>
   );
 
-  return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 min-w-0">
-      {/* Mobile (< lg): Leave Credits + Request Leave CTA above history */}
-      <div className="lg:hidden">{creditsPanel}</div>
+  const paginatedRequests = useMemo(
+    () => paginateItems(filteredRequests, currentPage, DEFAULT_PAGE_SIZE),
+    [filteredRequests, currentPage]
+  );
 
-      {/* Left (Desktop lg:col-span-8): Filterable Leave Request History */}
-      <div className="lg:col-span-8 space-y-4 min-w-0">
-        <WorkspaceCard variant="glass" className="p-5 space-y-4">
+  return (
+    <div className="grid grid-cols-1 gap-4 md:gap-6 lg:grid-cols-12 min-w-0 items-start">
+      {/* Left (Desktop lg:col-span-8): Leave Credits + Leave Request History + Policy Summary */}
+      <div className="lg:col-span-8 space-y-6 min-w-0">
+        {creditsPanel}
+
+        <WorkspaceCard variant="glass" className="p-4 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <WorkspaceIconBadge tone="indigo">
@@ -352,8 +364,8 @@ export default function EmployeeLeavesView({
                 <button
                   key={tab.key}
                   type="button"
-                  onClick={() => setStatusFilter(tab.key)}
-                  className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                  onClick={() => handleStatusFilterChange(tab.key)}
+                  className={`whitespace-nowrap shrink-0 inline-flex items-center rounded-xl px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
                     statusFilter === tab.key
                       ? "bg-[#1E1B4B] text-white"
                       : "border border-[#1E1B4B]/10 bg-white text-[#5B5896] hover:text-[#1E1B4B]"
@@ -388,80 +400,118 @@ export default function EmployeeLeavesView({
               )}
             </div>
           ) : (
-            <div className="space-y-3">
-              {filteredRequests.map((leave) => {
-                const statusStr = String(leave.status);
-                const pending = isPendingLeave(statusStr);
-                const durationDays = Number(leave.total_days ?? 0);
-                const durationLabel =
-                  durationDays === 0.5
-                    ? "0.5 day (Half-day)"
-                    : `${durationDays} day${durationDays !== 1 ? "s" : ""}`;
+            <>
+              <div className="space-y-3">
+                {paginatedRequests.map((leave) => {
+                  const statusStr = String(leave.status);
+                  const pending = isPendingLeave(statusStr);
+                  const durationDays = Number(leave.total_days ?? 0);
+                  const durationLabel =
+                    durationDays === 0.5
+                      ? "0.5 day (Half-day)"
+                      : `${durationDays} day${durationDays !== 1 ? "s" : ""}`;
 
-                return (
-                  <div
-                    key={leave.id}
-                    className="rounded-2xl border border-[#1E1B4B]/[0.08] bg-[#F8F9FC] p-4 space-y-2.5"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0 space-y-0.5">
-                        <p className="text-sm font-bold text-[#1E1B4B]">
-                          {formatLeaveTypeDisplayLabel(leave.leave_type)}
-                        </p>
-                        <p className="text-xs text-[#5B5896] font-medium">
-                          {formatDateShort(leave.start_date)} – {formatDateShort(leave.end_date)} ·{" "}
-                          {durationLabel}
-                        </p>
-                        <p className="text-[11px] text-[#5B5896]">
-                          Routing: {getApproverRoutingLabel(statusStr, hasSupervisor)}
-                        </p>
+                  return (
+                    <div
+                      key={leave.id}
+                      className="rounded-2xl border border-[#1E1B4B]/[0.08] bg-[#F8F9FC] p-4 space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="text-sm font-bold text-[#1E1B4B]">
+                            {formatLeaveTypeDisplayLabel(leave.leave_type)}
+                          </p>
+                          <p className="text-xs text-[#5B5896] font-medium">
+                            {formatDateShort(leave.start_date)} – {formatDateShort(leave.end_date)} ·{" "}
+                            {durationLabel}
+                          </p>
+                          <p className="text-[11px] text-[#5B5896]">
+                            Routing: {getApproverRoutingLabel(statusStr, hasSupervisor)}
+                          </p>
+                        </div>
+
+                        <span
+                          className={`whitespace-nowrap shrink-0 inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold uppercase tracking-wider ${
+                            LEAVE_STATUS_COLORS[leave.status] ?? "bg-amber-100 text-amber-800"
+                          }`}
+                        >
+                          {statusStr.replace(/_/g, " ")}
+                        </span>
                       </div>
 
-                      <span
-                        className={`shrink-0 rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-wider ${
-                          LEAVE_STATUS_COLORS[leave.status] ?? "bg-amber-100 text-amber-800"
-                        }`}
-                      >
-                        {statusStr.replace(/_/g, " ")}
-                      </span>
+                      {leave.reason && (
+                        <p className="rounded-xl bg-white border border-[#1E1B4B]/[0.06] px-3 py-2 text-xs text-[#5B5896]">
+                          {leave.reason}
+                        </p>
+                      )}
+
+                      {leave.hr_remarks && (
+                        <p className="border-l-2 border-[#1E1B4B]/25 pl-3 text-xs italic text-[#5B5896]">
+                          Remarks: {leave.hr_remarks}
+                        </p>
+                      )}
+
+                      {pending && (
+                        <div className="flex justify-end pt-1">
+                          <form action={cancelLeaveRequest}>
+                            <input type="hidden" name="leave_id" value={leave.id} />
+                            <button
+                              type="submit"
+                              className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer"
+                            >
+                              Cancel Request
+                            </button>
+                          </form>
+                        </div>
+                      )}
                     </div>
+                  );
+                })}
+              </div>
 
-                    {leave.reason && (
-                      <p className="rounded-xl bg-white border border-[#1E1B4B]/[0.06] px-3 py-2 text-xs text-[#5B5896]">
-                        {leave.reason}
-                      </p>
-                    )}
-
-                    {leave.hr_remarks && (
-                      <p className="border-l-2 border-[#1E1B4B]/25 pl-3 text-xs italic text-[#5B5896]">
-                        Remarks: {leave.hr_remarks}
-                      </p>
-                    )}
-
-                    {pending && (
-                      <div className="flex justify-end pt-1">
-                        <form action={cancelLeaveRequest}>
-                          <input type="hidden" name="leave_id" value={leave.id} />
-                          <button
-                            type="submit"
-                            className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer"
-                          >
-                            Cancel Request
-                          </button>
-                        </form>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+              <Pagination
+                currentPage={currentPage}
+                totalItems={filteredRequests.length}
+                pageSize={DEFAULT_PAGE_SIZE}
+                onPageChange={setCurrentPage}
+                itemLabel="leave requests"
+              />
+            </>
           )}
+        </WorkspaceCard>
+
+        {/* Compact Leave Filing Guidelines & Policy Summary */}
+        <WorkspaceCard variant="glass" className="p-4 sm:p-5 space-y-3">
+          <div className="flex items-center gap-2.5">
+            <WorkspaceIconBadge tone="indigo">
+              <Info className="h-4 w-4" />
+            </WorkspaceIconBadge>
+            <div>
+              <h2 className="text-sm font-bold text-[#1E1B4B]">Leave Filing Guidelines</h2>
+              <p className="text-[11px] text-[#5B5896]">Standard approval &amp; cutoff rules</p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 text-xs">
+            <div className="rounded-xl border border-[#1E1B4B]/[0.06] bg-[#F8F9FC] p-3">
+              <p className="font-bold text-[#1E1B4B]">Vacation Leave (VL)</p>
+              <p className="mt-0.5 text-[11px] text-[#5B5896]">File at least 3 working days ahead for planned time off.</p>
+            </div>
+            <div className="rounded-xl border border-[#1E1B4B]/[0.06] bg-[#F8F9FC] p-3">
+              <p className="font-bold text-[#1E1B4B]">Sick Leave (SL)</p>
+              <p className="mt-0.5 text-[11px] text-[#5B5896]">Notify your Team Lead before shift start; med cert for 2+ days.</p>
+            </div>
+            <div className="rounded-xl border border-[#1E1B4B]/[0.06] bg-[#F8F9FC] p-3">
+              <p className="font-bold text-[#1E1B4B]">Approval Routing</p>
+              <p className="mt-0.5 text-[11px] text-[#5B5896]">
+                {hasSupervisor ? "Reviewed by your Team Lead first, then finalized by HR." : "Reviewed and finalized directly by HR."}
+              </p>
+            </div>
+          </div>
         </WorkspaceCard>
       </div>
 
-      {/* Right (Desktop lg:col-span-4): Leave Credits + PH Holidays Mini-Calendar */}
-      <div className="lg:col-span-4 space-y-5 min-w-0">
-        <div className="hidden lg:block">{creditsPanel}</div>
+      {/* Right (Desktop lg:col-span-4): PH Holidays Mini-Calendar */}
+      <div className="lg:col-span-4 space-y-6 min-w-0">
 
         {/* Desktop PH Holidays & Cutoff Mini-Calendar */}
         <WorkspaceCard variant="glass" className="hidden lg:block p-5 space-y-4">

@@ -1,5 +1,9 @@
-import { getDocusealBaseUrl } from "@/lib/docuseal";
+import type { Metadata } from "next";
 import { markOfferSigned } from "@/lib/offer-lifecycle";
+
+export const metadata: Metadata = {
+  title: "Job Applicants",
+};
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import PageContainer from "@/components/ui/page-container";
@@ -87,10 +91,10 @@ async function _LegacyApplicantsPage({
   const legacyJob = currentJob
     ? null
     : (await supabase
-        .from("job_listings")
-        .select("id, title")
-        .eq("id", id)
-        .maybeSingle<JobListing>()).data;
+      .from("job_listings")
+      .select("id, title")
+      .eq("id", id)
+      .maybeSingle<JobListing>()).data;
 
   if (currentJobError) {
     console.error("Current job fetch error:", currentJobError);
@@ -130,10 +134,10 @@ async function _LegacyApplicantsPage({
   const applicationIds = applications.map((a) => a.id);
   const { data: interviews } = applicationIds.length
     ? await supabase
-        .from("interviews")
-        .select("*")
-        .in("application_id", applicationIds)
-        .returns<Interview[]>()
+      .from("interviews")
+      .select("*")
+      .in("application_id", applicationIds)
+      .returns<Interview[]>()
     : { data: [] as Interview[] };
 
   const interviewMap = new Map(
@@ -142,18 +146,18 @@ async function _LegacyApplicantsPage({
 
   const { data: jobOffers } = applicationIds.length
     ? await supabase
-        .from("job_offers")
-        .select("id, application_id, status, salary, start_date, work_setup, department, latest_docuseal_url, job_metadata, updated_at")
-        .in("application_id", applicationIds)
-        .order("created_at", { ascending: false })
+      .from("job_offers")
+      .select("id, application_id, status, salary, start_date, work_setup, department, latest_docuseal_url, job_metadata, updated_at")
+      .in("application_id", applicationIds)
+      .order("created_at", { ascending: false })
     : { data: [] as JobOfferRow[] };
 
   const { data: signedDocuments } = applicationIds.length
     ? await supabase
-        .from("signed_documents")
-        .select("id, application_id, status, docuseal_submitter_id, docuseal_submission_url, pdf_file_path, metadata, updated_at")
-        .in("application_id", applicationIds)
-        .order("created_at", { ascending: false })
+      .from("signed_documents")
+      .select("id, application_id, status, docuseal_submitter_id, docuseal_submission_url, pdf_file_path, metadata, updated_at")
+      .in("application_id", applicationIds)
+      .order("created_at", { ascending: false })
     : { data: [] as SignedDocumentRow[] };
 
   const signedDocumentMap = Object.fromEntries(
@@ -184,70 +188,7 @@ async function _LegacyApplicantsPage({
     })
     .slice(0, 5);
 
-  const reconciledOffers = await Promise.all(
-    (jobOffers ?? []).map(async (jobOffer) => {
-      const status = String(jobOffer.status ?? "").toUpperCase();
-      if (SIGNED_STATUSES.has(status)) {
-        return jobOffer;
-      }
-
-      const shouldCheck = pendingToCheck.some((pendingOffer) => pendingOffer.id === jobOffer.id);
-      if (!shouldCheck) {
-        return jobOffer;
-      }
-
-      const sourceUrl =
-        (typeof jobOffer.job_metadata?.docuseal_embed_src === "string" && jobOffer.job_metadata.docuseal_embed_src) ||
-        (typeof jobOffer.job_metadata?.docuseal_submission_url === "string" && jobOffer.job_metadata.docuseal_submission_url) ||
-        jobOffer.latest_docuseal_url ||
-        null;
-
-      const slug = extractDocusealSlug(sourceUrl);
-      if (!slug) {
-        return jobOffer;
-      }
-
-      try {
-        const apiUrl = getDocusealBaseUrl();
-        const apiKey = process.env.DOCUSEAL_API_KEY?.trim();
-        if (!apiKey) {
-          return jobOffer;
-        }
-
-        const response = await fetch(`${apiUrl}/submitters?slug=${encodeURIComponent(slug)}`, {
-          headers: { "X-Auth-Token": apiKey },
-          next: { revalidate: 30 },
-        });
-
-        if (!response.ok) {
-          return jobOffer;
-        }
-
-        const payload = await response.json();
-        const submitter = Array.isArray(payload?.data)
-          ? payload.data[0]
-          : Array.isArray(payload)
-            ? payload[0]
-            : payload;
-
-        const isCompleted = submitter?.status === "completed" || !!submitter?.completed_at;
-
-        if (!isCompleted) {
-          return jobOffer;
-        }
-
-        await markOfferSigned({
-          applicationId: jobOffer.application_id,
-          offerId: jobOffer.id,
-          source: "applicants_page_reconcile",
-        });
-
-        return { ...jobOffer, status: "SIGNED" };
-      } catch {
-        return jobOffer;
-      }
-    })
-  );
+  const reconciledOffers = jobOffers ?? [];
 
   const jobOfferData = [...reconciledOffers]
     .reverse()

@@ -1,7 +1,11 @@
+import type { Metadata } from "next";
 import PageContainer from "@/components/ui/page-container";
+
+export const metadata: Metadata = {
+  title: "Signed Document Details",
+};
 import ApplicantContractCard from "@/components/hr/ApplicantContractCard";
 import HireConfirmationModal from "@/components/hr/HireConfirmationModal";
-import { getDocusealBaseUrl } from "@/lib/docuseal";
 import { effectiveRole, isHRRole } from "@/lib/roles";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -63,12 +67,12 @@ type SignedDocumentRow = {
 
 type DocusealPayload =
   | {
-      documents?: Array<{ url?: string | null }>;
-      data?: Array<{ documents?: Array<{ url?: string | null }> }>;
-    }
+    documents?: Array<{ url?: string | null }>;
+    data?: Array<{ documents?: Array<{ url?: string | null }> }>;
+  }
   | Array<{
-      documents?: Array<{ url?: string | null }>;
-    }>;
+    documents?: Array<{ url?: string | null }>;
+  }>;
 
 function toSingle<T>(value: T | T[] | null | undefined): T | null {
   if (!value) {
@@ -109,45 +113,12 @@ function formatName(profile: { first_name?: string | null; last_name?: string | 
   return [firstName, lastName].filter(Boolean).join(" ").trim() || profile?.email || "Unknown Applicant";
 }
 
-async function resolveSignedPdfUrl(source: {
+async function resolveSignedPdfUrl(_source: {
   metadata?: Record<string, unknown> | null;
   docuseal_submission_url?: string | null;
   latest_docuseal_url?: string | null;
 }) {
-  const apiUrl = getDocusealBaseUrl();
-  const apiKey = process.env.DOCUSEAL_API_KEY?.trim();
-
-  if (!apiKey) {
-    return null;
-  }
-
-  const sourceUrl =
-    source.docuseal_submission_url ||
-    source.latest_docuseal_url ||
-    (typeof source.metadata?.docuseal_submission_url === "string" && source.metadata.docuseal_submission_url) ||
-    (typeof source.metadata?.docuseal_embed_src === "string" && source.metadata.docuseal_embed_src) ||
-    null;
-
-  const slug = extractDocusealSlug(sourceUrl);
-  if (!slug) {
-    return null;
-  }
-
-  const response = await fetch(`${apiUrl}/submitters?slug=${encodeURIComponent(slug)}`, {
-    headers: {
-      "X-Auth-Token": apiKey,
-      "Content-Type": "application/json",
-    },
-    cache: "no-store",
-  });
-
-  if (!response.ok) {
-    return null;
-  }
-
-  const payload = (await response.json()) as DocusealPayload;
-  const documents = readDocuments(payload);
-  return documents[0]?.url ?? null;
+  return null;
 }
 
 export default async function SignedDocumentReviewPage({
@@ -248,17 +219,17 @@ export default async function SignedDocumentReviewPage({
   const isConfirmed = normalizeStatus(application.status) === "hire_confirmed" || normalizeStatus(offer.status) === "hired";
   const signedDocumentQuery = application.contract_offer_id
     ? await admin
-        .from("signed_documents")
-        .select("id, application_id, status, docuseal_submission_url, pdf_file_path, metadata")
-        .eq("id", application.contract_offer_id)
-        .maybeSingle<SignedDocumentRow>()
+      .from("signed_documents")
+      .select("id, application_id, status, docuseal_submission_url, pdf_file_path, metadata")
+      .eq("id", application.contract_offer_id)
+      .maybeSingle<SignedDocumentRow>()
     : await admin
-        .from("signed_documents")
-        .select("id, application_id, status, docuseal_submission_url, pdf_file_path, metadata")
-        .eq("application_id", applicationId)
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle<SignedDocumentRow>();
+      .from("signed_documents")
+      .select("id, application_id, status, docuseal_submission_url, pdf_file_path, metadata")
+      .eq("application_id", applicationId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle<SignedDocumentRow>();
 
   const signedDocument = signedDocumentQuery.data ?? null;
   const signedPdfUrl = await resolveSignedPdfUrl({

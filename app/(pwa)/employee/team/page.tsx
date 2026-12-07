@@ -8,11 +8,16 @@ import {
   resolveDailyWorkModel,
   type DailyWorkModel,
 } from "@/lib/work-arrangement";
-import { parseHybridScheduleNotes } from "@/lib/hybrid-schedule";
+import {
+  DAYS_FULL,
+  normalizeDaysToFull,
+  parseHybridScheduleNotes,
+} from "@/lib/hybrid-schedule";
 import TeamHubClient, {
   type SupervisorFiledIncident,
   type TeamApprovalItem,
   type TeamDirectReport,
+  type TeamGeofenceExceptionItem,
   type TeamLiveShiftStatus,
 } from "./team-hub-client";
 import type { SupervisorUndertimeItem } from "@/components/undertime/SupervisorUndertimeQueue";
@@ -25,7 +30,7 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export const metadata = {
-  title: "My Team | Kayod",
+  title: "My Team",
   description: "View your direct reports, today's work mode, and team schedule",
 };
 
@@ -108,7 +113,7 @@ export default async function EmployeeTeamPage({
   let primaryEmpQuery = admin
     .from("employees")
     .select(
-      `id, employee_number, job_title, job_level, work_mode, shift_start, shift_end, work_days, daily_work_modes, job_offer_id, employment_status, department_id, department:departments!department_id(name), profile:profiles!profile_id(first_name, last_name, email)`,
+      `id, employee_number, job_title, job_level, work_mode, shift_start, shift_end, work_days, hybrid_onsite_days, daily_work_modes, job_offer_id, employment_status, department_id, department:departments!department_id(name), profile:profiles!profile_id(first_name, last_name, email)`,
     )
     .eq("reports_to", myEmployee.id)
     .eq("employment_status", "active");
@@ -121,7 +126,7 @@ export default async function EmployeeTeamPage({
     let fallbackEmpQuery = admin
       .from("employees")
       .select(
-        `id, employee_number, job_title, job_level, work_mode, shift_start, shift_end, work_days, job_offer_id, employment_status, department_id, department:departments!department_id(name), profile:profiles!profile_id(first_name, last_name, email)`,
+        `id, employee_number, job_title, job_level, work_mode, shift_start, shift_end, work_days, hybrid_onsite_days, job_offer_id, employment_status, department_id, department:departments!department_id(name), profile:profiles!profile_id(first_name, last_name, email)`,
       )
       .eq("reports_to", myEmployee.id)
       .eq("employment_status", "active");
@@ -293,6 +298,7 @@ export default async function EmployeeTeamPage({
         shift_start?: string | null;
         shift_end?: string | null;
         work_days?: string[] | null;
+        hybrid_onsite_days?: string[] | null;
         daily_work_modes?: Record<string, "onsite" | "wfh" | "rest"> | null;
         employment_status?: string | null;
         department_id?: string | null;
@@ -326,23 +332,38 @@ export default async function EmployeeTeamPage({
       const contractWorkMode = normalizeWorkMode(r.work_mode);
       const sched = latestScheduleByEmpId.get(r.id);
       const parsedHybrid = parseHybridScheduleNotes(sched?.notes);
+      const fallbackOnsiteDays: string[] = Array.isArray(r.hybrid_onsite_days)
+        ? normalizeDaysToFull(r.hybrid_onsite_days)
+        : Array.isArray(r.work_days)
+          ? normalizeDaysToFull(r.work_days)
+          : ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
+      const hybridOnsiteDays = parsedHybrid ? parsedHybrid.onsiteDays : fallbackOnsiteDays;
+      const hybridWfhDays = parsedHybrid
+        ? parsedHybrid.wfhDays
+        : contractWorkMode === "hybrid"
+          ? DAYS_FULL.slice(0, 5).filter((d) => !hybridOnsiteDays.includes(d))
+          : [];
       const override = overrideByEmpId.get(r.id);
 
       const scheduledTodayModel: DailyWorkModel = resolveDailyWorkModel({
         contractWorkSetup: contractWorkMode,
-        schedule: sched
-          ? {
-            mon: sched.mon,
-            tue: sched.tue,
-            wed: sched.wed,
-            thu: sched.thu,
-            fri: sched.fri,
-            sat: sched.sat,
-            sun: sched.sun,
-            work_days: sched.work_days,
-            notes: sched.notes,
-          }
-          : null,
+        schedule: {
+          mon: sched?.mon ?? null,
+          tue: sched?.tue ?? null,
+          wed: sched?.wed ?? null,
+          thu: sched?.thu ?? null,
+          fri: sched?.fri ?? null,
+          sat: sched?.sat ?? null,
+          sun: sched?.sun ?? null,
+          onsite_days: hybridOnsiteDays,
+          wfh_days: hybridWfhDays,
+          work_days:
+            Array.isArray(sched?.work_days) && sched.work_days.length > 0
+              ? sched.work_days
+              : r.work_days ?? null,
+          daily_work_modes: r.daily_work_modes ?? null,
+          notes: sched?.notes ?? null,
+        },
       });
 
       const todayWorkMode: DailyWorkModel = override
@@ -726,7 +747,43 @@ export default async function EmployeeTeamPage({
     directReports.map((dr) => [dr.id, { name: dr.fullName, jobTitle: dr.jobTitle }])
   );
   let teamOffboardingCases: TeamOffboardingCaseItem[] = [];
+  let geofenceExceptions: TeamGeofenceExceptionItem[] = [];
   if (directReportIds.length > 0) {
+    const { data: rawGeofenceExceptions } = await admin
+      .from("geofence_exception_requests")
+      .select(
+        "id, attendance_log_id, employee_id, distance_meters, allowed_radius_meters, gps_accuracy_meters, justification_category, justification_note, review_status, reviewer_remarks, created_at"
+      )
+      .in("employee_id", directReportIds)
+      .order("created_at", { ascending: false })
+      .limit(50);
+
+    geofenceExceptions = ((rawGeofenceExceptions ?? []) as Array<Record<string, unknown>>).map(
+      (row) => {
+        const empId = String(row.employee_id);
+        const empMeta = directReportNameById.get(empId);
+        return {
+          id: String(row.id),
+          attendanceLogId: String(row.attendance_log_id),
+          employeeId: empId,
+          employeeName: empMeta?.name ?? "Direct Report",
+          jobTitle: empMeta?.jobTitle ?? "Employee",
+          distanceMeters: Number(row.distance_meters ?? 0),
+          allowedRadiusMeters: Number(row.allowed_radius_meters ?? 200),
+          gpsAccuracyMeters:
+            row.gps_accuracy_meters != null ? Number(row.gps_accuracy_meters) : null,
+          justificationCategory: String(row.justification_category ?? "other"),
+          justificationNote: String(row.justification_note ?? ""),
+          reviewStatus: String(row.review_status ?? "pending_tl_review") as
+            | "pending_tl_review"
+            | "validated"
+            | "escalated_ir",
+          reviewerRemarks: (row.reviewer_remarks as string | null) ?? null,
+          createdAt: String(row.created_at),
+        };
+      }
+    );
+
     const { data: rawOffboarding } = await admin
       .from("offboarding_cases")
       .select(
@@ -797,6 +854,7 @@ export default async function EmployeeTeamPage({
             pendingApprovals={pendingApprovals}
             pendingUndertimes={pendingUndertimes}
             filedIncidents={filedIncidents}
+            geofenceExceptions={geofenceExceptions}
             technicalInterviews={technicalInterviews}
             teamOffboardingCases={teamOffboardingCases}
             initialTab={initialTab}

@@ -17,7 +17,7 @@ import {
 } from "@/lib/hybrid-schedule";
 
 export const metadata = {
-  title: "Schedules & Work Models | Kayod HR",
+  title: "Schedules & Work Models",
   description: "Manage employee shifts, onsite days, and hybrid arrangements",
 };
 

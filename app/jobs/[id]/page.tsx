@@ -66,11 +66,11 @@ export async function generateMetadata({
 
   if (!job) {
     return {
-      title: "Job Not Found | Kayod",
+      title: "Job Not Found",
     };
   }
 
-  const title = job.company_name ? `${job.title} at ${job.company_name} | Kayod` : `${job.title} | Kayod`;
+  const title = job.company_name ? `${job.title} at ${job.company_name}` : job.title;
   const description =
     truncateDescription(job.description, 160) ||
     `Apply for ${job.title}${job.company_name ? ` at ${job.company_name}` : ""} on Kayod.`;
@@ -79,7 +79,7 @@ export async function generateMetadata({
     title,
     description,
     openGraph: {
-      title,
+      title: `Kayod - ${title}`,
       description,
       url: getAppUrl(`/jobs/${id}`),
       type: "article",

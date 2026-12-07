@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { PageHeroHeader } from "@/components/ui/option-b-surfaces";
 import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
 import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
+import { Pagination, paginateItems, DEFAULT_PAGE_SIZE } from "@/components/ui/Pagination";
 import {
   createPreApprovedOvertimeAction,
   reviewAttendanceCorrectionAction,
@@ -48,6 +49,7 @@ export type AttendanceRow = {
     | "remote_verified"
     | "outside_zone"
     | "location_unverified";
+  geofenceReviewStatus?: "pending_tl_review" | "validated" | "escalated_ir" | null;
   flagReason: string | null;
   isOvertime?: boolean;
   outsideApprovedWindow?: boolean;
@@ -118,7 +120,38 @@ type Props = {
 };
 
 // ─── Zone Badge ───────────────────────────────────────────────────────────────
-function ZoneBadge({ status }: { status: AttendanceRow["zoneStatus"] }) {
+function ZoneBadge({
+  status,
+  reviewStatus,
+}: {
+  status: AttendanceRow["zoneStatus"];
+  reviewStatus?: AttendanceRow["geofenceReviewStatus"];
+}) {
+  if (reviewStatus === "validated") {
+    return (
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+        <span className="h-1.5 w-1.5 rounded-full shrink-0 bg-emerald-500" />
+        Geofence Verified / Excused
+      </span>
+    );
+  }
+  if (reviewStatus === "pending_tl_review") {
+    return (
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+        <span className="h-1.5 w-1.5 rounded-full shrink-0 bg-amber-500" />
+        Pending TL Review
+      </span>
+    );
+  }
+  if (reviewStatus === "escalated_ir") {
+    return (
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+        <span className="h-1.5 w-1.5 rounded-full shrink-0 bg-rose-500" />
+        Escalated IR
+      </span>
+    );
+  }
+
   const map: Record<
     AttendanceRow["zoneStatus"],
     { label: string; cls: string; dot: string }
@@ -255,6 +288,7 @@ export default function HRAttendanceClient({
   const [search, setSearch] = useState("");
   const [flaggedOnly, setFlaggedOnly] = useState(false);
   const [todayOnly, setTodayOnly] = useState(hasTodayLogs);
+  const [logsPage, setLogsPage] = useState(1);
   const [activeTab, setActiveTab] = useState<
     "logs" | "overtime" | "undertime" | "corrections"
   >("logs");
@@ -653,7 +687,10 @@ export default function HRAttendanceClient({
               type="text"
               placeholder="Search employee name or role..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setLogsPage(1);
+              }}
               className="w-full rounded-xl border border-[#1E1B4B]/10 bg-white pl-9 pr-4 py-2 text-xs font-medium text-text-main outline-none focus:border-[#1E1B4B] transition-colors"
             />
           </div>
@@ -663,7 +700,10 @@ export default function HRAttendanceClient({
               <div className="inline-flex rounded-xl border border-[#1E1B4B]/10 bg-[#F5F6FB] p-0.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() => setTodayOnly(true)}
+                  onClick={() => {
+                    setTodayOnly(true);
+                    setLogsPage(1);
+                  }}
                   className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                     todayOnly
                       ? "bg-white text-slate-900 shadow-xs"
@@ -674,7 +714,10 @@ export default function HRAttendanceClient({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTodayOnly(false)}
+                  onClick={() => {
+                    setTodayOnly(false);
+                    setLogsPage(1);
+                  }}
                   className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                     !todayOnly
                       ? "bg-white text-slate-900 shadow-xs"
@@ -688,7 +731,10 @@ export default function HRAttendanceClient({
               <button
                 id="attendance-flagged-toggle"
                 type="button"
-                onClick={() => setFlaggedOnly((p) => !p)}
+                onClick={() => {
+                  setFlaggedOnly((p) => !p);
+                  setLogsPage(1);
+                }}
                 className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-all whitespace-nowrap ${
                   flaggedOnly
                     ? "border-rose-300 bg-rose-50 text-rose-700 shadow-sm ring-1 ring-rose-300"
@@ -1056,7 +1102,7 @@ export default function HRAttendanceClient({
                 </td>
               </tr>
             ) : (
-              filtered.map((row) => (
+              paginateItems(filtered, logsPage, DEFAULT_PAGE_SIZE).map((row) => (
                 <tr
                   key={row.id}
                   className={`group transition-colors hover:bg-surface-bg/60 ${
@@ -1220,7 +1266,10 @@ export default function HRAttendanceClient({
 
                   {/* Zone Status Badge */}
                   <td className="px-4 py-3.5 whitespace-nowrap">
-                    <ZoneBadge status={row.zoneStatus} />
+                    <ZoneBadge
+                      status={row.zoneStatus}
+                      reviewStatus={row.geofenceReviewStatus}
+                    />
                   </td>
 
                   {/* Flag Reason */}
@@ -1242,26 +1291,16 @@ export default function HRAttendanceClient({
           </tbody>
         </table>
 
-        {/* Footer row count */}
+        {/* Pagination footer */}
         {filtered.length > 0 && (
-          <div className="border-t border-border px-5 py-3 text-[11px] text-text-muted flex items-center justify-between">
-            <span>
-              Showing{" "}
-              <span className="font-semibold text-text-main">
-                {filtered.length}
-              </span>{" "}
-              of{" "}
-              <span className="font-semibold text-text-main">{rows.length}</span>{" "}
-              records
-            </span>
-            {flaggedOnly && (
-              <span className="inline-flex items-center gap-1 text-rose-600 font-semibold">
-                <span className="material-symbols-outlined text-[13px]">
-                  filter_alt
-                </span>
-                Flagged filter active
-              </span>
-            )}
+          <div className="px-5 pb-4">
+            <Pagination
+              currentPage={logsPage}
+              totalItems={filtered.length}
+              pageSize={DEFAULT_PAGE_SIZE}
+              onPageChange={setLogsPage}
+              itemLabel="logs"
+            />
           </div>
         )}
       </WorkspaceCard>

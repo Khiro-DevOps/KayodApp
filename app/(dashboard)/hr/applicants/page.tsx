@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
+
+export const metadata: Metadata = {
+  title: "Applicants",
+};
 import { getAdminClient } from "@/lib/supabase/admin";
 import { requireHrPermission } from "@/lib/rbac/server";
 import { enforceOfferExpirationIfLapsed } from "@/app/actions/offers";

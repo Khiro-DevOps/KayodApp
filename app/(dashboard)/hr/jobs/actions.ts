@@ -5,7 +5,7 @@ import { getAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { invalidateStaleMatchScores } from "@/lib/matching-cache";
-import { type OfferLetterSettings } from "@/lib/docuseal";
+import { type OfferLetterSettings } from "@/lib/offer-letter-ph-utils";
 import {
   buildSuggestedRolePolicies,
   mergePolicyTagsIntoRolePolicies,

@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
+
+export const metadata: Metadata = {
+  title: "Tailor Resume",
+};
 import { redirect, notFound } from "next/navigation";
 import PageContainer from "@/components/ui/page-container";
 import type { JobListing, Resume, TailoredResume } from "@/lib/types";

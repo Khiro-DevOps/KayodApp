@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import type { Profile, Employee, OfficeBranch, EmployeeRemoteResidence, Department } from "@/lib/types";
 import { WorkspaceCard } from "@/components/hr/WorkspaceCard";
 import { PortalHeroBanner } from "@/components/pwa/PortalHeroBanner";
+import { PwaSignOutButton } from "@/components/layout/pwa-shell";
 import { resolveEmployeeSourceOfTruth } from "@/lib/work-arrangement";
 import WfhResidenceCard from "./WfhResidenceCard";
 
@@ -138,30 +139,34 @@ export default function EmployeeProfileView({
       <PortalHeroBanner
         title={`${profile?.first_name ?? ""} ${profile?.last_name ?? ""}`.trim() || "Employee Profile"}
         subtitle={profile?.email ?? ""}
+        keepBadgeRightOnMobile
         avatar={
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-white/20 bg-white/15 text-xl font-extrabold text-white">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/20 bg-white/15 text-lg font-extrabold text-white sm:h-14 sm:w-14 sm:text-xl">
             {profile?.first_name ? profile.first_name.charAt(0).toUpperCase() : "E"}
           </div>
         }
         badge={
-          <span className="inline-flex w-fit items-center rounded-full border border-white/20 bg-white/15 px-3.5 py-1 text-xs font-semibold text-white">
-            {resolvedPosition} · {resolvedDepartment}
-          </span>
+          <div className="flex flex-col items-end gap-2">
+            <span className="inline-flex max-w-[170px] sm:max-w-none truncate w-fit items-center rounded-full border border-white/20 bg-white/15 px-3 py-1 text-[11px] font-semibold text-white sm:px-3.5 sm:text-xs">
+              {resolvedPosition} · {resolvedDepartment}
+            </span>
+            <PwaSignOutButton variant="banner" className="whitespace-nowrap" />
+          </div>
         }
       />
 
       {/* Two-Column Desktop Layout */}
-      <div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-12 items-start min-w-0">
+      <div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-12 items-stretch min-w-0">
         {/* Left (lg:col-span-5): Editable Personal Details */}
-        <WorkspaceCard variant="glass" className="lg:col-span-5 space-y-4 p-5 sm:p-6 min-w-0">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <WorkspaceCard variant="glass" className="lg:col-span-5 flex flex-col space-y-4 p-5 sm:p-6 min-w-0 h-full">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
             <h2 className="text-base font-bold text-[#1E1B4B]">Personal Details</h2>
-            <span className="rounded-full bg-indigo-50 border border-indigo-100 px-2.5 py-1 text-[11px] font-semibold text-[#1E1B4B]">
+            <span className="whitespace-nowrap shrink-0 inline-flex items-center rounded-full bg-indigo-50 border border-indigo-100 px-2.5 py-1 text-xs font-semibold text-[#1E1B4B]">
               Editable
             </span>
           </div>
 
-          <form onSubmit={handleSubmitPersonal} className="space-y-4">
+          <form onSubmit={handleSubmitPersonal} className="flex flex-1 flex-col gap-4">
             <div className="space-y-1.5">
               <label className="block text-xs font-semibold text-gray-700">Phone Number</label>
               <input
@@ -184,18 +189,18 @@ export default function EmployeeProfileView({
               />
             </div>
 
-            <div className="space-y-1.5">
+            <div className="flex-1 flex flex-col space-y-1.5">
               <label className="block text-xs font-semibold text-gray-700">Personal Bio / Notes</label>
               <textarea
-                rows={3}
+                rows={4}
                 value={bio}
                 onChange={(e) => setBio(e.target.value)}
                 placeholder="Brief bio or emergency notes..."
-                className="w-full rounded-xl border border-indigo-100 bg-white px-3.5 py-2.5 text-sm text-gray-900 outline-none transition-all focus:border-[#1E1B4B] focus:ring-2 focus:ring-[#1E1B4B]/15"
+                className="w-full flex-1 min-h-[104px] rounded-xl border border-indigo-100 bg-white px-3.5 py-2.5 text-sm text-gray-900 outline-none transition-all focus:border-[#1E1B4B] focus:ring-2 focus:ring-[#1E1B4B]/15"
               />
             </div>
 
-            <div className="pt-1 flex justify-end">
+            <div className="mt-auto pt-1 flex justify-end">
               <button
                 type="submit"
                 disabled={loading}
@@ -208,12 +213,12 @@ export default function EmployeeProfileView({
         </WorkspaceCard>
 
         {/* Right (lg:col-span-7): HR-Assigned Employment Details & Work/Compensation Summary */}
-        <WorkspaceCard variant="glass" className="lg:col-span-7 space-y-5 p-5 sm:p-6 min-w-0">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <WorkspaceCard variant="glass" className="lg:col-span-7 flex flex-col space-y-5 p-5 sm:p-6 min-w-0 h-full">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
             <h2 className="text-base font-bold text-[#1E1B4B]">
               HR-Assigned Employment &amp; Work Parameters
             </h2>
-            <span className="flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+            <span className="whitespace-nowrap shrink-0 inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-600">
               <span className="material-symbols-outlined text-[13px]">lock</span>
               Managed by HR
             </span>

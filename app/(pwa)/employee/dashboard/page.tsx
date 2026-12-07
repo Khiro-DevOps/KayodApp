@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import Link from "next/link";
+
+export const metadata: Metadata = {
+  title: "Dashboard",
+};
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { Palmtree, Banknote, Calendar, CheckCircle2, ClipboardCheck, ShieldAlert } from "lucide-react";
@@ -13,6 +18,11 @@ import {
   resolveDailyWorkModel,
   resolveEmployeeSourceOfTruth,
 } from "@/lib/work-arrangement";
+import {
+  DAYS_FULL,
+  normalizeDaysToFull,
+  parseHybridScheduleNotes,
+} from "@/lib/hybrid-schedule";
 import PageContainer from "@/components/ui/page-container";
 import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
 import { PortalHeroBanner, PortalHeroStatTile } from "@/components/pwa/PortalHeroBanner";
@@ -79,9 +89,11 @@ export default async function EmployeeDashboardPage({
 
   const { data: employee } = await admin
     .from("employees")
-    .select("id, job_title, work_mode, work_days, departments(name)")
+    .select("*, departments(name)")
     .eq("profile_id", user.id)
     .eq("employment_status", "active")
+    .order("created_at", { ascending: false })
+    .limit(1)
     .maybeSingle();
 
   if (profile && profile.role !== "employee" && !employee) {
@@ -151,8 +163,12 @@ export default async function EmployeeDashboardPage({
     );
   }
 
-  const currentYear = new Date().getFullYear();
-  const [ledgerBalanceResult, balanceResult, payslipResult, leaveResult, timeLogResult, onboardingResult, linkedJob, latestScheduleResult, openNteResult] = await Promise.all([
+  const todayPhtStr = new Date().toLocaleDateString("en-CA", {
+    timeZone: "Asia/Manila",
+  });
+  const currentYear =
+    Number.parseInt(todayPhtStr.slice(0, 4), 10) || new Date().getFullYear();
+  const [ledgerBalanceResult, balanceResult, payslipResult, leaveResult, timeLogResult, onboardingResult, linkedJob, latestScheduleResult, openNteResult, todayOverrideResult] = await Promise.all([
     admin
       .from("employee_leave_balances")
       .select("id, leave_type, year, entitled_days, used_days, pending_days, eligibility, is_active")
@@ -190,13 +206,23 @@ export default async function EmployeeDashboardPage({
     getJobPostingPositionForProfile(user.id),
     admin
       .from("schedules")
-      .select("notes")
+      .select("notes, work_days, mon, tue, wed, thu, fri, sat, sun")
       .eq("employee_id", employee.id)
       .eq("is_published", true)
       .order("week_start", { ascending: false })
       .order("updated_at", { ascending: false })
       .limit(1)
-      .maybeSingle(),
+      .maybeSingle<{
+        notes?: string | null;
+        work_days?: string[] | null;
+        mon?: string | null;
+        tue?: string | null;
+        wed?: string | null;
+        thu?: string | null;
+        fri?: string | null;
+        sat?: string | null;
+        sun?: string | null;
+      }>(),
     admin
       .from("incident_reports")
       .select("id, case_number, offense_category, nte_deadline_at")
@@ -210,6 +236,12 @@ export default async function EmployeeDashboardPage({
         offense_category: string;
         nte_deadline_at: string | null;
       }>(),
+    admin
+      .from("employee_work_mode_overrides")
+      .select("override_mode")
+      .eq("employee_id", employee.id)
+      .eq("effective_date", todayPhtStr)
+      .maybeSingle<{ override_mode?: string | null }>(),
   ]);
 
   const sourceOfTruth = resolveEmployeeSourceOfTruth({
@@ -233,13 +265,55 @@ export default async function EmployeeDashboardPage({
       : null,
   });
 
-  const todayWorkModel = resolveDailyWorkModel({
-    contractWorkSetup: sourceOfTruth.workSetup,
-    schedule: {
-      notes: latestScheduleResult.data?.notes ?? null,
-      work_days: Array.isArray(employee.work_days) ? employee.work_days : null,
-    },
-  });
+  const publishedSchedule = latestScheduleResult.data;
+  const parsedHybrid = parseHybridScheduleNotes(publishedSchedule?.notes);
+  const fallbackOnsiteDays: string[] = Array.isArray(employee.hybrid_onsite_days)
+    ? normalizeDaysToFull(employee.hybrid_onsite_days as string[])
+    : Array.isArray(employee.work_days)
+      ? normalizeDaysToFull(employee.work_days as string[])
+      : ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
+  const hybridOnsiteDays = parsedHybrid ? parsedHybrid.onsiteDays : fallbackOnsiteDays;
+  const hybridWfhDays = parsedHybrid
+    ? parsedHybrid.wfhDays
+    : sourceOfTruth.workSetup === "hybrid"
+      ? DAYS_FULL.slice(0, 5).filter((d) => !hybridOnsiteDays.includes(d))
+      : [];
+
+  const overrideModeNormalized = todayOverrideResult.data?.override_mode
+    ?.trim()
+    .toLowerCase();
+  const validTodayOverride =
+    overrideModeNormalized === "onsite" || overrideModeNormalized === "wfh"
+      ? (overrideModeNormalized as "onsite" | "wfh")
+      : null;
+
+  const todayWorkModel =
+    validTodayOverride ??
+    resolveDailyWorkModel({
+      contractWorkSetup: sourceOfTruth.workSetup,
+      schedule: {
+        mon: publishedSchedule?.mon ?? null,
+        tue: publishedSchedule?.tue ?? null,
+        wed: publishedSchedule?.wed ?? null,
+        thu: publishedSchedule?.thu ?? null,
+        fri: publishedSchedule?.fri ?? null,
+        sat: publishedSchedule?.sat ?? null,
+        sun: publishedSchedule?.sun ?? null,
+        notes: publishedSchedule?.notes ?? null,
+        onsite_days: hybridOnsiteDays,
+        wfh_days: hybridWfhDays,
+        work_days:
+          Array.isArray(publishedSchedule?.work_days) &&
+          publishedSchedule.work_days.length > 0
+            ? publishedSchedule.work_days
+            : Array.isArray(employee.work_days)
+              ? (employee.work_days as string[])
+              : null,
+        daily_work_modes:
+          (employee.daily_work_modes as Record<string, string> | null) ?? null,
+      },
+      date: new Date(`${todayPhtStr}T12:00:00+08:00`),
+    });
 
   const onboardingProgress = onboardingResult.success ? onboardingResult.data ?? null : null;
 
@@ -459,7 +533,7 @@ export default async function EmployeeDashboardPage({
                       {item.requirement.document_name}
                     </span>
                     <span
-                      className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${badge.className}`}
+                      className={`whitespace-nowrap shrink-0 inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${badge.className}`}
                     >
                       {badge.label}
                     </span>
@@ -470,83 +544,110 @@ export default async function EmployeeDashboardPage({
           </SurfaceCard>
         )}
 
-        <section className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr] min-w-0 items-start">
-          <div className="grid gap-6 sm:grid-cols-2 min-w-0">
-            <SurfaceCard>
-              <div className="flex items-center justify-between gap-2">
-                <CardLabel>LEAVE BALANCE</CardLabel>
-                <WorkspaceIconBadge tone="indigo">
-                  <Palmtree className="w-5 h-5" />
-                </WorkspaceIconBadge>
-              </div>
-              <div className="mt-4 flex items-end justify-between gap-4">
+        <section className="grid gap-4 md:gap-6 xl:grid-cols-[1.05fr_0.95fr] min-w-0 items-start">
+          {/* Left Column: Leave Balance + Next Payslip, then Quick Actions */}
+          <div className="space-y-4 md:space-y-6 min-w-0">
+            <div className="grid gap-4 md:gap-6 sm:grid-cols-2 items-stretch min-w-0">
+              <SurfaceCard className="h-full flex flex-col justify-between">
                 <div>
-                  <p className="text-4xl font-semibold tracking-tight text-text-primary">{totalLeaveRemaining}</p>
-                  <p className="mt-1 text-sm text-text-secondary">days remaining across your balance types</p>
-                </div>
-                <span className="rounded-full bg-[#E9E5FF] px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#2d2b68]">
-                  {balances.length > 0 ? `${balances.length} types` : "No record"}
-                </span>
-              </div>
-
-              <div className="mt-5 flex flex-wrap gap-2">
-                {balances.length > 0 ? (
-                  balances.map((balance) => (
-                    <span
-                      key={balance.id}
-                      className="inline-flex items-center gap-2 rounded-full border border-[#e6e4f0] bg-[#f7f6fc] px-3 py-1.5 text-xs font-medium text-text-secondary"
-                    >
-                      <span className="capitalize">{balance.leave_type.replace("_", " ")}</span>
-                      <span className="text-text-primary">{balance.remaining}</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <CardLabel>LEAVE BALANCE</CardLabel>
+                    <WorkspaceIconBadge tone="indigo">
+                      <Palmtree className="w-5 h-5" />
+                    </WorkspaceIconBadge>
+                  </div>
+                  <div className="mt-4 flex items-end justify-between gap-4">
+                    <div>
+                      <p className="text-4xl font-semibold tracking-tight text-text-primary">{totalLeaveRemaining}</p>
+                      <p className="mt-1 text-sm text-text-secondary">days remaining across your balance types</p>
+                    </div>
+                    <span className="whitespace-nowrap shrink-0 inline-flex items-center rounded-full bg-[#E9E5FF] px-2.5 py-1 text-xs font-semibold uppercase tracking-[0.08em] text-[#2d2b68]">
+                      {balances.length > 0 ? `${balances.length} types` : "No record"}
                     </span>
-                  ))
+                  </div>
+                </div>
+
+                <div className="mt-5 flex flex-wrap gap-2">
+                  {balances.length > 0 ? (
+                    balances.map((balance) => (
+                      <span
+                        key={balance.id}
+                        className="whitespace-nowrap shrink-0 inline-flex items-center gap-2 rounded-full border border-[#e6e4f0] bg-[#f7f6fc] px-2.5 py-1 text-xs font-medium text-text-secondary"
+                      >
+                        <span className="capitalize">{balance.leave_type.replace("_", " ")}</span>
+                        <span className="text-text-primary">{balance.remaining}</span>
+                      </span>
+                    ))
+                  ) : (
+                    <div className="w-full flex items-center justify-between">
+                      <p className="text-sm text-text-secondary">No leave balance record is available yet.</p>
+                      <span className="whitespace-nowrap shrink-0 inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-800">0 Days</span>
+                    </div>
+                  )}
+                </div>
+              </SurfaceCard>
+
+              <SurfaceCard className="h-full flex flex-col justify-between">
+                <div className="flex items-center justify-between gap-2">
+                  <CardLabel>NEXT PAYSLIP</CardLabel>
+                  <WorkspaceIconBadge tone="emerald">
+                    <Banknote className="w-5 h-5" />
+                  </WorkspaceIconBadge>
+                </div>
+                {latestPayslip?.payroll_periods ? (
+                  <div className="mt-4 space-y-4">
+                    <div className="flex items-start justify-between gap-4">
+                      <div>
+                        <p className="text-lg font-semibold text-text-primary">
+                          {formatShortDate(latestPayslip.payroll_periods.pay_date)}
+                        </p>
+                        <p className="mt-1 text-sm text-text-secondary">
+                          {formatShortDate(latestPayslip.payroll_periods.period_start)} to {formatShortDate(latestPayslip.payroll_periods.period_end)}
+                        </p>
+                      </div>
+                      <span className={`whitespace-nowrap shrink-0 inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold uppercase tracking-[0.08em] ${PAYROLL_STATUS_COLORS[latestPayslip.status]}`}>
+                        {latestPayslip.status.replace("_", " ")}
+                      </span>
+                    </div>
+
+                    <div className="rounded-2xl border border-[#e6e4f0] bg-[#f7f6fc] px-4 py-3">
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-text-secondary">Net pay</p>
+                      <p className="mt-1 text-2xl font-semibold text-text-primary">{formatPeso(Number(latestPayslip.net_pay))}</p>
+                      <p className="mt-1 text-sm text-text-secondary">Payroll processed by HR and saved to your record.</p>
+                    </div>
+                  </div>
                 ) : (
-                  <div className="w-full flex items-center justify-between">
-                    <p className="text-sm text-text-secondary">No leave balance record is available yet.</p>
-                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-800">0 Days</span>
+                  <div className="mt-4 bg-gradient-to-br from-gray-50 to-purple-50/30 border border-gray-100 rounded-2xl p-4 text-sm text-text-secondary">
+                    No payslip has been generated yet.
                   </div>
                 )}
-              </div>
-            </SurfaceCard>
+              </SurfaceCard>
+            </div>
 
             <SurfaceCard>
-              <div className="flex items-center justify-between gap-2">
-                <CardLabel>NEXT PAYSLIP</CardLabel>
-                <WorkspaceIconBadge tone="emerald">
-                  <Banknote className="w-5 h-5" />
-                </WorkspaceIconBadge>
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <CardLabel>Quick Actions</CardLabel>
+                  <p className="mt-1 text-sm text-text-secondary">Move straight to the most common employee tasks.</p>
+                </div>
               </div>
-              {latestPayslip?.payroll_periods ? (
-                <div className="mt-4 space-y-4">
-                  <div className="flex items-start justify-between gap-4">
-                    <div>
-                      <p className="text-lg font-semibold text-text-primary">
-                        {formatShortDate(latestPayslip.payroll_periods.pay_date)}
-                      </p>
-                      <p className="mt-1 text-sm text-text-secondary">
-                        {formatShortDate(latestPayslip.payroll_periods.period_start)} to {formatShortDate(latestPayslip.payroll_periods.period_end)}
-                      </p>
-                    </div>
-                    <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] ${PAYROLL_STATUS_COLORS[latestPayslip.status]}`}>
-                      {latestPayslip.status.replace("_", " ")}
-                    </span>
-                  </div>
 
-                  <div className="rounded-2xl border border-[#e6e4f0] bg-[#f7f6fc] px-4 py-3">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-text-secondary">Net pay</p>
-                    <p className="mt-1 text-2xl font-semibold text-text-primary">{formatPeso(Number(latestPayslip.net_pay))}</p>
-                    <p className="mt-1 text-sm text-text-secondary">Payroll processed by HR and saved to your record.</p>
-                  </div>
-                </div>
-              ) : (
-                <div className="mt-4 bg-gradient-to-br from-gray-50 to-purple-50/30 border border-gray-100 rounded-2xl p-4 text-sm text-text-secondary">
-                  No payslip has been generated yet.
-                </div>
-              )}
+              <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <ActionTile href="/employee/leaves/new" icon="event_available" title="File leave" subtitle="Start a request" />
+                <ActionTile href="/employee/payslips" icon="payments" title="View payslip" subtitle="My statements" />
+                <ActionTile href="/employee/profile" icon="person" title="My profile" subtitle="Update details" />
+                <ActionTile
+                  href="/employee/schedule"
+                  icon="history"
+                  title="Time history"
+                  subtitle={latestTimeLog ? `${latestTimeLog.punch_type === "in" ? "Clocked in" : "Clocked out"} ${new Date(latestTimeLog.punched_at).toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit" })}` : "Attendance view"}
+                />
+              </div>
             </SurfaceCard>
           </div>
 
-          <div className="grid gap-6 min-w-0">
+          {/* Right Column: Need Help, Upcoming Meeting, Recent Activity */}
+          <div className="space-y-4 md:space-y-6 min-w-0">
             <SurfaceCard>
               <CardLabel>NEED HELP</CardLabel>
               <div className="mt-4 space-y-3">
@@ -569,10 +670,10 @@ export default async function EmployeeDashboardPage({
                 <div className="mt-4 space-y-3">
                   <div className="rounded-2xl border border-indigo-100 bg-[#fbfaff] p-4 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="inline-flex rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-bold text-[#1C1A4E]">
+                      <span className="whitespace-nowrap shrink-0 inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-bold text-[#1C1A4E]">
                         {formatInterviewType(nextConfirmedMeeting.interview_type)}
                       </span>
-                      <span className="inline-flex rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+                      <span className="whitespace-nowrap shrink-0 inline-flex items-center rounded-full border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600">
                         {formatModality(nextConfirmedMeeting.modality ?? nextConfirmedMeeting.meeting_type)}
                       </span>
                     </div>
@@ -646,77 +747,54 @@ export default async function EmployeeDashboardPage({
                 </div>
               )}
             </SurfaceCard>
-          </div>
-        </section>
 
-        <section className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr] min-w-0 items-start">
-          <SurfaceCard>
-            <div className="flex items-center justify-between gap-4">
-              <div>
-                <CardLabel>Quick Actions</CardLabel>
-                <p className="mt-1 text-sm text-text-secondary">Move straight to the most common employee tasks.</p>
-              </div>
-            </div>
-
-            <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <ActionTile href="/employee/leaves/new" icon="event_available" title="File leave" subtitle="Start a request" />
-              <ActionTile href="/employee/payslips" icon="payments" title="View payslip" subtitle="My statements" />
-              <ActionTile href="/employee/profile" icon="person" title="My profile" subtitle="Update details" />
-              <ActionTile
-                href="/employee/schedule"
-                icon="history"
-                title="Time history"
-                subtitle={latestTimeLog ? `${latestTimeLog.punch_type === "in" ? "Clocked in" : "Clocked out"} ${new Date(latestTimeLog.punched_at).toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit" })}` : "Attendance view"}
-              />
-            </div>
-          </SurfaceCard>
-
-          <SurfaceCard>
-            <div className="flex items-center justify-between gap-4">
-              <div>
-                <CardLabel>Recent Activity</CardLabel>
-                <p className="mt-1 text-sm text-text-secondary">Latest leave requests from your record.</p>
-              </div>
-              <Link href="/employee/leaves" className="text-sm font-medium text-[#2d2b68] transition-colors hover:text-[#4a4880]">
-                View all
-              </Link>
-            </div>
-
-            <div className="mt-5 space-y-3">
-              {recentLeaves.length > 0 ? (
-                recentLeaves.map((leave) => (
-                  <div
-                    key={leave.id}
-                    className="flex items-start justify-between gap-4 rounded-2xl border border-[#e6e4f0] bg-[#fbfaff] px-4 py-3"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-text-primary capitalize">
-                        {leave.leave_type.replace("_", " ")} leave
-                      </p>
-                      <p className="mt-1 text-sm text-text-secondary">
-                        {formatShortDate(leave.start_date)} to {formatShortDate(leave.end_date)} · {leave.total_days} day{leave.total_days !== 1 ? "s" : ""}
-                      </p>
-                    </div>
-                    <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] ${LEAVE_STATUS_COLORS[leave.status]}`}>
-                      {leave.status}
-                    </span>
-                  </div>
-                ))
-              ) : (
-                <div className="rounded-2xl border border-dashed border-[#e6e4f0] bg-[#fbfaff] px-4 py-6 text-sm text-text-secondary">
-                  No leave requests yet.
+            <SurfaceCard>
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <CardLabel>Recent Activity</CardLabel>
+                  <p className="mt-1 text-sm text-text-secondary">Latest leave requests from your record.</p>
                 </div>
-              )}
-            </div>
-          </SurfaceCard>
+                <Link href="/employee/leaves" className="text-sm font-medium text-[#2d2b68] transition-colors hover:text-[#4a4880]">
+                  View all
+                </Link>
+              </div>
+
+              <div className="mt-5 space-y-3">
+                {recentLeaves.length > 0 ? (
+                  recentLeaves.map((leave) => (
+                    <div
+                      key={leave.id}
+                      className="flex items-start justify-between gap-4 rounded-2xl border border-[#e6e4f0] bg-[#fbfaff] px-4 py-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-text-primary capitalize">
+                          {leave.leave_type.replace("_", " ")} leave
+                        </p>
+                        <p className="mt-1 text-sm text-text-secondary">
+                          {formatShortDate(leave.start_date)} to {formatShortDate(leave.end_date)} · {leave.total_days} day{leave.total_days !== 1 ? "s" : ""}
+                        </p>
+                      </div>
+                      <span className={`whitespace-nowrap shrink-0 inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold uppercase tracking-[0.08em] ${LEAVE_STATUS_COLORS[leave.status]}`}>
+                        {leave.status}
+                      </span>
+                    </div>
+                  ))
+                ) : (
+                  <div className="rounded-2xl border border-dashed border-[#e6e4f0] bg-[#fbfaff] px-4 py-6 text-sm text-text-secondary">
+                    No leave requests yet.
+                  </div>
+                )}
+              </div>
+            </SurfaceCard>
+          </div>
         </section>
       </div>
     </PageContainer>
   );
 }
 
-function SurfaceCard({ children }: { children: ReactNode }) {
-  return <WorkspaceCard variant="glass" className="p-5 sm:p-6 min-w-0">{children}</WorkspaceCard>;
+function SurfaceCard({ children, className = "" }: { children: ReactNode; className?: string }) {
+  return <WorkspaceCard variant="glass" className={`p-5 sm:p-6 min-w-0 ${className}`}>{children}</WorkspaceCard>;
 }
 
 function CardLabel({ children }: { children: ReactNode }) {

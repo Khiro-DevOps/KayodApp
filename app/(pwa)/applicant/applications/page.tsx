@@ -13,7 +13,7 @@ import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard
 import { PortalHeroBanner, PortalHeroStatTile } from "@/components/pwa/PortalHeroBanner";
 
 export const metadata = {
-  title: "My Applications | Kayod Platform",
+  title: "My Applications",
   description: "Track and manage your active and past job applications.",
 };
 

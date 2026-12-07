@@ -4,24 +4,30 @@ import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import type * as Leaflet from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { KAYOD_TILE_LAYER, createKayodMapPinIcon } from "@/lib/kayod-map-theme";
+import {
+  KAYOD_GEOFENCE_STYLE,
+  createKayodGpsDotIcon,
+  createKayodWorkzonePinIcon,
+} from "@/lib/kayod-map-theme";
 
 // Dynamically import Leaflet Map to bypass SSR
 const MapContainer = dynamic(() => import("react-leaflet").then((m) => m.MapContainer), { ssr: false });
-const TileLayer = dynamic(() => import("react-leaflet").then((m) => m.TileLayer), { ssr: false });
+const KayodTileLayer = dynamic(() => import("@/components/maps/KayodTileLayer"), { ssr: false });
+const FitWorkzoneBounds = dynamic(() => import("@/components/maps/FitWorkzoneBounds"), { ssr: false });
+const Circle = dynamic(() => import("react-leaflet").then((m) => m.Circle), { ssr: false });
 const Marker = dynamic(() => import("react-leaflet").then((m) => m.Marker), { ssr: false });
 const Popup = dynamic(() => import("react-leaflet").then((m) => m.Popup), { ssr: false });
 
 function useLeafletIcons() {
   const [icons, setIcons] = useState<{
-    officeIcon?: Leaflet.DivIcon;
-    userIcon?: Leaflet.DivIcon;
+    workzoneIcon?: Leaflet.DivIcon;
+    gpsDotIcon?: Leaflet.DivIcon;
   }>({});
 
   useEffect(() => {
     setIcons({
-      officeIcon: createKayodMapPinIcon("branch"),
-      userIcon: createKayodMapPinIcon("employee"),
+      workzoneIcon: createKayodWorkzonePinIcon(),
+      gpsDotIcon: createKayodGpsDotIcon(),
     });
   }, []);
 
@@ -31,11 +37,16 @@ function useLeafletIcons() {
 interface WorkspaceMapProps {
   targetLocation: { lat: number; lng: number; label: string };
   userLocation: { lat: number; lng: number } | null;
+  allowedRadiusMeters?: number;
 }
 
-export default function WorkspaceMap({ targetLocation, userLocation }: WorkspaceMapProps) {
+export default function WorkspaceMap({
+  targetLocation,
+  userLocation,
+  allowedRadiusMeters,
+}: WorkspaceMapProps) {
   const [mounted, setMounted] = useState(false);
-  const { officeIcon, userIcon } = useLeafletIcons();
+  const { workzoneIcon, gpsDotIcon } = useLeafletIcons();
 
   useEffect(() => {
     setMounted(true);
@@ -50,6 +61,7 @@ export default function WorkspaceMap({ targetLocation, userLocation }: Workspace
   }
 
   const mapCenter: [number, number] = [targetLocation.lat, targetLocation.lng];
+  const radiusMeters = allowedRadiusMeters || 200;
 
   return (
     <div className="relative h-full w-full">
@@ -60,25 +72,45 @@ export default function WorkspaceMap({ targetLocation, userLocation }: Workspace
         className="kayod-leaflet-map z-0 h-full w-full"
         style={{ height: "100%", width: "100%" }}
       >
-        <TileLayer
-          attribution={KAYOD_TILE_LAYER.attribution}
-          url={KAYOD_TILE_LAYER.url}
-          subdomains={KAYOD_TILE_LAYER.subdomains}
-          maxZoom={KAYOD_TILE_LAYER.maxZoom}
+        <KayodTileLayer />
+        <FitWorkzoneBounds
+          workLat={targetLocation.lat}
+          workLng={targetLocation.lng}
+          radiusMeters={radiusMeters}
+          userLat={userLocation?.lat ?? null}
+          userLng={userLocation?.lng ?? null}
         />
 
-        {/* Workspace / Office Pin */}
-        {officeIcon && (
-          <Marker position={[targetLocation.lat, targetLocation.lng]} icon={officeIcon}>
+        {/* Workzone Geofence Boundary */}
+        <Circle
+          center={[targetLocation.lat, targetLocation.lng]}
+          radius={radiusMeters}
+          pathOptions={KAYOD_GEOFENCE_STYLE.workzone}
+        />
+
+        {/* Assigned Workzone / Office / Residence Center Pin */}
+        {workzoneIcon && (
+          <Marker
+            position={[targetLocation.lat, targetLocation.lng]}
+            icon={workzoneIcon}
+            zIndexOffset={-100}
+          >
             <Popup>
-              <div className="text-xs font-semibold text-[#1E1B4B]">{targetLocation.label}</div>
+              <div className="text-xs font-sans">
+                <p className="font-bold text-[#1E1B4B]">Assigned Workzone Center</p>
+                <p className="text-slate-600">{targetLocation.label}</p>
+              </div>
             </Popup>
           </Marker>
         )}
 
-        {/* Current User Pin */}
-        {userLocation && userIcon && (
-          <Marker position={[userLocation.lat, userLocation.lng]} icon={userIcon}>
+        {/* Current User Blue GPS Circle Dot */}
+        {userLocation && gpsDotIcon && (
+          <Marker
+            position={[userLocation.lat, userLocation.lng]}
+            icon={gpsDotIcon}
+            zIndexOffset={200}
+          >
             <Popup>
               <div className="text-xs font-semibold text-[#1E1B4B]">Your Current Location</div>
             </Popup>

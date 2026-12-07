@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+
+export const metadata: Metadata = {
+  title: "Review Job Posting",
+};
 
 export default async function ReviewBoardPage({
   params,

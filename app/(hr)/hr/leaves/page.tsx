@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import { getAdminClient } from "@/lib/supabase/admin";
+
+export const metadata: Metadata = {
+  title: "Leaves",
+};
 import { reviewLeaveRequest } from "@/app/(pwa)/employee/leaves/actions";
 import { requireHrPermission } from "@/lib/rbac/server";
 import { getJobPostingPositionsByProfileIds } from "@/lib/employee-position-server";

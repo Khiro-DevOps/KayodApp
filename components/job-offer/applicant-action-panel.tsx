@@ -5,7 +5,6 @@ import { useState } from "react";
 import { acceptOffer, declineOffer } from "@/app/(dashboard)/hr/offers/actions";
 import { toast } from "sonner";
 import NegotiationForm from "./negotiation-form";
-import DocuSealEmbed from "./docuseal-embed";
 
 interface Props {
   offer: JobOffer;
@@ -14,9 +13,6 @@ interface Props {
 export default function ApplicantActionPanel({ offer }: Props) {
   const [isLoading, setIsLoading] = useState(false);
   const [showNegotiation, setShowNegotiation] = useState(false);
-  const [showDocuSeal, setShowDocuSeal] = useState(false);
-  const [submissionUrl, setSubmissionUrl] = useState<string | null>(null);
-  const [embedSrc, setEmbedSrc] = useState<string | null>(null);
   const [declineConfirm, setDeclineConfirm] = useState(false);
 
   const canNegotiate = offer.negotiation_round < 3 &&
@@ -31,10 +27,10 @@ export default function ApplicantActionPanel({ offer }: Props) {
     try {
       const result = await acceptOffer(offer.id);
       if (result.success) {
-        setSubmissionUrl(result.submissionUrl || null);
-        setEmbedSrc(result.embedSrc || null);
-        setShowDocuSeal(true);
-        toast.success("Signing form opened. Please complete the signature process.");
+        const signUrl =
+          result.submissionUrl || `/applicant/offer/${offer.application_id ?? offer.id}/sign`;
+        toast.success("Redirecting to contract signing...");
+        window.location.assign(signUrl);
       } else {
         toast.error(result.error || "Failed to accept offer");
       }
@@ -211,16 +207,6 @@ export default function ApplicantActionPanel({ offer }: Props) {
             setShowNegotiation(false);
             window.location.reload();
           }}
-        />
-      )}
-
-      {/* DocuSeal Embed */}
-      {showDocuSeal && submissionUrl && (
-        <DocuSealEmbed
-          latest_docuseal_url={submissionUrl}
-          embedSrc={embedSrc}
-          onRetry={handleAccept}
-          onClose={() => setShowDocuSeal(false)}
         />
       )}
     </div>

@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export const metadata = {
-  title: "Team Approvals | Kayod",
+  title: "Team Approvals",
   description: "Immediate supervisor operational approvals including Undertime requests",
 };
 

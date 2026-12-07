@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import Link from "next/link";
+
+export const metadata: Metadata = {
+  title: "Choose Account Type",
+};
 import { ArrowRight, Building2, UserCheck } from "lucide-react";
 
 interface RegisterChoicePageProps {

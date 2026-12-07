@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
+
+export const metadata: Metadata = {
+  title: "Payroll",
+};
 import { redirect } from "next/navigation";
 import PageContainer from "@/components/ui/page-container";
 import type { Payslip, Profile } from "@/lib/types";

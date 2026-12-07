@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export const metadata = {
-  title: "HR Approvals — Undertime | Kayod HR",
+  title: "Approvals",
   description: "Verify supervisor-approved undertime requests and log them for payroll",
 };
 

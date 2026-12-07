@@ -21,6 +21,12 @@ import WorkspaceMap from "@/components/schedule/workspace-map";
 import ApplyUndertimeModal from "@/components/undertime/ApplyUndertimeModal";
 import { PortalHeroBanner, PortalHeroStatTile } from "@/components/pwa/PortalHeroBanner";
 import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
+import { Pagination, paginateItems, DEFAULT_PAGE_SIZE } from "@/components/ui/Pagination";
+import { calculateHaversineDistance } from "@/lib/haversine";
+import {
+  GEOFENCE_JUSTIFICATION_OPTIONS,
+  type GeofenceJustificationCategory,
+} from "@/lib/geofence-exceptions";
 import { validateAndClassifyOvertimeRequest } from "@/lib/shift-calculations";
 import {
   computeLeaveOffsetDays,
@@ -171,18 +177,8 @@ function formatTime12h(timeStr: string) {
   return formatUndertime12h(timeStr);
 }
 
-function calculateDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R = 6371;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLon / 2) *
-      Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return Math.round(R * c * 10) / 10;
+function calculateDistanceMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  return Math.round(calculateHaversineDistance(lat1, lon1, lat2, lon2));
 }
 
 function toPhtTimeInput(iso: string | null | undefined, fallback: string): string {
@@ -303,8 +299,17 @@ export default function ScheduleClient({
     }
   }, []);
 
-  // Mobile "+ Time Request" menu
-  const [showMobileRequestMenu, setShowMobileRequestMenu] = useState(false);
+  // Recent Attendance Logs pagination
+  const [logsPage, setLogsPage] = useState(1);
+
+  // Personal Weekly Shift Calendar single-day selector & full-week toggle
+  const [selectedShiftDate, setSelectedShiftDate] = useState<string>(
+    () =>
+      weekDays.find((d) => isTodayPht(d.dateStr) || d.isToday)?.dateStr ??
+      weekDays[0]?.dateStr ??
+      todayDateStr
+  );
+  const [showFullWeek, setShowFullWeek] = useState(false);
 
   // Undertime Request state & modal
   const [localUndertimeRequests, setLocalUndertimeRequests] =
@@ -373,16 +378,27 @@ export default function ScheduleClient({
     initialActiveLog ? initialActiveLog.zone_status !== "outside_zone" : true
   );
   const lastSentAtRef = useRef<number>(0);
+  const bestFixRef = useRef<{
+    lat: number;
+    lng: number;
+    accuracy: number;
+    inZone: boolean;
+  } | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(true);
 
-  // Soft-blocking modal state
+  // Soft-blocking / Out-of-zone justification modal state
   const [showOutsideModal, setShowOutsideModal] = useState(false);
+  const [justificationCategory, setJustificationCategory] =
+    useState<GeofenceJustificationCategory>("browser_ip_drift");
   const [flagReason, setFlagReason] = useState("");
+  const [retryingGps, setRetryingGps] = useState(false);
   const [pendingCoords, setPendingCoords] = useState<{
     lat: number;
     lng: number;
     accuracy: number;
-    distanceKm: number;
+    distanceMeters: number;
+    radiusMeters: number;
+    targetName?: string;
   } | null>(null);
 
   useEffect(() => {
@@ -405,32 +421,48 @@ export default function ScheduleClient({
     };
   }, []);
 
+  const applyGpsFix = (lat: number, lng: number, accuracy: number) => {
+    const meters = targetOfficeCoords
+      ? calculateDistanceMeters(lat, lng, targetOfficeCoords.lat, targetOfficeCoords.lng)
+      : null;
+    const inZone = meters !== null ? meters <= allowedRadiusMeters : true;
+
+    const prevBest = bestFixRef.current;
+    if (
+      prevBest &&
+      prevBest.accuracy <= 80 &&
+      prevBest.inZone &&
+      accuracy > 80
+    ) {
+      return { accepted: false as const, meters: null, inZone: prevBest.inZone };
+    }
+
+    if (!prevBest || accuracy <= prevBest.accuracy || accuracy <= 80 || inZone) {
+      bestFixRef.current = { lat, lng, accuracy, inZone };
+    }
+
+    setUserLocation({ lat, lng, accuracy });
+    if (meters !== null) {
+      setDistanceMeters(meters);
+      setIsInZone(inZone);
+    }
+    return { accepted: true as const, meters, inZone };
+  };
+
   useEffect(() => {
     if (typeof window !== "undefined" && navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
-          setUserLocation({
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-            accuracy: pos.coords.accuracy || 10,
-          });
-          if (targetOfficeCoords) {
-            const meters = Math.round(
-              calculateDistanceKm(
-                pos.coords.latitude,
-                pos.coords.longitude,
-                targetOfficeCoords.lat,
-                targetOfficeCoords.lng
-              ) * 1000
-            );
-            setDistanceMeters((prev) => prev ?? meters);
-            setIsInZone(meters <= allowedRadiusMeters);
-          }
+          applyGpsFix(
+            pos.coords.latitude,
+            pos.coords.longitude,
+            pos.coords.accuracy || 10
+          );
         },
         (err) => {
           console.log("Geolocation error/denied:", err);
         },
-        { enableHighAccuracy: true, timeout: 10000 }
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
       );
     }
   }, [allowedRadiusMeters, targetOfficeCoords]);
@@ -444,20 +476,13 @@ export default function ScheduleClient({
         const lat = pos.coords.latitude;
         const lng = pos.coords.longitude;
         const accuracy = pos.coords.accuracy || 10;
-        setUserLocation({ lat, lng, accuracy });
-
-        let localMeters: number | null = null;
-        let nextInZone = lastSentInZoneRef.current;
-
-        if (targetOfficeCoords) {
-          localMeters = Math.round(
-            calculateDistanceKm(lat, lng, targetOfficeCoords.lat, targetOfficeCoords.lng) *
-              1000
-          );
-          nextInZone = localMeters <= allowedRadiusMeters;
-          setDistanceMeters(localMeters);
-          setIsInZone(nextInZone);
+        const result = applyGpsFix(lat, lng, accuracy);
+        if (!result.accepted) {
+          return;
         }
+
+        const localMeters = result.meters;
+        const nextInZone = result.inZone;
 
         const now = Date.now();
         const distDelta =
@@ -492,7 +517,7 @@ export default function ScheduleClient({
       (err) => {
         console.log("Live geofence watchPosition error:", err);
       },
-      { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 }
+      { enableHighAccuracy: true, maximumAge: 15000, timeout: 10000 }
     );
 
     return () => {
@@ -597,7 +622,9 @@ export default function ScheduleClient({
     lat: number,
     lng: number,
     accuracy: number,
-    reason?: string
+    reason?: string,
+    category?: GeofenceJustificationCategory,
+    justificationNote?: string
   ) => {
     setLoading(true);
     setErrorMessage(null);
@@ -607,11 +634,32 @@ export default function ScheduleClient({
       longitude: lng,
       accuracy_meters: accuracy,
       flag_reason: reason,
+      justification_category: category,
+      justification_note: justificationNote,
     });
 
     if (!res.success) {
-      setErrorMessage(res.error);
-      toast.error(res.error);
+      if (res.outsideGeofence) {
+        const computedMeters =
+          res.distanceMeters ??
+          (targetOfficeCoords
+            ? calculateDistanceMeters(lat, lng, targetOfficeCoords.lat, targetOfficeCoords.lng)
+            : 0);
+        setDistanceMeters(computedMeters);
+        setIsInZone(false);
+        setPendingCoords({
+          lat,
+          lng,
+          accuracy: res.accuracyMeters ?? Math.round(accuracy),
+          distanceMeters: computedMeters,
+          radiusMeters: res.radiusMeters ?? allowedRadiusMeters,
+          targetName: res.targetName,
+        });
+        setShowOutsideModal(true);
+      } else {
+        setErrorMessage(res.error);
+        toast.error(res.error);
+      }
     } else {
       setActiveLog({
         id: res.logId,
@@ -642,6 +690,24 @@ export default function ScheduleClient({
     setLoading(true);
     setErrorMessage(null);
 
+    if (
+      userLocation &&
+      targetOfficeCoords &&
+      calculateDistanceMeters(
+        userLocation.lat,
+        userLocation.lng,
+        targetOfficeCoords.lat,
+        targetOfficeCoords.lng
+      ) <= allowedRadiusMeters
+    ) {
+      await submitClockInPayload(
+        userLocation.lat,
+        userLocation.lng,
+        userLocation.accuracy
+      );
+      return;
+    }
+
     if (typeof window === "undefined" || !navigator.geolocation) {
       setErrorMessage("Geolocation is not supported by your browser.");
       setLoading(false);
@@ -653,14 +719,68 @@ export default function ScheduleClient({
         const lat = pos.coords.latitude;
         const lng = pos.coords.longitude;
         const accuracy = pos.coords.accuracy || 10;
-        setUserLocation({ lat, lng, accuracy });
+        const result = applyGpsFix(lat, lng, accuracy);
+        if (!result.accepted && bestFixRef.current) {
+          submitClockInPayload(
+            bestFixRef.current.lat,
+            bestFixRef.current.lng,
+            bestFixRef.current.accuracy
+          );
+          return;
+        }
         submitClockInPayload(lat, lng, accuracy);
       },
       (err) => {
         setErrorMessage("Unable to acquire location for clock-in: " + err.message);
         setLoading(false);
       },
-      { enableHighAccuracy: true, timeout: 10000 }
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
+    );
+  };
+
+  const handleRetryGps = () => {
+    if (typeof window === "undefined" || !navigator.geolocation) {
+      toast.error("Geolocation is not supported by your browser.");
+      return;
+    }
+    setRetryingGps(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        const accuracy = Math.round(pos.coords.accuracy || 10);
+        setUserLocation({ lat, lng, accuracy });
+        if (targetOfficeCoords) {
+          const meters = calculateDistanceMeters(
+            lat,
+            lng,
+            targetOfficeCoords.lat,
+            targetOfficeCoords.lng
+          );
+          setDistanceMeters(meters);
+          const nowInZone = meters <= allowedRadiusMeters;
+          setIsInZone(nowInZone);
+          setPendingCoords({
+            lat,
+            lng,
+            accuracy,
+            distanceMeters: meters,
+            radiusMeters: allowedRadiusMeters,
+          });
+          if (nowInZone) {
+            setShowOutsideModal(false);
+            toast.success(`GPS updated: ${meters}m (In Zone). You can now clock in.`);
+          } else {
+            toast.info(`GPS updated: ${meters.toLocaleString()}m away (still outside ${allowedRadiusMeters}m zone).`);
+          }
+        }
+        setRetryingGps(false);
+      },
+      (err) => {
+        toast.error("Unable to refresh GPS location: " + err.message);
+        setRetryingGps(false);
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
     );
   };
 
@@ -672,6 +792,8 @@ export default function ScheduleClient({
         pendingCoords.lat,
         pendingCoords.lng,
         pendingCoords.accuracy,
+        undefined,
+        justificationCategory,
         flagReason.trim()
       );
     }
@@ -736,7 +858,6 @@ export default function ScheduleClient({
     setUtModalScheduledOut(scheduledOutHm);
     setUtLockDate(lockDate);
     setShowUndertimeModal(true);
-    setShowMobileRequestMenu(false);
   };
 
   const handleCancelUndertime = async (requestId: string) => {
@@ -782,7 +903,6 @@ export default function ScheduleClient({
     );
     setCorrectionReason("");
     setShowCorrectionModal(true);
-    setShowMobileRequestMenu(false);
   };
 
   const handleSubmitCorrection = async (e: React.FormEvent) => {
@@ -899,7 +1019,6 @@ export default function ScheduleClient({
     }
     setOtReason("");
     setShowOtModal(true);
-    setShowMobileRequestMenu(false);
   };
 
   const otWindowPreview = validateAndClassifyOvertimeRequest({
@@ -1066,16 +1185,26 @@ export default function ScheduleClient({
     setLoading(false);
   };
 
-  // Distance pill display
-  const effectiveDistanceMeters = distanceMeters ?? activeLog?.distance_meters ?? null;
+  // Single source of truth for live GPS distance & zone status
+  const liveDistanceMeters =
+    userLocation && targetOfficeCoords
+      ? calculateDistanceMeters(
+          userLocation.lat,
+          userLocation.lng,
+          targetOfficeCoords.lat,
+          targetOfficeCoords.lng
+        )
+      : null;
+  const effectiveDistanceMeters =
+    liveDistanceMeters ?? distanceMeters ?? activeLog?.distance_meters ?? null;
   const effectiveIsInZone =
-    distanceMeters !== null
-      ? isInZone
+    effectiveDistanceMeters !== null
+      ? effectiveDistanceMeters <= allowedRadiusMeters
       : activeLog?.zone_status
         ? activeLog.zone_status !== "outside_zone"
         : isInZone;
 
-  let distancePillText = "In Work Zone";
+  let distancePillText = "Locating GPS...";
   if (!targetOfficeCoords) {
     distancePillText =
       !isTodayOnsite || workModel === "wfh"
@@ -1084,19 +1213,6 @@ export default function ScheduleClient({
   } else if (effectiveDistanceMeters !== null) {
     const zoneLabel = effectiveIsInZone ? "In Zone" : "Outside Zone";
     distancePillText = `${effectiveDistanceMeters.toLocaleString()}m (${zoneLabel})`;
-  } else if (userLocation) {
-    const meters = Math.round(
-      calculateDistanceKm(
-        userLocation.lat,
-        userLocation.lng,
-        targetOfficeCoords.lat,
-        targetOfficeCoords.lng
-      ) * 1000
-    );
-    const zoneLabel = meters <= allowedRadiusMeters ? "In Zone" : "Outside Zone";
-    distancePillText = `${meters.toLocaleString()}m (${zoneLabel})`;
-  } else if (!isTodayOnsite || workModel === "wfh") {
-    distancePillText = "In Work Zone (WFH)";
   }
 
   const getActiveOrLatestUndertimeForDate = (dateStr: string) => {
@@ -1140,11 +1256,11 @@ export default function ScheduleClient({
         title="My Schedule & Attendance"
         subtitle="Clock in from your assigned zone and track your weekly shifts"
         actions={
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
             <button
               type="button"
               onClick={() => openUndertimeModal(todayDateStr, shiftEnd, false)}
-              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#1E1B4B] shadow-sm hover:bg-indigo-50 transition-colors"
+              className="min-h-[40px] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#1E1B4B] shadow-sm hover:bg-indigo-50 transition-colors"
             >
               <span className="material-symbols-outlined text-[16px]">
                 schedule_send
@@ -1152,71 +1268,28 @@ export default function ScheduleClient({
               Apply for Undertime
             </button>
 
-            {/* Desktop secondary buttons */}
-            <div className="hidden sm:flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => openOtModal(todayDateStr)}
-                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white hover:bg-white/20 transition-colors"
-              >
-                <span className="material-symbols-outlined text-[15px]">more_time</span>
-                Request OT
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  openCorrectionModal({
-                    defaultDate: todayDateStr,
-                    defaultType: "Missing Shift",
-                  })
-                }
-                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white hover:bg-white/20 transition-colors"
-              >
-                <span className="material-symbols-outlined text-[15px]">add_circle</span>
-                Missing Shift
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => openOtModal(todayDateStr)}
+              className="min-h-[40px] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl border border-[#3B377C] bg-[#27245E] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#343072] transition-colors"
+            >
+              <span className="material-symbols-outlined text-[15px]">more_time</span>
+              Request OT
+            </button>
 
-            {/* Mobile compact "+ Time Request" menu (< 640px) */}
-            <div className="relative sm:hidden">
-              <button
-                type="button"
-                onClick={() => setShowMobileRequestMenu((p) => !p)}
-                className="min-h-[40px] inline-flex items-center gap-1 rounded-xl border border-white/25 bg-white/15 px-3 py-2 text-xs font-semibold text-white hover:bg-white/25 transition-colors"
-              >
-                <span className="material-symbols-outlined text-[16px]">add</span>
-                Time Request
-              </button>
-              {showMobileRequestMenu && (
-                <div className="absolute right-0 top-12 z-30 w-44 rounded-xl border border-slate-200 bg-white p-1.5 text-slate-900 shadow-xl">
-                  <button
-                    type="button"
-                    onClick={() => openOtModal(todayDateStr)}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs font-semibold hover:bg-indigo-50"
-                  >
-                    <span className="material-symbols-outlined text-[15px] text-[#1E1B4B]">
-                      more_time
-                    </span>
-                    Request OT
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      openCorrectionModal({
-                        defaultDate: todayDateStr,
-                        defaultType: "Missing Shift",
-                      })
-                    }
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs font-semibold hover:bg-indigo-50"
-                  >
-                    <span className="material-symbols-outlined text-[15px] text-[#1E1B4B]">
-                      add_circle
-                    </span>
-                    Missing Shift
-                  </button>
-                </div>
-              )}
-            </div>
+            <button
+              type="button"
+              onClick={() =>
+                openCorrectionModal({
+                  defaultDate: todayDateStr,
+                  defaultType: "Missing Shift",
+                })
+              }
+              className="col-span-2 sm:col-span-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl border border-[#3B377C] bg-[#27245E] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#343072] transition-colors"
+            >
+              <span className="material-symbols-outlined text-[15px]">add_circle</span>
+              Missing Shift
+            </button>
           </div>
         }
       >
@@ -1607,6 +1680,7 @@ export default function ScheduleClient({
                     label: targetOfficeCoords.name,
                   }}
                   userLocation={userLocation}
+                  allowedRadiusMeters={allowedRadiusMeters}
                 />
               ) : (
                 <div className="flex h-full w-full flex-col items-center justify-center gap-2 p-6 text-center">
@@ -1684,7 +1758,7 @@ export default function ScheduleClient({
                 Your latest clock-in and clock-out entries
               </p>
             </div>
-            <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-bold text-slate-700">
+            <span className="whitespace-nowrap shrink-0 inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-700">
               {recentLogs.length}
             </span>
           </div>
@@ -1694,46 +1768,55 @@ export default function ScheduleClient({
               No recent attendance logs yet.
             </p>
           ) : (
-            <div className="divide-y divide-slate-100">
-              {recentLogs.slice(0, 7).map((log) => {
-                const req = getCorrectionForDateOrLog(log.date, log.id);
-                return (
-                  <div
-                    key={log.id}
-                    className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
-                  >
-                    <div className="space-y-0.5">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-slate-900">{log.date}</span>
-                        {req?.status === "pending" && (
-                          <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                            Correction Pending
-                          </span>
-                        )}
-                        {req?.status === "approved" && (
-                          <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                            Corrected
-                          </span>
-                        )}
-                        {req?.status === "rejected" && (
-                          <span className="inline-flex items-center rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
-                            Correction Rejected
-                          </span>
-                        )}
+            <>
+              <div className="divide-y divide-slate-100">
+                {paginateItems(recentLogs, logsPage, DEFAULT_PAGE_SIZE).map((log) => {
+                  const req = getCorrectionForDateOrLog(log.date, log.id);
+                  return (
+                    <div
+                      key={log.id}
+                      className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
+                    >
+                      <div className="space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-slate-900">{log.date}</span>
+                          {req?.status === "pending" && (
+                            <span className="whitespace-nowrap shrink-0 inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+                              Correction Pending
+                            </span>
+                          )}
+                          {req?.status === "approved" && (
+                            <span className="whitespace-nowrap shrink-0 inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
+                              Corrected
+                            </span>
+                          )}
+                          {req?.status === "rejected" && (
+                            <span className="whitespace-nowrap shrink-0 inline-flex items-center rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[11px] font-bold text-rose-700">
+                              Correction Rejected
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-600">
+                          In: {log.clock_in ? toPhtTimeInput(log.clock_in, "--:--") : "—"} ·
+                          Out:{" "}
+                          {log.clock_out
+                            ? toPhtTimeInput(log.clock_out, "--:--")
+                            : "In progress"}
+                          {log.total_hours != null ? ` · ${log.total_hours}h` : ""}
+                        </p>
                       </div>
-                      <p className="text-[11px] text-slate-600">
-                        In: {log.clock_in ? toPhtTimeInput(log.clock_in, "--:--") : "—"} ·
-                        Out:{" "}
-                        {log.clock_out
-                          ? toPhtTimeInput(log.clock_out, "--:--")
-                          : "In progress"}
-                        {log.total_hours != null ? ` · ${log.total_hours}h` : ""}
-                      </p>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+              <Pagination
+                currentPage={logsPage}
+                totalItems={recentLogs.length}
+                pageSize={DEFAULT_PAGE_SIZE}
+                onPageChange={setLogsPage}
+                itemLabel="logs"
+              />
+            </>
           )}
         </section>
         </div>
@@ -1753,35 +1836,55 @@ export default function ScheduleClient({
                   </span>
                 )}
               </div>
-              <p className="text-xs text-text-secondary font-medium">{weekRangeLabel}</p>
+              <div className="flex items-center gap-2">
+                <p className="text-xs text-text-secondary font-medium">{weekRangeLabel}</p>
+                <button
+                  type="button"
+                  onClick={() => setShowFullWeek((prev) => !prev)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-[#1E1B4B]/15 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1E1B4B] hover:bg-[#ECEAF9]/60 transition-colors cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[14px]">
+                    {showFullWeek ? "unfold_less" : "unfold_more"}
+                  </span>
+                  {showFullWeek ? "Single Day View" : "Show Full Week"}
+                </button>
+              </div>
             </div>
 
             {/* 7-Day Horizontal Date Selector */}
             <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
               {weekDays.map((day) => {
                 const isToday = isTodayPht(day.dateStr) || day.isToday;
+                const isSelected = !showFullWeek && day.dateStr === selectedShiftDate;
                 return (
-                  <div
+                  <button
                     key={day.dateStr}
-                    className={`min-w-0 flex flex-col items-center rounded-xl border py-2 px-0.5 text-center text-[11px] sm:text-xs transition-colors ${
-                      isToday
-                        ? "bg-[#0F172A] text-white border-[#0F172A] ring-2 ring-[#1E3A8A]/30 shadow-sm"
-                        : "bg-slate-50 border-slate-200/80 text-slate-700"
+                    type="button"
+                    onClick={() => {
+                      setSelectedShiftDate(day.dateStr);
+                      if (showFullWeek) setShowFullWeek(false);
+                    }}
+                    className={`min-w-0 flex flex-col items-center rounded-xl border py-2 px-0.5 text-center text-[11px] sm:text-xs transition-all cursor-pointer ${
+                      isSelected
+                        ? "bg-[#1E1B4B] text-white border-[#1E1B4B] ring-2 ring-[#1E1B4B]/20 shadow-sm"
+                        : isToday
+                          ? "bg-[#ECEAF9] border-[#1E1B4B]/25 text-[#1E1B4B] hover:bg-[#E0DCF7]"
+                          : "bg-slate-50 border-slate-200/80 text-slate-700 hover:bg-slate-100/80"
                     }`}
                   >
-                    <span className={`font-bold ${isToday ? "text-white" : "text-slate-700"}`}>
+                    <span className={`font-bold ${isSelected ? "text-white" : isToday ? "text-[#1E1B4B]" : "text-slate-700"}`}>
                       {day.dayShort}
                     </span>
                     <span
                       className={`mt-0.5 text-[10px] sm:text-[11px] font-bold ${
-                        isToday ? "text-white" : "text-slate-600"
+                        isSelected ? "text-white/90" : isToday ? "text-[#1E1B4B]" : "text-slate-600"
                       }`}
                     >
                       {day.dayNumber}
                     </span>
                     <span
                       className={`mt-1 rounded-full px-1.5 py-0.5 text-[9px] sm:text-[10px] font-bold truncate max-w-full ${
-                        isToday
+                        isSelected
                           ? "bg-white/15 text-white"
                           : day.leaveType
                             ? "bg-amber-100 text-amber-800"
@@ -1800,14 +1903,19 @@ export default function ScheduleClient({
                             ? "Onsite"
                             : "WFH"}
                     </span>
-                  </div>
+                  </button>
                 );
               })}
             </div>
 
-            {/* Daily Shift Rows */}
-            <div className="space-y-2">
-              {weekDays.map((day) => {
+            {/* Selected Day (or Full Week) Shift Detail Card(s) */}
+            <div className="space-y-3">
+              {(showFullWeek
+                ? weekDays
+                : weekDays.filter((d) => d.dateStr === selectedShiftDate).length > 0
+                  ? weekDays.filter((d) => d.dateStr === selectedShiftDate)
+                  : weekDays.slice(0, 1)
+              ).map((day) => {
                 const isToday = isTodayPht(day.dateStr) || day.isToday;
                 const utReq = getActiveOrLatestUndertimeForDate(day.dateStr);
                 const hasActiveUt =
@@ -1820,91 +1928,149 @@ export default function ScheduleClient({
                   !day.isPast &&
                   !(isToday && isShiftCompletedToday) &&
                   !hasActiveUt;
+                const canRequestOt = !day.leaveType && !day.isPast;
+
+                const shortMonthDay = new Intl.DateTimeFormat("en-US", {
+                  month: "short",
+                  day: "numeric",
+                  timeZone: "UTC",
+                }).format(new Date(`${day.dateStr}T00:00:00Z`));
+
+                const toMins = (hhmm: string) => {
+                  const [h, m] = hhmm.slice(0, 5).split(":").map(Number);
+                  return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : null;
+                };
+                const startM = toMins(shiftStart);
+                const endM = toMins(shiftEnd);
+                const lunchStartM = lunchStart ? toMins(lunchStart) : null;
+                const lunchEndM = lunchEnd ? toMins(lunchEnd) : null;
+                const lunchM =
+                  lunchStartM !== null && lunchEndM !== null && lunchEndM > lunchStartM
+                    ? lunchEndM - lunchStartM
+                    : 60;
+                let paidHoursText = "8h paid";
+                if (startM !== null && endM !== null) {
+                  const rawSpan = endM > startM ? endM - startM : endM + 24 * 60 - startM;
+                  const netMins = Math.max(0, rawSpan - (rawSpan > 360 ? lunchM : 0));
+                  const hrs = Math.round((netMins / 60) * 10) / 10;
+                  paidHoursText = `${hrs}h paid`;
+                }
+
+                const locationContext = day.isOnsite
+                  ? locationName || "Registered Onsite Branch"
+                  : "Registered Remote Residence";
 
                 return (
                   <div
                     key={day.dateStr}
-                    className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-2xl border p-3.5 transition-all ${
-                      isToday
-                        ? "border-slate-300 border-l-4 border-l-[#0F172A] bg-slate-50/70 shadow-sm"
-                        : "border-[#e6e4f0] bg-white hover:border-slate-300"
-                    }`}
+                    className="rounded-2xl border border-[#1E1B4B]/12 bg-slate-50/90 p-5 transition-all"
                   >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        className={`flex flex-col items-center justify-center rounded-xl border w-11 h-11 shrink-0 ${
-                          isToday
-                            ? "bg-[#0F172A] border-[#0F172A] text-white"
-                            : "bg-[#f7f6fc] border-[#e6e4f0] text-text-primary"
-                        }`}
-                      >
-                        <span
-                          className={`text-[10px] font-bold uppercase tracking-wider ${
-                            isToday ? "text-sky-200" : "text-text-secondary"
-                          }`}
-                        >
-                          {day.dayShort}
-                        </span>
-                        <span className="text-sm font-extrabold leading-tight">
-                          {day.dayNumber}
-                        </span>
-                      </div>
-
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <p className="text-sm font-bold text-text-primary">
-                            {day.shiftTitle}
-                          </p>
-                          {!day.isOff && !day.leaveType && (
-                            <span
-                              className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
-                                day.isOnsite
-                                  ? "bg-indigo-50 text-indigo-700 border-indigo-200"
-                                  : "bg-emerald-50 text-emerald-700 border-emerald-200"
-                              }`}
-                            >
-                              {day.isOnsite ? "Onsite" : "WFH"}
-                            </span>
-                          )}
-                          {utBadge && utReq?.status !== "cancelled" && (
-                            <span
-                              className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold ${utBadge.cls}`}
-                            >
-                              {utBadge.label}
-                            </span>
-                          )}
-                        </div>
-                        <p className="mt-0.5 text-xs text-text-secondary font-medium">
-                          {day.leaveType
-                            ? "Approved Leave"
-                            : day.isOff
-                              ? "Scheduled Rest Day"
-                              : day.formattedShiftRange}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      {canRequestUndertime && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            openUndertimeModal(day.dateStr, day.scheduledOut, true)
-                          }
-                          className="min-h-[36px] inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-semibold text-[#1E1B4B] hover:bg-indigo-100 transition-colors"
-                        >
-                          <span className="material-symbols-outlined text-[14px]">
-                            schedule_send
+                    {/* Header Row */}
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-xl bg-[#1E1B4B] text-white shadow-xs">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-200">
+                            {day.dayShort}
                           </span>
-                          Request Undertime
-                        </button>
-                      )}
+                          <span className="text-sm font-extrabold leading-tight">
+                            {day.dayNumber}
+                          </span>
+                        </div>
+
+                        <div className="min-w-0 space-y-1.5">
+                          <p className="text-sm font-bold text-[#1E1B4B] leading-snug">
+                            {day.dayFull}, {shortMonthDay} &bull; {day.shiftTitle}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {isToday && (
+                              <span className="rounded-full bg-[#1E1B4B] px-2 py-0.5 text-[10px] font-bold text-white">
+                                Today
+                              </span>
+                            )}
+                            {!day.leaveType && (
+                              <span
+                                className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                                  day.isOff
+                                    ? "bg-slate-100 text-slate-600 border-slate-200"
+                                    : day.isOnsite
+                                      ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                                      : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                }`}
+                              >
+                                {day.isOff ? "Off" : day.isOnsite ? "Onsite" : "WFH"}
+                              </span>
+                            )}
+                            {utBadge && utReq?.status !== "cancelled" && (
+                              <span
+                                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold ${utBadge.cls}`}
+                              >
+                                {utBadge.label}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
                       <span
-                        className={`rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider ${day.statusStyle}`}
+                        className={`shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider ${day.statusStyle}`}
                       >
                         {day.statusLabel}
                       </span>
                     </div>
+
+                    {/* Shift Details Row */}
+                    <div className="mt-3.5 space-y-1">
+                      <p className="text-lg font-bold text-[#1E1B4B] tracking-tight">
+                        {day.leaveType
+                          ? "Approved Leave"
+                          : day.isOff
+                            ? "Scheduled Rest Day"
+                            : day.formattedShiftRange}
+                      </p>
+                      <p className="text-xs font-medium text-text-secondary">
+                        {day.leaveType
+                          ? `${day.leaveType} • No shift attendance required`
+                          : day.isOff
+                            ? "Rest Day • Eligible for Rest Day OT request"
+                            : `${paidHoursText} • ${locationContext}`}
+                      </p>
+                    </div>
+
+                    {/* Bottom Action Row */}
+                    {(canRequestUndertime || canRequestOt) && (
+                      <div className="mt-4 pt-3.5 border-t border-slate-200/80 grid grid-cols-2 gap-2.5">
+                        {canRequestUndertime && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openUndertimeModal(day.dateStr, day.scheduledOut, true)
+                            }
+                            className={`h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 text-xs font-semibold text-[#1E1B4B] hover:bg-indigo-100 transition-colors cursor-pointer ${
+                              !canRequestOt ? "col-span-2" : ""
+                            }`}
+                          >
+                            <span className="material-symbols-outlined text-[15px]">
+                              schedule_send
+                            </span>
+                            Request Undertime
+                          </button>
+                        )}
+                        {canRequestOt && (
+                          <button
+                            type="button"
+                            onClick={() => openOtModal(day.dateStr)}
+                            className={`h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-[#1E1B4B] hover:bg-slate-100/70 transition-colors cursor-pointer ${
+                              !canRequestUndertime ? "col-span-2" : ""
+                            }`}
+                          >
+                            <span className="material-symbols-outlined text-[15px]">
+                              more_time
+                            </span>
+                            Request OT
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -2348,42 +2514,126 @@ export default function ScheduleClient({
       )}
 
       {showOutsideModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
-          <div className="w-[90vw] min-w-[300px] sm:w-full max-w-md bg-white p-6 rounded-2xl shadow-xl mx-auto space-y-4 z-50 text-slate-900">
-            <div className="flex items-start gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-600 font-bold">
-                ⚠️
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#1E1B4B]/45 p-4 backdrop-blur-xs">
+          <div className="w-[94vw] max-w-lg rounded-[24px] border border-[#1E1B4B]/10 bg-white p-6 shadow-2xl space-y-4 text-slate-900 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+                  <span className="material-symbols-outlined text-[22px]">
+                    wrong_location
+                  </span>
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-[#1E1B4B]">
+                    Out-of-Zone Verification &amp; Justification
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                    Your live GPS is outside your assigned geofence. You can refresh GPS,
+                    switch your work mode, or submit a justified clock-in for Team Lead review.
+                  </p>
+                </div>
               </div>
-              <div className="space-y-1">
-                <h3 className="text-base font-bold text-gray-900">
-                  Outside Designated Work Zone
-                </h3>
-                <p className="text-xs text-gray-600 leading-relaxed">
-                  You appear to be outside your designated work zone (
-                  {pendingCoords?.distanceKm
-                    ? `${pendingCoords.distanceKm} km`
-                    : "distance preview"}
-                  ). Please enter a brief reason for HR review before clocking in.
+              <button
+                type="button"
+                onClick={() => {
+                  setShowOutsideModal(false);
+                  setFlagReason("");
+                  setPendingCoords(null);
+                }}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              >
+                <span className="material-symbols-outlined text-[20px]">close</span>
+              </button>
+            </div>
+
+            {/* Transparent Telemetry */}
+            <div className="grid grid-cols-3 gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-3 text-xs">
+              <div>
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  Distance
+                </p>
+                <p className="mt-0.5 font-bold text-rose-700">
+                  {(pendingCoords?.distanceMeters ?? effectiveDistanceMeters ?? 0).toLocaleString()}m away
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  Allowed Zone
+                </p>
+                <p
+                  className="mt-0.5 font-bold text-[#1E1B4B] truncate"
+                  title={pendingCoords?.targetName ?? locationName}
+                >
+                  {pendingCoords?.radiusMeters ?? allowedRadiusMeters}m (
+                  {pendingCoords?.targetName ?? locationName})
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  GPS Accuracy
+                </p>
+                <p className="mt-0.5 font-bold text-slate-700">
+                  &plusmn;{Math.round(pendingCoords?.accuracy ?? userLocation?.accuracy ?? 10)}m
                 </p>
               </div>
             </div>
 
-            <form onSubmit={handleModalSubmit} className="space-y-4 pt-1">
+            {/* Quick Self-Correction Actions */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={handleRetryGps}
+                disabled={retryingGps || loading}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#1E1B4B]/15 bg-white px-3 py-2 text-xs font-semibold text-[#1E1B4B] hover:bg-indigo-50/70 disabled:opacity-50 transition-colors cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[15px]">my_location</span>
+                {retryingGps ? "Refreshing GPS..." : "Retry GPS Location"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowOutsideModal(false);
+                  setWmDate(todayDateStr);
+                  setWmMode(isTodayOnsite ? "wfh" : "onsite");
+                  setShowWorkModeModal(true);
+                }}
+                disabled={loading}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-[#1E1B4B] hover:bg-indigo-100 disabled:opacity-50 transition-colors cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[15px]">swap_horiz</span>
+                Switch to Work Mode Change Request
+              </button>
+            </div>
+
+            <form onSubmit={handleModalSubmit} className="space-y-3.5 border-t border-slate-100 pt-3.5">
               <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1.5">
-                  Reason for HR Review <span className="text-rose-500">*</span>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Reason Category <span className="text-rose-500">*</span>
+                </label>
+                <WorkspaceSelect
+                  value={justificationCategory}
+                  onChange={(val) =>
+                    setJustificationCategory(val as GeofenceJustificationCategory)
+                  }
+                  options={GEOFENCE_JUSTIFICATION_OPTIONS}
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Explanation Note for Team Lead <span className="text-rose-500">*</span>
                 </label>
                 <textarea
                   required
                   rows={3}
                   value={flagReason}
                   onChange={(e) => setFlagReason(e.target.value)}
-                  placeholder="e.g., Client meeting onsite, traffic delay, temporary remote setup..."
-                  className="w-full block rounded-xl border border-gray-300 p-3 text-xs focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                  placeholder="Describe why your GPS is outside the zone (e.g., desktop ISP IP routing, temporary power/Wi-Fi backup, client visit)..."
+                  className="w-full block rounded-xl border border-slate-200 p-3 text-xs focus:border-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#1E1B4B]/15"
                 />
               </div>
 
-              <div className="flex flex-col sm:flex-row items-center justify-end gap-2.5 pt-2">
+              <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => {
@@ -2391,16 +2641,16 @@ export default function ScheduleClient({
                     setFlagReason("");
                     setPendingCoords(null);
                   }}
-                  className="w-full sm:w-auto block rounded-xl border border-gray-200 bg-gray-50 px-4 py-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-100 transition-colors"
+                  className="w-full sm:w-auto rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={loading || !flagReason.trim()}
-                  className="w-full sm:w-auto block rounded-xl bg-amber-600 px-5 py-2.5 text-xs font-bold text-white shadow-md hover:bg-amber-700 disabled:opacity-50 transition-colors"
+                  className="w-full sm:w-auto rounded-xl bg-[#1E1B4B] px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#2a2666] disabled:opacity-50 transition-colors cursor-pointer"
                 >
-                  {loading ? "Submitting..." : "Proceed & Clock In"}
+                  {loading ? "Submitting..." : "Submit Flagged Clock-In with Explanation"}
                 </button>
               </div>
             </form>

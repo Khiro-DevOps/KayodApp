@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { PwaSignOutButton } from "@/components/layout/pwa-shell";
 import PageContainer from "@/components/ui/page-container";
 import EmployeeProfileView from "./_components/EmployeeProfileView";
 import { getJobPostingPositionForProfile } from "@/lib/employee-position-server";
@@ -11,7 +10,7 @@ import type { Profile, OfficeBranch, Employee, Department } from "@/lib/types";
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "My Profile | Kayod",
+  title: "Profile",
   description: "Manage your personal profile and view employment parameters",
 };
 
@@ -127,10 +126,6 @@ export default async function EmployeeProfilePage() {
           resolvedWorkSetupLabel={sourceOfTruth.workSetupLabel}
           resolvedAssignedLocation={sourceOfTruth.assignedLocation}
         />
-
-        <div className="rounded-[24px] border border-[#1E1B4B]/[0.08] bg-white p-4 shadow-[0_12px_32px_-8px_rgba(30,27,75,0.06)]">
-          <PwaSignOutButton />
-        </div>
       </div>
     </PageContainer>
   );

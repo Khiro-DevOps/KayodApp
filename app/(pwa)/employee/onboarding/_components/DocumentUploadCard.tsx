@@ -89,21 +89,21 @@ export default function DocumentUploadCard({ item, employeeId }: DocumentUploadC
     switch (status) {
       case "approved":
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-700 border border-emerald-500/20">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
             Approved
           </span>
         );
       case "submitted":
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-700 border border-blue-500/20">
             <span className="h-1.5 w-1.5 rounded-full bg-blue-500" />
             Under Review
           </span>
         );
       case "rejected":
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-500/10 text-rose-700 border border-rose-500/20">
             <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
             Rejected
           </span>
@@ -111,7 +111,7 @@ export default function DocumentUploadCard({ item, employeeId }: DocumentUploadC
       case "pending":
       default:
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-700 border border-amber-500/20">
             <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
             Pending Upload
           </span>
@@ -151,11 +151,11 @@ export default function DocumentUploadCard({ item, employeeId }: DocumentUploadC
 
         {/* Rejection Alert Banner */}
         {status === "rejected" && document?.rejection_reason && (
-          <div className="mt-3 rounded-xl border border-rose-500/20 bg-rose-500/5 p-3.5 text-xs text-rose-700 dark:text-rose-300">
+          <div className="mt-3 rounded-xl border border-rose-500/20 bg-rose-500/5 p-3.5 text-xs text-rose-700">
             <div className="flex items-start gap-2">
               <span className="text-rose-500 font-bold text-sm">⚠️</span>
               <div>
-                <p className="font-semibold text-rose-800 dark:text-rose-200">
+                <p className="font-semibold text-rose-800">
                   Rejection Reason:
                 </p>
                 <p className="mt-0.5">{document.rejection_reason}</p>

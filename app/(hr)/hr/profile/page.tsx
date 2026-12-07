@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
+
+export const metadata: Metadata = {
+  title: "Profile",
+};
 import { redirect } from "next/navigation";
 import type { Profile } from "@/lib/types";
 import { effectiveRole, isHRRole } from "@/lib/roles";

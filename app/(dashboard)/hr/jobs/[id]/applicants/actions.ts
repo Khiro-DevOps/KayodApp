@@ -6,7 +6,6 @@ import { revalidatePath } from "next/cache";
 import type { InterviewType } from "@/lib/types";
 import { normalizeMeetingType, type MeetingType } from "@/lib/meeting-type";
 import { resolveCompanyLogoUrlForUser } from "@/lib/company-logos";
-import { createDocusealSubmission } from "@/lib/docuseal";
 import { createSignedDocumentPlaceholderWithTemplateFallback } from "@/lib/contract-template-compat";
 import { sendNotification } from "@/lib/notifications";
 
@@ -52,9 +51,9 @@ export async function scheduleInterviewProposal(formData: FormData) {
 
   const rawApplicationId = String(
     formData.get("application_id") ??
-      formData.get("applicant_id") ??
-      formData.get("candidate_id") ??
-      ""
+    formData.get("applicant_id") ??
+    formData.get("candidate_id") ??
+    ""
   ).trim();
   const jobId = String(formData.get("job_id") ?? "").trim();
   const scheduledAt = formData.get("scheduled_at") as string;
@@ -281,45 +280,10 @@ export async function sendJobOffer(formData: FormData) {
       },
     });
 
-    let docusealSigningUrl: string | null = null;
-
-    if (signingMethod === "digital") {
-      const appUrl = process.env.NEXT_PUBLIC_APP_URL?.trim() || process.env.APP_URL?.trim() || "http://localhost:3000";
-      const candidateName = [candidateProfile?.first_name, candidateProfile?.last_name]
-        .filter(Boolean)
-        .join(" ")
-        .trim() || "Candidate";
-
-      const companyLogoUrl = await resolveCompanyLogoUrlForUser(user.id);
-      const submission = await createDocusealSubmission({
-        templateId: template.docuseal_template_id,
-        submitterName: candidateName,
-        submitterEmail: candidateEmail!,
-        externalId: signedDoc.signedDocumentId,
-        sendEmail: true,
-        redirectUrl: `${appUrl}/applications/${applicationId}`,
-        companyLogoUrl,
-      });
-
-      docusealSigningUrl = submission.signingUrl;
-
-      const { error: submissionUpdateError } = await supabase
-        .from("signed_documents")
-        .update({
-          docuseal_submitter_id: submission.submitterId ?? signedDoc.signedDocumentId,
-          docuseal_submission_url: submission.signingUrl,
-          metadata: {
-            ...(notes ? { hr_notes: notes } : {}),
-            docuseal_template_id: template.docuseal_template_id,
-            docuseal_external_id: signedDoc.signedDocumentId,
-          },
-        })
-        .eq("id", signedDoc.signedDocumentId);
-
-      if (submissionUpdateError) {
-        throw submissionUpdateError;
-      }
-    }
+    const docusealSigningUrl: string | null =
+      signingMethod === "digital"
+        ? `/applicant/offer/${applicationId}/sign`
+        : null;
 
     // Update application status and contract_offer_id
     const { error: updateError } = await supabase

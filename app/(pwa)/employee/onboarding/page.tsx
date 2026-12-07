@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+
+export const metadata: Metadata = {
+  title: "Onboarding",
+};
 import { createClient } from "@/lib/supabase/server";
 import { getEmployeeOnboardingProgress } from "@/app/actions/onboarding-documents";
 import DocumentUploadCard from "./_components/DocumentUploadCard";

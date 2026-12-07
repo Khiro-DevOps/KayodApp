@@ -1,9 +1,10 @@
 "use client";
 
-import { Circle, MapContainer, TileLayer, useMap, useMapEvents } from "react-leaflet";
+import { Circle, MapContainer, useMap, useMapEvents } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import { useEffect, useState } from "react";
-import { KAYOD_GEOFENCE_STYLE, KAYOD_TILE_LAYER } from "@/lib/kayod-map-theme";
+import { KAYOD_GEOFENCE_STYLE } from "@/lib/kayod-map-theme";
+import KayodTileLayer from "@/components/maps/KayodTileLayer";
 
 const NOMINATIM_HEADERS = { "User-Agent": "Kayod HR branch picker/1.0 (support@kayod.app)" };
 
@@ -84,12 +85,7 @@ export default function BranchMap({
         zoomControl={!disabled}
         className="kayod-leaflet-map h-full w-full"
       >
-        <TileLayer
-          attribution={KAYOD_TILE_LAYER.attribution}
-          url={KAYOD_TILE_LAYER.url}
-          subdomains={KAYOD_TILE_LAYER.subdomains}
-          maxZoom={KAYOD_TILE_LAYER.maxZoom}
-        />
+        <KayodTileLayer />
         <MapEvents
           onLocationChange={onLocationChange}
           radius={radius}

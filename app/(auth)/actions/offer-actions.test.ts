@@ -233,7 +233,6 @@ function createMockDatabase() {
 }
 
 const mockDatabase = vi.hoisted(() => createMockDatabase());
-const mockSendOfferWithDocuSeal = vi.hoisted(() => vi.fn());
 const mockRevalidatePath = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/supabase/admin", () => ({
@@ -242,10 +241,6 @@ vi.mock("@/lib/supabase/admin", () => ({
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => mockDatabase.userClient),
-}));
-
-vi.mock("@/app/(dashboard)/hr/jobs/[id]/applicants/[appId]/offer/send-with-docuseal-actions", () => ({
-  sendOfferWithDocuSeal: mockSendOfferWithDocuSeal,
 }));
 
 vi.mock("next/cache", () => ({
@@ -285,7 +280,6 @@ describe("sendHydratedOffer", () => {
       ],
     });
 
-    mockSendOfferWithDocuSeal.mockResolvedValue({ success: true, url: "https://docuseal.test/submission/abc" });
     mockRevalidatePath.mockClear();
   });
 

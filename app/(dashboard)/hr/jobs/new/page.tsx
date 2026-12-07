@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
+
+export const metadata: Metadata = {
+  title: "New Job Posting",
+};
 import { requireHrPermission } from "@/lib/rbac/server";
 import JobForm from "@/components/job-form";
 import { createJob } from "@/app/(dashboard)/hr/jobs/actions";

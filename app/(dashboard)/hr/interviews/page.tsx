@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
+
+export const metadata: Metadata = {
+  title: "Interviews",
+};
 import { getAdminClient } from "@/lib/supabase/admin";
 import { requireHrPermission } from "@/lib/rbac/server";
 import { getHrJobScope, getTenantTeamNamesMap, resolveOwnerName } from "@/lib/hr-job-scope";

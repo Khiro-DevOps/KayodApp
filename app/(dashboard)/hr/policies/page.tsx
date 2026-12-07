@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+
+export const metadata: Metadata = {
+  title: "Policies",
+};
 import { getHrSessionContext } from "@/lib/rbac/server";
 import { getTenantCompanyPoliciesAction } from "@/app/actions/company-policies";
 import HrPoliciesPageClient from "@/components/hr/HrPoliciesPageClient";

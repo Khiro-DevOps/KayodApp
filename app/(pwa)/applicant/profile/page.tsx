@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
+
+export const metadata: Metadata = {
+  title: "Profile",
+};
 import { getAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import PageContainer from "@/components/ui/page-container";
@@ -162,51 +167,63 @@ export default async function ProfilePage() {
         <PortalHeroBanner
           title={displayName}
           subtitle={displayEmail}
+          keepBadgeRightOnMobile
           avatar={
-            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-white/20 bg-white/15 text-xl font-bold text-white">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-white/20 bg-white/15 text-lg font-bold text-white sm:h-14 sm:w-14 sm:text-xl">
               {displayName.charAt(0).toUpperCase() || "?"}
             </div>
           }
           badge={
-            <span className="inline-flex w-fit shrink-0 items-center rounded-full border border-white/20 bg-white/15 px-3.5 py-1 text-xs font-semibold uppercase tracking-wider text-white">
-              {roleLabel(effective)}
-            </span>
+            <div className="flex flex-col items-end gap-2">
+              <span className="inline-flex w-fit shrink-0 whitespace-nowrap items-center rounded-full border border-white/20 bg-white/15 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-white sm:px-3.5 sm:text-xs">
+                {roleLabel(effective)}
+              </span>
+              <PwaSignOutButton variant="banner" className="whitespace-nowrap" />
+            </div>
           }
         />
 
-        {/* Responsive 2-Column Desktop Layout */}
-        <div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-12 items-start min-w-0">
-          {/* Left Column: Account Summary + Links + Sign Out */}
-          <div className="space-y-6 lg:col-span-5 min-w-0">
-            <WorkspaceCard variant="glass" className="space-y-4 p-5 sm:p-6">
-              <div className="flex items-center gap-3">
-                <WorkspaceIconBadge tone="indigo">
-                  <UserCheck className="h-5 w-5" />
-                </WorkspaceIconBadge>
-                <h2 className="text-base font-bold text-[#1E1B4B]">Account Details</h2>
-              </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1">
-                <WorkspaceCard variant="inset" className="p-3.5">
-                  <p className="text-xs text-[#5B5896]">Name</p>
-                  <p className="mt-0.5 text-sm font-semibold text-[#1E1B4B]">{displayName}</p>
-                </WorkspaceCard>
-                <WorkspaceCard variant="inset" className="p-3.5">
-                  <p className="text-xs text-[#5B5896]">Email</p>
-                  <p className="mt-0.5 text-sm font-semibold text-[#1E1B4B] break-all">{displayEmail}</p>
-                </WorkspaceCard>
-                <WorkspaceCard variant="inset" className="p-3.5">
-                  <p className="text-xs text-[#5B5896]">Phone Number</p>
-                  <p className="mt-0.5 text-sm font-semibold text-[#1E1B4B]">{displayPhone}</p>
-                </WorkspaceCard>
-                <WorkspaceCard variant="inset" className="p-3.5">
-                  <p className="text-xs text-[#5B5896]">Account Type</p>
-                  <p className="mt-0.5 text-sm font-semibold capitalize text-[#1E1B4B]">
-                    {roleLabel(effective)}
-                  </p>
-                </WorkspaceCard>
-              </div>
-            </WorkspaceCard>
+        {/* Responsive Equal-Size 2-Column Desktop Layout */}
+        <div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-2 items-stretch min-w-0">
+          {/* Left Card: Account Details */}
+          <WorkspaceCard variant="glass" className="flex h-full flex-col space-y-4 p-5 sm:p-6 min-w-0">
+            <div className="flex items-center gap-3">
+              <WorkspaceIconBadge tone="indigo">
+                <UserCheck className="h-5 w-5" />
+              </WorkspaceIconBadge>
+              <h2 className="text-base font-bold text-[#1E1B4B]">Account Details</h2>
+            </div>
+            <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1">
+              <WorkspaceCard variant="inset" className="p-3.5">
+                <p className="text-xs text-[#5B5896]">Name</p>
+                <p className="mt-0.5 text-sm font-semibold text-[#1E1B4B]">{displayName}</p>
+              </WorkspaceCard>
+              <WorkspaceCard variant="inset" className="p-3.5">
+                <p className="text-xs text-[#5B5896]">Email</p>
+                <p className="mt-0.5 text-sm font-semibold text-[#1E1B4B] break-all">{displayEmail}</p>
+              </WorkspaceCard>
+              <WorkspaceCard variant="inset" className="p-3.5">
+                <p className="text-xs text-[#5B5896]">Phone Number</p>
+                <p className="mt-0.5 text-sm font-semibold text-[#1E1B4B]">{displayPhone}</p>
+              </WorkspaceCard>
+              <WorkspaceCard variant="inset" className="p-3.5">
+                <p className="text-xs text-[#5B5896]">Account Type</p>
+                <p className="mt-0.5 text-sm font-semibold capitalize text-[#1E1B4B]">
+                  {roleLabel(effective)}
+                </p>
+              </WorkspaceCard>
+            </div>
+          </WorkspaceCard>
 
+          {/* Right Card: Editable Personal & Location Details */}
+          <div className="h-full min-w-0">
+            <ProfileDetailsForm profile={resolvedProfile ?? null} />
+          </div>
+        </div>
+
+        {/* Bottom Links & Alumni Vault */}
+        {(isCandidateRole(effective) || separationRecords.length > 0) && (
+          <div className="space-y-6 min-w-0">
             {isCandidateRole(effective) && (
               <Link
                 href="/applicant/resume"
@@ -221,18 +238,9 @@ export default async function ProfilePage() {
                 <ArrowRight className="h-4 w-4 text-[#5B5896]" />
               </Link>
             )}
-
-            <WorkspaceCard variant="glass" className="p-4">
-              <PwaSignOutButton />
-            </WorkspaceCard>
-          </div>
-
-          {/* Right Column: Editable Personal & Location Details + Alumni Vault */}
-          <div className="space-y-6 lg:col-span-7 min-w-0">
-            <ProfileDetailsForm profile={resolvedProfile ?? null} />
             <SeparationRecordsVault records={separationRecords} />
           </div>
-        </div>
+        )}
       </div>
     </PageContainer>
   );

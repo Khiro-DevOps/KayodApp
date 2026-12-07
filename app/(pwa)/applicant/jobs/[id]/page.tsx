@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
+
+export const metadata: Metadata = {
+  title: "Job Details",
+};
 import { redirect, notFound } from "next/navigation";
 import { resolveUserRoutingContext } from "@/lib/offboarding-server";
 import type { JobPosting, Profile, Resume } from "@/lib/types";

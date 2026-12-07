@@ -8,11 +8,20 @@ import { resolveEmployeeGeofence } from "@/lib/geofence-resolver";
 import { getJobPostingPositionForProfile } from "@/lib/employee-position-server";
 import { resolveContractWorkSetup, resolveDailyWorkModel } from "@/lib/work-arrangement";
 import {
+  DAYS_FULL,
+  normalizeDaysToFull,
+  parseHybridScheduleNotes,
+} from "@/lib/hybrid-schedule";
+import {
   calculateShiftAttendanceMetrics,
   computeOvertimeWindowMinutes,
   validateAndClassifyOvertimeRequest,
 } from "@/lib/shift-calculations";
 import { resolveEffectiveShiftWindow } from "@/lib/attendance-absent";
+import {
+  formatGeofenceCategoryLabel,
+  type GeofenceJustificationCategory,
+} from "@/lib/geofence-exceptions";
 import {
   resolveHrNotificationRecipients,
   sendNotification,
@@ -24,29 +33,34 @@ export type ClockInPayload = {
   longitude: number;
   accuracy_meters: number;
   flag_reason?: string;
+  justification_category?: GeofenceJustificationCategory;
+  justification_note?: string;
 };
 
 export type ClockInResult =
   | {
-      success: true;
-      message: string;
-      logId: string;
-      status: string;
-      zone_status: string;
-      location_used: string;
-      distanceMeters: number | null;
-      clockIn?: string;
-      resumed?: boolean;
-    }
+    success: true;
+    message: string;
+    logId: string;
+    status: string;
+    zone_status: string;
+    location_used: string;
+    distanceMeters: number | null;
+    clockIn?: string;
+    resumed?: boolean;
+  }
   | {
-      success: false;
-      error: string;
-      distanceMeters?: number;
-      radiusMeters?: number;
-      canReopen?: boolean;
-      shiftCompletedToday?: boolean;
-      closedLogId?: string;
-    };
+    success: false;
+    error: string;
+    outsideGeofence?: boolean;
+    distanceMeters?: number;
+    radiusMeters?: number;
+    accuracyMeters?: number;
+    targetName?: string;
+    canReopen?: boolean;
+    shiftCompletedToday?: boolean;
+    closedLogId?: string;
+  };
 
 const UNDO_CLOCK_OUT_WINDOW_MS = 5 * 60 * 1000;
 
@@ -211,7 +225,14 @@ export async function clockInAction(payload: ClockInPayload): Promise<ClockInRes
     };
   }
 
-  const { latitude, longitude, accuracy_meters, flag_reason } = payload;
+  const {
+    latitude,
+    longitude,
+    accuracy_meters,
+    flag_reason,
+    justification_category,
+    justification_note,
+  } = payload;
 
   const linkedJob = await getJobPostingPositionForProfile(user.id);
   const resolvedSetup = resolveContractWorkSetup({
@@ -220,41 +241,86 @@ export async function clockInAction(payload: ClockInPayload): Promise<ClockInRes
     employeeWorkSetup: employee.work_mode,
   });
 
-  const { data: latestSchedule } = await supabaseAdmin
-    .from("schedules")
-    .select("notes, shift_start, shift_end, work_days, daily_work_modes")
-    .eq("employee_id", employee.id)
-    .eq("is_published", true)
-    .lte("week_start", todayDateStr)
-    .order("week_start", { ascending: false })
-    .order("updated_at", { ascending: false })
-    .limit(1)
-    .maybeSingle<{
-      notes: string | null;
-      shift_start?: string | null;
-      shift_end?: string | null;
-      work_days?: string[] | null;
-      daily_work_modes?: Record<string, string | null | undefined> | null;
-    }>();
+  const [{ data: latestSchedule }, { data: todayOverride }] = await Promise.all([
+    supabaseAdmin
+      .from("schedules")
+      .select("notes, shift_start, shift_end, work_days, mon, tue, wed, thu, fri, sat, sun")
+      .eq("employee_id", employee.id)
+      .eq("is_published", true)
+      .order("week_start", { ascending: false })
+      .order("updated_at", { ascending: false })
+      .limit(1)
+      .maybeSingle<{
+        notes: string | null;
+        shift_start?: string | null;
+        shift_end?: string | null;
+        work_days?: string[] | null;
+        mon?: string | null;
+        tue?: string | null;
+        wed?: string | null;
+        thu?: string | null;
+        fri?: string | null;
+        sat?: string | null;
+        sun?: string | null;
+      }>(),
+    supabaseAdmin
+      .from("employee_work_mode_overrides")
+      .select("override_mode, reason")
+      .eq("employee_id", employee.id)
+      .eq("effective_date", todayDateStr)
+      .maybeSingle<{ override_mode?: string | null; reason?: string | null }>(),
+  ]);
+
+  const validTodayOverride =
+    todayOverride?.override_mode &&
+      (todayOverride.override_mode.trim().toLowerCase() === "onsite" ||
+        todayOverride.override_mode.trim().toLowerCase() === "wfh")
+      ? (todayOverride.override_mode.trim().toLowerCase() as "onsite" | "wfh")
+      : null;
 
   const resolvedDailyWorkModes =
     employee.daily_work_modes && Object.keys(employee.daily_work_modes).length > 0
       ? employee.daily_work_modes
-      : latestSchedule?.daily_work_modes ?? null;
+      : null;
 
-  const todayDailyModel = resolveDailyWorkModel({
-    contractWorkSetup: resolvedSetup,
-    schedule: {
-      notes: latestSchedule?.notes ?? null,
-      daily_work_modes: resolvedDailyWorkModes,
-      work_days:
-        Array.isArray(latestSchedule?.work_days) && latestSchedule.work_days.length > 0
-          ? latestSchedule.work_days
-          : Array.isArray(employee.work_days)
-            ? employee.work_days
-            : null,
-    },
-  });
+  const parsedHybrid = parseHybridScheduleNotes(latestSchedule?.notes);
+  const fallbackOnsiteDays: string[] = Array.isArray(employee.hybrid_onsite_days)
+    ? normalizeDaysToFull(employee.hybrid_onsite_days)
+    : Array.isArray(employee.work_days)
+      ? normalizeDaysToFull(employee.work_days)
+      : ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
+  const hybridOnsiteDays = parsedHybrid ? parsedHybrid.onsiteDays : fallbackOnsiteDays;
+  const hybridWfhDays = parsedHybrid
+    ? parsedHybrid.wfhDays
+    : resolvedSetup === "hybrid"
+      ? DAYS_FULL.slice(0, 5).filter((d) => !hybridOnsiteDays.includes(d))
+      : [];
+
+  const todayDailyModel =
+    validTodayOverride ??
+    resolveDailyWorkModel({
+      contractWorkSetup: resolvedSetup,
+      schedule: {
+        mon: latestSchedule?.mon ?? null,
+        tue: latestSchedule?.tue ?? null,
+        wed: latestSchedule?.wed ?? null,
+        thu: latestSchedule?.thu ?? null,
+        fri: latestSchedule?.fri ?? null,
+        sat: latestSchedule?.sat ?? null,
+        sun: latestSchedule?.sun ?? null,
+        notes: latestSchedule?.notes ?? null,
+        onsite_days: hybridOnsiteDays,
+        wfh_days: hybridWfhDays,
+        daily_work_modes: resolvedDailyWorkModes,
+        work_days:
+          Array.isArray(latestSchedule?.work_days) && latestSchedule.work_days.length > 0
+            ? latestSchedule.work_days
+            : Array.isArray(employee.work_days)
+              ? employee.work_days
+              : null,
+      },
+      date: new Date(`${todayDateStr}T12:00:00+08:00`),
+    });
 
   // Rest Day (todayDailyModel === "off") Overtime Gate
   let overtimeRequestId: string | null = null;
@@ -297,9 +363,11 @@ export async function clockInAction(payload: ClockInPayload): Promise<ClockInRes
     tenant_id: tenantId,
     work_mode: resolvedSetup,
     work_location_id: employee.work_location_id ?? linkedJob?.workLocationId,
+    fallback_work_location_id: linkedJob?.workLocationId ?? null,
     hybrid_onsite_days: employee.hybrid_onsite_days,
     work_days: employee.work_days,
-    daily_work_modes: resolvedDailyWorkModes,
+    onsite_days: hybridOnsiteDays,
+    wfh_days: hybridWfhDays,
     todayDailyModel,
   });
 
@@ -322,19 +390,30 @@ export async function clockInAction(payload: ClockInPayload): Promise<ClockInRes
     geofence.longitude
   );
   const distanceMeters = dist;
+  const isOutsideGeofence = dist > geofenceRadius;
+  const trimmedJustificationNote = justification_note?.trim() ?? "";
 
-  if (dist > geofenceRadius) {
+  if (isOutsideGeofence && (!justification_category || !trimmedJustificationNote)) {
     return {
       success: false,
+      outsideGeofence: true,
       error: `Outside geofence radius (${Math.round(dist)}m away; max ${geofenceRadius}m allowed).`,
       distanceMeters: Math.round(dist),
       radiusMeters: geofenceRadius,
+      accuracyMeters: Math.round(accuracy_meters),
+      targetName: geofence.name,
     };
   }
 
-  const zoneStatus: "onsite_verified" | "remote_verified" = isRemoteMode
-    ? "remote_verified"
-    : "onsite_verified";
+  const zoneStatus: "onsite_verified" | "remote_verified" | "outside_zone" =
+    isOutsideGeofence
+      ? "outside_zone"
+      : isRemoteMode
+        ? "remote_verified"
+        : "onsite_verified";
+  const geofenceStatus: "in_zone" | "outside_zone_justified" = isOutsideGeofence
+    ? "outside_zone_justified"
+    : "in_zone";
 
   const clockInNow = new Date();
   const isRestDayWork = geofence.effectiveWorkMode === "off" || todayDailyModel === "off";
@@ -363,13 +442,16 @@ export async function clockInAction(payload: ClockInPayload): Promise<ClockInRes
   const shiftMetrics = isRestDayWork || overtimeRequestId
     ? { isLate: false, lateMinutes: 0 }
     : calculateShiftAttendanceMetrics({
-        clockIn: clockInNow,
-        shiftStart: effectiveShiftStart,
-        shiftEnd: effectiveShiftEnd,
-        gracePeriodMinutes: 5,
-      });
+      clockIn: clockInNow,
+      shiftStart: effectiveShiftStart,
+      shiftEnd: effectiveShiftEnd,
+      gracePeriodMinutes: 5,
+    });
 
   const computedFlagReason =
+    (isOutsideGeofence && trimmedJustificationNote
+      ? `[${formatGeofenceCategoryLabel(justification_category)}] ${trimmedJustificationNote}`
+      : null) ||
     flag_reason ||
     (isRestDayWork
       ? "Rest Day Work — pending supervisor/HR verification for PH Labor Code rest-day premium"
@@ -388,6 +470,7 @@ export async function clockInAction(payload: ClockInPayload): Promise<ClockInRes
       accuracy_meters,
       distance_meters: Math.round(distanceMeters),
       zone_status: zoneStatus,
+      geofence_status: geofenceStatus,
       location_used: locationUsed,
       work_mode: geofence.effectiveWorkMode ?? (isRemoteMode ? "wfh" : "onsite"),
       scheduled_work_mode: todayDailyModel === "off" ? "rest" : todayDailyModel,
@@ -407,10 +490,59 @@ export async function clockInAction(payload: ClockInPayload): Promise<ClockInRes
     return { success: false, error: insertError?.message || "Failed to log attendance." };
   }
 
+  if (isOutsideGeofence && justification_category && trimmedJustificationNote) {
+    await supabaseAdmin.from("geofence_exception_requests").insert({
+      attendance_log_id: newLog.id,
+      employee_id: employee.id,
+      tenant_id: validTenantId,
+      geofence_status: "outside_zone_justified",
+      distance_meters: Math.round(distanceMeters),
+      allowed_radius_meters: geofenceRadius,
+      gps_accuracy_meters: Math.round(accuracy_meters),
+      justification_category,
+      justification_note: trimmedJustificationNote,
+      review_status: "pending_tl_review",
+    });
+
+    if (employee.reports_to) {
+      const [{ data: tlRow }, { data: empProfile }] = await Promise.all([
+        supabaseAdmin
+          .from("employees")
+          .select("profile_id")
+          .eq("id", employee.reports_to)
+          .maybeSingle<{ profile_id: string | null }>(),
+        supabaseAdmin
+          .from("profiles")
+          .select("first_name, last_name")
+          .eq("id", user.id)
+          .maybeSingle<{ first_name: string | null; last_name: string | null }>(),
+      ]);
+
+      if (tlRow?.profile_id) {
+        const empName =
+          `${empProfile?.first_name ?? ""} ${empProfile?.last_name ?? ""}`.trim() ||
+          "A direct report";
+        await sendNotification({
+          recipientId: tlRow.profile_id,
+          senderId: user.id,
+          type: "general",
+          title: `Out-of-Zone Clock-In Review: ${empName}`,
+          body: `${empName} clocked in ${Math.round(distanceMeters)}m outside their ${geofenceRadius}m workzone (${formatGeofenceCategoryLabel(justification_category)}). Review and validate on My Team.`,
+          actionUrl: "/employee/team",
+          actionName: "clockInAction:geofenceException",
+        });
+      }
+    }
+    revalidatePath("/employee/team");
+    revalidatePath("/hr/attendance");
+  }
+
   revalidatePath("/employee/schedule");
   return {
     success: true,
-    message: "Clocked in successfully!",
+    message: isOutsideGeofence
+      ? "Flagged clock-in submitted for Team Lead review."
+      : "Clocked in successfully!",
     logId: newLog.id,
     status: zoneStatus,
     zone_status: zoneStatus,
@@ -549,17 +681,17 @@ type BreakLogState = {
 
 export type BreakToggleResult =
   | {
-      success: true;
-      active_break_type: "lunch" | "short_break" | null;
-      break_status: string;
-      lunch_start: string | null;
-      lunch_end: string | null;
-      break_start: string | null;
-      total_lunch_minutes: number;
-      total_break_minutes: number;
-      short_breaks_used: number;
-      overbreak_minutes: number;
-    }
+    success: true;
+    active_break_type: "lunch" | "short_break" | null;
+    break_status: string;
+    lunch_start: string | null;
+    lunch_end: string | null;
+    break_start: string | null;
+    total_lunch_minutes: number;
+    total_break_minutes: number;
+    short_breaks_used: number;
+    overbreak_minutes: number;
+  }
   | { success: false; error: string };
 
 export async function toggleLunchAction(
@@ -649,8 +781,8 @@ export async function toggleLunchAction(
   const parsedLunchStart = log.lunch_start ? new Date(log.lunch_start) : null;
   const startedAt =
     parsedLunchStart &&
-    !Number.isNaN(parsedLunchStart.getTime()) &&
-    parsedLunchStart.getTime() > 86_400_000
+      !Number.isNaN(parsedLunchStart.getTime()) &&
+      parsedLunchStart.getTime() > 86_400_000
       ? parsedLunchStart
       : now;
   const elapsedMinutes = Math.max(0, Math.round((now.getTime() - startedAt.getTime()) / 60000));
@@ -796,8 +928,8 @@ export async function toggleShortBreakAction(
   const parsedBreakStart = log.break_start ? new Date(log.break_start) : null;
   const startedAt =
     parsedBreakStart &&
-    !Number.isNaN(parsedBreakStart.getTime()) &&
-    parsedBreakStart.getTime() > 86_400_000
+      !Number.isNaN(parsedBreakStart.getTime()) &&
+      parsedBreakStart.getTime() > 86_400_000
       ? parsedBreakStart
       : now;
   const elapsedMinutes = Math.max(0, Math.round((now.getTime() - startedAt.getTime()) / 60000));
@@ -859,12 +991,12 @@ export type LiveLocationUpdatePayload = {
 
 export type LiveLocationUpdateResult =
   | {
-      success: true;
-      distanceMeters: number;
-      isOutside: boolean;
-      allowedRadius: number;
-      zoneStatus: "onsite_verified" | "remote_verified" | "outside_zone";
-    }
+    success: true;
+    distanceMeters: number;
+    isOutside: boolean;
+    allowedRadius: number;
+    zoneStatus: "onsite_verified" | "remote_verified" | "outside_zone";
+  }
   | { success: false; error: string };
 
 export async function updateLiveAttendanceLocationAction(
@@ -904,14 +1036,95 @@ export async function updateLiveAttendanceLocationAction(
     employeeWorkSetup: employee.work_mode,
   });
 
+  const todayDateStr = getTodayLocalDateStr();
+  const [{ data: latestSchedule }, { data: todayOverride }] = await Promise.all([
+    supabaseAdmin
+      .from("schedules")
+      .select("notes, work_days, mon, tue, wed, thu, fri, sat, sun")
+      .eq("employee_id", employee.id)
+      .eq("is_published", true)
+      .order("week_start", { ascending: false })
+      .order("updated_at", { ascending: false })
+      .limit(1)
+      .maybeSingle<{
+        notes: string | null;
+        work_days?: string[] | null;
+        mon?: string | null;
+        tue?: string | null;
+        wed?: string | null;
+        thu?: string | null;
+        fri?: string | null;
+        sat?: string | null;
+        sun?: string | null;
+      }>(),
+    supabaseAdmin
+      .from("employee_work_mode_overrides")
+      .select("override_mode")
+      .eq("employee_id", employee.id)
+      .eq("effective_date", todayDateStr)
+      .maybeSingle<{ override_mode?: string | null }>(),
+  ]);
+
+  const validTodayOverride =
+    todayOverride?.override_mode &&
+      (todayOverride.override_mode.trim().toLowerCase() === "onsite" ||
+        todayOverride.override_mode.trim().toLowerCase() === "wfh")
+      ? (todayOverride.override_mode.trim().toLowerCase() as "onsite" | "wfh")
+      : null;
+
+  const parsedHybrid = parseHybridScheduleNotes(latestSchedule?.notes);
+  const fallbackOnsiteDays: string[] = Array.isArray(employee.hybrid_onsite_days)
+    ? normalizeDaysToFull(employee.hybrid_onsite_days)
+    : Array.isArray(employee.work_days)
+      ? normalizeDaysToFull(employee.work_days)
+      : ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
+  const hybridOnsiteDays = parsedHybrid ? parsedHybrid.onsiteDays : fallbackOnsiteDays;
+  const hybridWfhDays = parsedHybrid
+    ? parsedHybrid.wfhDays
+    : resolvedSetup === "hybrid"
+      ? DAYS_FULL.slice(0, 5).filter((d) => !hybridOnsiteDays.includes(d))
+      : [];
+
+  const todayDailyModel =
+    validTodayOverride ??
+    resolveDailyWorkModel({
+      contractWorkSetup: resolvedSetup,
+      schedule: {
+        mon: latestSchedule?.mon ?? null,
+        tue: latestSchedule?.tue ?? null,
+        wed: latestSchedule?.wed ?? null,
+        thu: latestSchedule?.thu ?? null,
+        fri: latestSchedule?.fri ?? null,
+        sat: latestSchedule?.sat ?? null,
+        sun: latestSchedule?.sun ?? null,
+        notes: latestSchedule?.notes ?? null,
+        onsite_days: hybridOnsiteDays,
+        wfh_days: hybridWfhDays,
+        daily_work_modes:
+          employee.daily_work_modes && Object.keys(employee.daily_work_modes).length > 0
+            ? employee.daily_work_modes
+            : null,
+        work_days:
+          Array.isArray(latestSchedule?.work_days) && latestSchedule.work_days.length > 0
+            ? latestSchedule.work_days
+            : Array.isArray(employee.work_days)
+              ? employee.work_days
+              : null,
+      },
+      date: new Date(`${todayDateStr}T12:00:00+08:00`),
+    });
+
   const geofence = await resolveEmployeeGeofence(supabaseAdmin, {
     id: employee.id,
     tenant_id: employee.tenant_id,
     work_mode: resolvedSetup,
     work_location_id: employee.work_location_id ?? linkedJob?.workLocationId,
+    fallback_work_location_id: linkedJob?.workLocationId ?? null,
     hybrid_onsite_days: employee.hybrid_onsite_days,
     work_days: employee.work_days,
-    daily_work_modes: employee.daily_work_modes,
+    onsite_days: hybridOnsiteDays,
+    wfh_days: hybridWfhDays,
+    todayDailyModel,
   });
 
   if (!geofence.configured) {
@@ -966,28 +1179,28 @@ export async function updateLiveAttendanceLocationAction(
 
 export type ReopenShiftResult =
   | {
-      success: true;
-      message: string;
-      log: {
-        id: string;
-        clock_in: string;
-        clock_out: string | null;
-        status: string;
-        verification_type: string | null;
-        distance_meters: number | null;
-        zone_status: string | null;
-        break_status: string | null;
-        active_break_type: string | null;
-        lunch_start: string | null;
-        lunch_end: string | null;
-        total_lunch_minutes: number | null;
-        break_start: string | null;
-        total_break_minutes: number | null;
-        short_breaks_used: number | null;
-        overbreak_minutes: number | null;
-        break_log: BreakLogEntry[] | null;
-      };
-    }
+    success: true;
+    message: string;
+    log: {
+      id: string;
+      clock_in: string;
+      clock_out: string | null;
+      status: string;
+      verification_type: string | null;
+      distance_meters: number | null;
+      zone_status: string | null;
+      break_status: string | null;
+      active_break_type: string | null;
+      lunch_start: string | null;
+      lunch_end: string | null;
+      total_lunch_minutes: number | null;
+      break_start: string | null;
+      total_break_minutes: number | null;
+      short_breaks_used: number | null;
+      overbreak_minutes: number | null;
+      break_log: BreakLogEntry[] | null;
+    };
+  }
   | { success: false; error: string };
 
 export async function reopenShiftAction(logId: string): Promise<ReopenShiftResult> {
@@ -1336,7 +1549,7 @@ export async function submitOvertimeRequestAction(
         : employee.work_days ?? null,
     dailyWorkModes:
       latestSchedule?.daily_work_modes &&
-      Object.keys(latestSchedule.daily_work_modes).length > 0
+        Object.keys(latestSchedule.daily_work_modes).length > 0
         ? latestSchedule.daily_work_modes
         : employee.daily_work_modes ?? null,
     shiftStart: latestSchedule?.shift_start ?? employee.shift_start ?? "08:00",

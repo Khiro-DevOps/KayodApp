@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import OfferPageClient from "@/components/job-offer/OfferPageClient";
+
+export const metadata: Metadata = {
+  title: "Sign Job Offer",
+};
 import { loadApplicantOffer } from "../_lib/load-applicant-offer";
 
 export default async function ApplicantOfferSignPage({

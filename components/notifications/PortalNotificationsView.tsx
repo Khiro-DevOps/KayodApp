@@ -10,6 +10,7 @@ import { getInterviewJoinState } from "@/lib/interview-join";
 import { sanitizeNotificationCopy } from "@/lib/interview-labels";
 import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
 import { useLiveNotifications } from "@/components/shared/NotificationsProvider";
+import { Pagination, paginateItems, DEFAULT_PAGE_SIZE } from "@/components/ui/Pagination";
 
 function getNotificationIcon(type: string): string {
   switch (type) {
@@ -96,6 +97,7 @@ export default function PortalNotificationsView({
     seedNotifications,
   } = useLiveNotifications();
   const [filter, setFilter] = useState<"all" | "unread">("all");
+  const [currentPage, setCurrentPage] = useState(1);
   const [markingAll, setMarkingAll] = useState(false);
   const [schedulesMap, setSchedulesMap] = useState<Record<string, any>>({});
 
@@ -188,7 +190,10 @@ export default function PortalNotificationsView({
           <div className="inline-flex items-center rounded-xl border border-[#1E1B4B]/[0.08] bg-white p-1">
             <button
               type="button"
-              onClick={() => setFilter("all")}
+              onClick={() => {
+                setFilter("all");
+                setCurrentPage(1);
+              }}
               className={`rounded-lg px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
                 filter === "all"
                   ? "bg-[#1E1B4B] text-white"
@@ -199,7 +204,10 @@ export default function PortalNotificationsView({
             </button>
             <button
               type="button"
-              onClick={() => setFilter("unread")}
+              onClick={() => {
+                setFilter("unread");
+                setCurrentPage(1);
+              }}
               className={`rounded-lg px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
                 filter === "unread"
                   ? "bg-[#1E1B4B] text-white"
@@ -238,10 +246,17 @@ export default function PortalNotificationsView({
               ? "You're all caught up on your latest updates."
               : "You'll be notified here when there are new updates."}
           </p>
+          <Pagination
+            currentPage={currentPage}
+            totalItems={visibleNotifications.length}
+            pageSize={DEFAULT_PAGE_SIZE}
+            onPageChange={setCurrentPage}
+            itemLabel="notifications"
+          />
         </WorkspaceCard>
       ) : (
         <WorkspaceCard variant="glass" className="p-3 sm:p-4 space-y-2.5">
-          {visibleNotifications.map((notif) => {
+          {paginateItems(visibleNotifications, currentPage, DEFAULT_PAGE_SIZE).map((notif) => {
             const isUnread = !notif.is_read;
             const iconName = getNotificationIcon(notif.type);
             const match = notif.action_url?.match(/(?:interview=|\/interviews\/)([a-f0-9-]+)/i);
@@ -322,6 +337,13 @@ export default function PortalNotificationsView({
               </div>
             );
           })}
+          <Pagination
+            currentPage={currentPage}
+            totalItems={visibleNotifications.length}
+            pageSize={DEFAULT_PAGE_SIZE}
+            onPageChange={setCurrentPage}
+            itemLabel="notifications"
+          />
         </WorkspaceCard>
       )}
     </div>

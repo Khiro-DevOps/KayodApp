@@ -34,12 +34,14 @@ import {
 import { validateAndClassifyOvertimeRequest } from "@/lib/shift-calculations";
 import {
   assignTeamOvertimeAction,
+  reviewGeofenceExceptionAction,
   reviewTeamLeaveRequestAction,
   reviewTeamOvertimeRequestAction,
   reviewTeamWorkModeRequestAction,
   saveWorkModeOverrideAction,
   updateDirectReportScheduleAction,
 } from "./actions";
+import { formatGeofenceCategoryLabel } from "@/lib/geofence-exceptions";
 import SupervisorUndertimeQueue, {
   type SupervisorUndertimeItem,
 } from "@/components/undertime/SupervisorUndertimeQueue";
@@ -49,6 +51,7 @@ import { createIncidentReportAction } from "@/app/actions/incident-reports";
 import SupervisorTechnicalInterviewsCard, {
   type SupervisorTechnicalInterviewItem,
 } from "@/components/interviews/SupervisorTechnicalInterviewsCard";
+import { isTerminalApplicationStatus } from "@/lib/technical-interviews";
 import TeamOffboardingPanel, {
   type TeamOffboardingCaseItem,
 } from "@/components/offboarding/TeamOffboardingPanel";
@@ -67,6 +70,22 @@ export interface SupervisorFiledIncident {
   nteIssuedAt: string | null;
   nteDeadlineAt: string | null;
   resolvedAt: string | null;
+  createdAt: string;
+}
+
+export interface TeamGeofenceExceptionItem {
+  id: string;
+  attendanceLogId: string;
+  employeeId: string;
+  employeeName: string;
+  jobTitle: string;
+  distanceMeters: number;
+  allowedRadiusMeters: number;
+  gpsAccuracyMeters: number | null;
+  justificationCategory: string;
+  justificationNote: string;
+  reviewStatus: "pending_tl_review" | "validated" | "escalated_ir";
+  reviewerRemarks: string | null;
   createdAt: string;
 }
 
@@ -303,6 +322,7 @@ export default function TeamHubClient({
   pendingApprovals = [],
   pendingUndertimes = [],
   filedIncidents = [],
+  geofenceExceptions = [],
   technicalInterviews = [],
   teamOffboardingCases = [],
   initialTab = "roster",
@@ -313,6 +333,7 @@ export default function TeamHubClient({
   pendingApprovals?: TeamApprovalItem[];
   pendingUndertimes?: SupervisorUndertimeItem[];
   filedIncidents?: SupervisorFiledIncident[];
+  geofenceExceptions?: TeamGeofenceExceptionItem[];
   technicalInterviews?: SupervisorTechnicalInterviewItem[];
   teamOffboardingCases?: TeamOffboardingCaseItem[];
   initialTab?: TeamSubTab;
@@ -322,8 +343,58 @@ export default function TeamHubClient({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [activeTab, setActiveTab] = useState<TeamSubTab>(initialTab);
+  const activeTechnicalInterviews = technicalInterviews.filter(
+    (item) => !isTerminalApplicationStatus(item.applicationStatus)
+  );
   const [approvalRemarks, setApprovalRemarks] = useState<Record<string, string>>({});
   const [processingApprovalId, setProcessingApprovalId] = useState<string | null>(null);
+  const [processingGeofenceId, setProcessingGeofenceId] = useState<string | null>(null);
+  const [escalatingExceptionId, setEscalatingExceptionId] = useState<string | null>(null);
+
+  const pendingGeofenceExceptions = geofenceExceptions.filter(
+    (g) => g.reviewStatus === "pending_tl_review"
+  );
+  const pendingGeofenceEmployeeIds = new Set(
+    pendingGeofenceExceptions.map((g) => g.employeeId)
+  );
+
+  const handleValidateGeofenceException = (exc: TeamGeofenceExceptionItem) => {
+    setProcessingGeofenceId(exc.id);
+    startTransition(async () => {
+      try {
+        const res = await reviewGeofenceExceptionAction({
+          exceptionId: exc.id,
+          decision: "validated",
+          remarks: (approvalRemarks[exc.id] ?? "").trim() || undefined,
+        });
+        if (!res.ok) {
+          toast.error(res.error ?? "Failed to validate attendance.");
+          return;
+        }
+        toast.success(`Validated out-of-zone attendance for ${exc.employeeName}.`);
+        router.refresh();
+      } finally {
+        setProcessingGeofenceId(null);
+      }
+    });
+  };
+
+  const handleEscalateGeofenceToIncident = (exc: TeamGeofenceExceptionItem) => {
+    const member = directReports.find((m) => m.id === exc.employeeId);
+    if (!member) {
+      toast.error("Direct report not found in active roster.");
+      return;
+    }
+    setEscalatingExceptionId(exc.id);
+    setIrTargetMember(member);
+    setIrIncidentDate(exc.createdAt.slice(0, 10));
+    setIrOffenseCategory(OFFENSE_CATEGORIES[0]);
+    setIrPolicyViolated("Geofence Attendance Policy");
+    setIrDescription(
+      `Out-of-Zone Clock-In Escalation: ${exc.employeeName} clocked in ${exc.distanceMeters}m away from their ${exc.allowedRadiusMeters}m assigned workzone.\nReason Category: ${formatGeofenceCategoryLabel(exc.justificationCategory)}\nEmployee Note: ${exc.justificationNote}`
+    );
+    setIrEvidenceFiles([]);
+  };
 
   const handleSupervisorApprovalDecision = (
     item: TeamApprovalItem,
@@ -430,6 +501,14 @@ export default function TeamHubClient({
         res.message ||
           `Draft incident report filed for ${irTargetMember.fullName} and routed to HR.`,
       );
+      if (escalatingExceptionId) {
+        await reviewGeofenceExceptionAction({
+          exceptionId: escalatingExceptionId,
+          decision: "escalated_ir",
+          remarks: "Escalated to HR Incident Report",
+        });
+        setEscalatingExceptionId(null);
+      }
       setIrTargetMember(null);
       router.refresh();
     });
@@ -737,7 +816,10 @@ export default function TeamHubClient({
     () => filedIncidents.filter((i) => !["resolved", "dismissed"].includes(i.status)).length,
     [filedIncidents],
   );
-  const totalPendingApprovals = pendingApprovals.length + pendingUndertimes.length;
+  const totalPendingApprovals =
+    pendingApprovals.length +
+    pendingUndertimes.length +
+    pendingGeofenceExceptions.length;
 
   return (
     <div className="space-y-5">
@@ -787,11 +869,11 @@ export default function TeamHubClient({
                     Technical Interviews
                   </p>
                   <p className="text-lg font-extrabold text-[#1E1B4B] leading-tight">
-                    {technicalInterviews.length}
+                    {activeTechnicalInterviews.length}
                   </p>
                 </div>
               </div>
-              {technicalInterviews.length > 0 && (
+              {activeTechnicalInterviews.length > 0 && (
                 <span className="shrink-0 text-[11px] font-semibold text-[#1E1B4B] opacity-75 group-hover:opacity-100 transition-opacity">
                   Open →
                 </span>
@@ -849,7 +931,7 @@ export default function TeamHubClient({
       </div>
 
       {/* Full-Width Segmented Tab Bar */}
-      <div className="w-full grid grid-cols-2 sm:grid-cols-4 gap-1.5 rounded-[20px] border border-[#1E1B4B]/[0.08] bg-white/85 p-1.5 shadow-[0_6px_24px_rgb(30,27,75,0.04)] backdrop-blur-md">
+      <div className="w-full grid grid-cols-2 sm:grid-cols-4 gap-1.5 rounded-[20px] border border-slate-200 bg-white p-1.5 shadow-[0_6px_24px_rgb(30,27,75,0.04)]">
         <button
           type="button"
           onClick={() => setActiveTab("roster")}
@@ -863,7 +945,7 @@ export default function TeamHubClient({
           <span
             className={`rounded-full px-2 py-0.5 text-[11px] font-bold leading-none ${
               activeTab === "roster"
-                ? "bg-white/20 text-white"
+                ? "bg-[#343072] text-white"
                 : "bg-indigo-100 text-[#1E1B4B]"
             }`}
           >
@@ -885,7 +967,7 @@ export default function TeamHubClient({
             <span
               className={`rounded-full px-2 py-0.5 text-[11px] font-bold leading-none ${
                 activeTab === "approvals"
-                  ? "bg-white/20 text-white"
+                  ? "bg-[#343072] text-white"
                   : "bg-amber-100 text-amber-800"
               }`}
             >
@@ -904,15 +986,15 @@ export default function TeamHubClient({
           }`}
         >
           <span>Interviews</span>
-          {technicalInterviews.length > 0 && (
+          {activeTechnicalInterviews.length > 0 && (
             <span
               className={`rounded-full px-2 py-0.5 text-[11px] font-bold leading-none ${
                 activeTab === "interviews"
-                  ? "bg-white/20 text-white"
+                  ? "bg-[#343072] text-white"
                   : "bg-indigo-100 text-[#1E1B4B]"
               }`}
             >
-              {technicalInterviews.length}
+              {activeTechnicalInterviews.length}
             </span>
           )}
         </button>
@@ -931,7 +1013,7 @@ export default function TeamHubClient({
             <span
               className={`rounded-full px-2 py-0.5 text-[11px] font-bold leading-none ${
                 activeTab === "offboarding"
-                  ? "bg-white/20 text-white"
+                  ? "bg-[#343072] text-white"
                   : "bg-amber-100 text-amber-800"
               }`}
             >
@@ -1008,7 +1090,7 @@ export default function TeamHubClient({
           </WorkspaceCard>
 
           {directReports.length === 0 ? (
-            <div className="rounded-3xl border border-dashed border-indigo-200 bg-white/80 p-10 text-center shadow-xs backdrop-blur-md">
+            <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-10 text-center shadow-xs">
               <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EDE9F9] text-[#1E1B4B]">
                 <Users className="h-6 w-6" />
               </div>
@@ -1020,7 +1102,7 @@ export default function TeamHubClient({
               </p>
             </div>
           ) : filteredReports.length === 0 ? (
-            <div className="rounded-3xl border border-dashed border-indigo-200 bg-white/80 p-10 text-center shadow-xs backdrop-blur-md">
+            <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-10 text-center shadow-xs">
               <p className="text-sm font-semibold text-[#1E1B4B]">
                 No matching team members
               </p>
@@ -1039,13 +1121,13 @@ export default function TeamHubClient({
                 return (
                   <div
                     key={member.id}
-                    className="flex flex-col justify-between rounded-3xl border border-indigo-100/80 bg-white/85 p-5 shadow-[0_8px_30px_rgb(30,27,75,0.04)] backdrop-blur-md transition-all hover:border-[#1E1B4B]/30 hover:shadow-md"
+                    className="flex flex-col justify-between rounded-3xl border border-slate-200 bg-white p-5 shadow-xs transition-colors hover:border-[#1E1B4B]/30"
                   >
                     <div className="space-y-4">
                       {/* Card Header */}
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex min-w-0 items-center gap-3">
-                          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#EDE9F9] to-indigo-100 text-sm font-bold text-[#1E1B4B] ring-1 ring-indigo-200/70">
+                          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#ECEAF9] text-sm font-bold text-[#1E1B4B] border border-indigo-200">
                             {member.initials}
                           </div>
                           <div className="min-w-0">
@@ -1059,7 +1141,7 @@ export default function TeamHubClient({
                         </div>
 
                         <span
-                          className={`shrink-0 inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${getJobLevelBadgeClasses(
+                          className={`whitespace-nowrap shrink-0 inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${getJobLevelBadgeClasses(
                             member.jobLevel,
                           )}`}
                         >
@@ -1068,7 +1150,7 @@ export default function TeamHubClient({
                       </div>
 
                       {/* Today's Effective Work Mode Strip */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-indigo-100/80 bg-indigo-50/40 px-3 py-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-[#F8FAFC] px-3 py-2">
                         <span className="text-[11px] font-semibold text-[#5d5a75]">
                           Today&apos;s Work Mode
                         </span>
@@ -1092,6 +1174,15 @@ export default function TeamHubClient({
                               <ShieldAlert className="h-3 w-3" />
                               Emergency Override
                             </span>
+                          ) : null}
+                          {pendingGeofenceEmployeeIds.has(member.id) ? (
+                            <button
+                              type="button"
+                              onClick={() => setActiveTab("approvals")}
+                              className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer"
+                            >
+                              Outside Zone (Needs Review)
+                            </button>
                           ) : null}
                         </div>
                       </div>
@@ -1207,6 +1298,71 @@ export default function TeamHubClient({
         </div>
       ) : activeTab === "approvals" ? (
         <div className="space-y-6">
+          {pendingGeofenceExceptions.length > 0 && (
+            <div className="space-y-3">
+              <h2 className="text-sm font-bold text-[#171542]">
+                Geofence Exceptions ({pendingGeofenceExceptions.length})
+              </h2>
+              <div className="space-y-3">
+                {pendingGeofenceExceptions.map((exc) => {
+                  const busy = isPending && processingGeofenceId === exc.id;
+                  return (
+                    <div
+                      key={exc.id}
+                      className="rounded-2xl border border-amber-200/90 bg-white p-4 sm:p-5 shadow-[0_4px_20px_rgb(30,27,75,0.04)] space-y-3"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-sm font-bold text-[#1E1B4B]">
+                              {exc.employeeName}
+                            </p>
+                            <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
+                              Outside Zone ({exc.distanceMeters.toLocaleString()}m / max {exc.allowedRadiusMeters}m)
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-xs text-[#5B5896]">
+                            {formatGeofenceCategoryLabel(exc.justificationCategory)} &bull;{" "}
+                            {new Date(exc.createdAt).toLocaleString("en-PH", {
+                              timeZone: "Asia/Manila",
+                              month: "short",
+                              day: "numeric",
+                              hour: "numeric",
+                              minute: "2-digit",
+                            })}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl border border-slate-200/80 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700">
+                        {exc.justificationNote}
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-end gap-2 pt-1">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleEscalateGeofenceToIncident(exc)}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50 transition-colors cursor-pointer"
+                        >
+                          Escalate to Incident Report
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleValidateGeofenceException(exc)}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1E1B4B] px-4 py-2 text-xs font-bold text-white hover:bg-[#2a2666] disabled:opacity-50 transition-colors cursor-pointer"
+                        >
+                          {busy ? "Validating..." : "Validate Attendance"}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {pendingUndertimes.length > 0 && (
             <div className="space-y-3">
               <h2 className="text-sm font-bold text-[#171542]">
@@ -1215,8 +1371,10 @@ export default function TeamHubClient({
               <SupervisorUndertimeQueue items={pendingUndertimes} />
             </div>
           )}
-          {pendingApprovals.length === 0 && pendingUndertimes.length === 0 ? (
-            <div className="rounded-3xl border border-indigo-100/80 bg-white/85 px-6 py-12 text-center shadow-[0_8px_30px_rgb(30,27,75,0.04)] backdrop-blur-md">
+          {pendingApprovals.length === 0 &&
+          pendingUndertimes.length === 0 &&
+          pendingGeofenceExceptions.length === 0 ? (
+            <div className="rounded-3xl border border-slate-200 bg-white px-6 py-12 text-center shadow-xs">
               <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#EDE9F9] text-[#1E1B4B]">
                 <CalendarCheck2 className="h-7 w-7" />
               </div>

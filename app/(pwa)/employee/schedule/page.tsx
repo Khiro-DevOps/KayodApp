@@ -60,7 +60,7 @@ const DAYS_LONG = [
 ];
 
 export const metadata = {
-  title: "My Personal Schedule | Kayod",
+  title: "Schedule",
   description: "View your personal shift times, work setup, and weekly schedule",
 };
 

@@ -1,5 +1,5 @@
-export type VideoProvider = "webrtc" | "jitsi";
+export type VideoProvider = "webrtc";
 
 export function getDefaultVideoProvider(): VideoProvider {
-  return process.env.NEXT_PUBLIC_VIDEO_PROVIDER === "jitsi" ? "jitsi" : "webrtc";
+  return "webrtc";
 }

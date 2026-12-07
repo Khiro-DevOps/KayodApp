@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import HrRegisterFormClient from "./hr-register-form-client";
+
+export const metadata: Metadata = {
+  title: "HR Sign Up",
+};
 import { validateHrInviteToken } from "./actions";
 
 export const dynamic = "force-dynamic";

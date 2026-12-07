@@ -9,6 +9,7 @@ import {
   computeOverallScore,
   detectSupervisorScheduleConflict,
   isScorecardLocked,
+  isTerminalApplicationStatus,
   isValidScoreValue,
 } from "./technical-interviews";
 import {
@@ -201,6 +202,16 @@ describe("Phase 4A.1 — Technical Scorecard & Post-Decision Lock", () => {
     expect(isScorecardLocked("rejected")).toBe(true);
     expect(isScorecardLocked("hired")).toBe(true);
     expect(isScorecardLocked("hr_interview")).toBe(true);
+  });
+
+  it("identifies terminal application statuses to exclude from active interview counts", () => {
+    expect(isTerminalApplicationStatus("withdrawn")).toBe(true);
+    expect(isTerminalApplicationStatus("rejected")).toBe(true);
+    expect(isTerminalApplicationStatus("hired")).toBe(true);
+    expect(isTerminalApplicationStatus("declined")).toBe(true);
+    expect(isTerminalApplicationStatus("technical_interview")).toBe(false);
+    expect(isTerminalApplicationStatus("offer")).toBe(false);
+    expect(isTerminalApplicationStatus(null)).toBe(false);
   });
 });
 

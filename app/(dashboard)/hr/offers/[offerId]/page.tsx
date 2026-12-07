@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import { formatDistanceToNow } from "date-fns";
+
+export const metadata: Metadata = {
+  title: "Offer Details",
+};
 import {
   AlertTriangle,
   Building2,

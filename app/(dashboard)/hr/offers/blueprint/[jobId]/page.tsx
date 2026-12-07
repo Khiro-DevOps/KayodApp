@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+
+export const metadata: Metadata = {
+  title: "Offer Blueprint",
+};
 import PageContainer from "@/components/ui/page-container";
 import OfferDraftForm, {
   type OfferDraftRecord,

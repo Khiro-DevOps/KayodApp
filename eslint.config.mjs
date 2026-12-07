@@ -9,7 +9,13 @@ const eslintConfig = defineConfig([
     ".next/**",
     "out/**",
     "build/**",
+    "dist/**",
     "next-env.d.ts",
+    "scripts/**",
+    "kayod-repo-mirror.git/**",
+    "Kayod/**",
+    ".remediation/**",
+    ".agents/**",
   ]),
 ]);
 

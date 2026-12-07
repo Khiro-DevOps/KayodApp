@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import { getHrJobScope, getTenantTeamNamesMap, resolveOwnerName } from "@/lib/hr-job-scope";
+
+export const metadata: Metadata = {
+  title: "Job Offers",
+};
 import {
   isActiveOfferBlueprintJob,
   isJobOwnedByUser,

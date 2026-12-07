@@ -2,6 +2,12 @@
 // SAVE THIS AS: app/(dashboard)/jobs/page.tsx
 // ============================================================
 
+import type { Metadata } from "next";
+
+export const metadata: Metadata = {
+  title: "Browse Jobs",
+};
+
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";

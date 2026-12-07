@@ -536,8 +536,7 @@ export async function updateInterviewPreference(formData: FormData) {
   const provider = getDefaultVideoProvider();
   const isOnlineOrHybrid = interviewType === "online" || interviewType === "hybrid";
   const videoRoomName = isOnlineOrHybrid ? `interview-${interviewId}` : null;
-  const videoRoomUrl =
-    isOnlineOrHybrid && provider === "jitsi" ? `https://meet.jit.si/${videoRoomName}` : null;
+  const videoRoomUrl = null;
   const videoProvider = isOnlineOrHybrid ? provider : null;
 
   const { error } = await supabase

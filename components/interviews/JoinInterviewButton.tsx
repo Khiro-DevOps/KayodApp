@@ -13,7 +13,7 @@ interface JoinInterviewButtonProps {
   durationMinutes?: number | null;
   status?: string | null;
   meetingType?: string | null;
-  selectedSlot?: any;
+  selectedSlot?: unknown;
   className?: string;
 }
 
@@ -47,12 +47,7 @@ export default function JoinInterviewButton({
 
   if (meetingType !== "online") return null;
 
-  const useExternalJitsi =
-    videoProvider === "jitsi" &&
-    Boolean(meetingLink) &&
-    meetingLink!.startsWith("http") &&
-    meetingLink!.includes("meet.jit.si");
-  const roomUrl = useExternalJitsi ? meetingLink! : `/applicant/interviews/${interviewId}/room`;
+  const roomUrl = `/applicant/interviews/${interviewId}/room`;
 
   if (joinState === "not_open") {
     const timeStr = scheduledAt ? formatPhtTime(scheduledAt) : "";
@@ -82,8 +77,6 @@ export default function JoinInterviewButton({
   return (
     <Link
       href={roomUrl}
-      target={useExternalJitsi ? "_blank" : undefined}
-      rel={useExternalJitsi ? "noopener noreferrer" : undefined}
       className={`inline-flex items-center justify-center rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 shadow-xs ${className}`}
     >
       Join Interview Call

@@ -5,8 +5,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
+  Archive,
   Calendar,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardCheck,
   Clock,
   FileText,
@@ -49,6 +52,7 @@ import {
   computeOverallScore,
   getTechnicalRecommendationMeta,
   isScorecardLocked,
+  isTerminalApplicationStatus,
   SCORECARD_DIMENSIONS,
   SCORECARD_RECOMMENDATIONS,
   type TechnicalRecommendation,
@@ -540,7 +544,7 @@ function InterviewCardItem({ item }: { item: SupervisorTechnicalInterviewItem })
       ) : null}
 
       {/* Room & Scorecard Actions */}
-      {!isAwaitingSchedule ? (
+      {!isAwaitingSchedule || item.scorecard ? (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
           <div className="flex flex-wrap items-center gap-2">
             {isScheduled && !pastConfirmed ? (
@@ -579,7 +583,7 @@ function InterviewCardItem({ item }: { item: SupervisorTechnicalInterviewItem })
       ) : null}
 
       {/* 1-5 Technical Scorecard Form */}
-      {showScorecardForm && !isAwaitingSchedule ? (
+      {showScorecardForm && (!isAwaitingSchedule || item.scorecard) ? (
         <form
           onSubmit={handleSubmitScorecard}
           className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-4"
@@ -748,14 +752,28 @@ function InterviewCardItem({ item }: { item: SupervisorTechnicalInterviewItem })
   );
 }
 
+function isArchivedTechnicalInterview(item: SupervisorTechnicalInterviewItem): boolean {
+  if (isTerminalApplicationStatus(item.applicationStatus)) return true;
+  if (item.applicationStatus.trim().toLowerCase() !== "technical_interview") return true;
+  if (item.status === "completed" && Boolean(item.scorecard)) return true;
+  return false;
+}
+
 export default function SupervisorTechnicalInterviewsCard({
   items,
   compactSummary = false,
   onOpenInterviewsTab,
 }: SupervisorTechnicalInterviewsCardProps) {
+  const [showArchived, setShowArchived] = useState(false);
+  const nonTerminalItems = items.filter(
+    (item) => !isTerminalApplicationStatus(item.applicationStatus)
+  );
+  const activeItems = items.filter((item) => !isArchivedTechnicalInterview(item));
+  const archivedItems = items.filter((item) => isArchivedTechnicalInterview(item));
+
   if (compactSummary) {
-    if (items.length === 0) return null;
-    const pendingCount = items.filter((i) =>
+    if (nonTerminalItems.length === 0) return null;
+    const pendingCount = nonTerminalItems.filter((i) =>
       ["awaiting_panelist_schedule", "pending_applicant", "counter_proposed_by_applicant", "escalation_required", "proposed"].includes(i.status)
     ).length;
 
@@ -773,7 +791,7 @@ export default function SupervisorTechnicalInterviewsCard({
               <h2 className="text-base font-bold text-[#1E1B4B]">
                 {pendingCount > 0
                   ? `${pendingCount} interview${pendingCount === 1 ? "" : "s"} awaiting slot confirmation`
-                  : `${items.length} active technical interview${items.length === 1 ? "" : "s"}`}
+                  : `${nonTerminalItems.length} active technical interview${nonTerminalItems.length === 1 ? "" : "s"}`}
               </h2>
               <p className="text-xs text-[#5B5896]">
                 Preview candidate resumes, pick conflict-free slots, and submit 1–5 scorecards.
@@ -786,7 +804,7 @@ export default function SupervisorTechnicalInterviewsCard({
               onClick={onOpenInterviewsTab}
               className="shrink-0 rounded-2xl bg-[#1E1B4B] px-4 py-2.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#2a2666] cursor-pointer"
             >
-              Open Technical Interviews ({items.length})
+              Open Technical Interviews ({nonTerminalItems.length})
             </button>
           ) : null}
         </div>
@@ -812,10 +830,63 @@ export default function SupervisorTechnicalInterviewsCard({
   }
 
   return (
-    <div className="space-y-4">
-      {items.map((item) => (
-        <InterviewCardItem key={item.id} item={item} />
-      ))}
+    <div className="space-y-6">
+      {/* Active / Needs Action */}
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-[#5B5896]">
+            Active / Needs Action ({activeItems.length})
+          </h3>
+        </div>
+        {activeItems.length === 0 ? (
+          <div className="rounded-2xl border border-indigo-100/80 bg-white/80 px-5 py-8 text-center">
+            <p className="text-sm font-semibold text-[#1E1B4B]">
+              No active technical interviews needing action
+            </p>
+            <p className="mt-1 text-xs text-[#5B5896]">
+              Completed or withdrawn interviews are organized in Past / Archived below.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {activeItems.map((item) => (
+              <InterviewCardItem key={item.id} item={item} />
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Collapsible Past / Archived (Completed or Withdrawn) */}
+      {archivedItems.length > 0 ? (
+        <div className="space-y-3 border-t border-indigo-100/80 pt-4">
+          <button
+            type="button"
+            onClick={() => setShowArchived((prev) => !prev)}
+            className="flex w-full items-center justify-between rounded-2xl border border-slate-200/90 bg-slate-50/80 px-4 py-3 text-left transition-colors hover:bg-slate-100/80 cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-600">
+              <Archive className="h-4 w-4 text-slate-500" />
+              <span>Past / Archived (Completed or Withdrawn)</span>
+              <span className="rounded-full bg-slate-200/80 px-2 py-0.5 text-[11px] font-bold text-slate-700">
+                {archivedItems.length}
+              </span>
+            </span>
+            {showArchived ? (
+              <ChevronUp className="h-4 w-4 text-slate-500" />
+            ) : (
+              <ChevronDown className="h-4 w-4 text-slate-500" />
+            )}
+          </button>
+
+          {showArchived ? (
+            <div className="space-y-4">
+              {archivedItems.map((item) => (
+                <InterviewCardItem key={item.id} item={item} />
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

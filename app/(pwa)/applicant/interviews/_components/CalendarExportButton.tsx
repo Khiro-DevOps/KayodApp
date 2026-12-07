@@ -62,7 +62,7 @@ export function CalendarExportButton({
       onClick={handleDownload}
       className={
         className ||
-        "inline-flex items-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50 px-3 py-2 text-xs font-semibold text-purple-700 hover:bg-purple-100 dark:border-purple-900/50 dark:bg-purple-950/40 dark:text-purple-300 dark:hover:bg-purple-900/60 transition-colors"
+        "inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-[#ECEAF9] px-3 py-2 text-xs font-semibold text-[#1E1B4B] hover:bg-indigo-100 transition-colors"
       }
     >
       <svg className="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>

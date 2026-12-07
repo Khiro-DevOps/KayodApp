@@ -7,6 +7,7 @@ interface PortalHeroBannerProps {
   avatar?: ReactNode;
   badge?: ReactNode;
   actions?: ReactNode;
+  keepBadgeRightOnMobile?: boolean;
   children?: ReactNode;
   className?: string;
 }
@@ -23,6 +24,7 @@ export function PortalHeroBanner({
   avatar,
   badge,
   actions,
+  keepBadgeRightOnMobile = false,
   children,
   className = "",
 }: PortalHeroBannerProps) {
@@ -32,20 +34,26 @@ export function PortalHeroBanner({
     >
 
       <div className="relative z-10 space-y-5">
-        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-          <div className="flex min-w-0 items-center gap-4">
+        <div
+          className={`flex justify-between gap-3 sm:gap-4 ${
+            keepBadgeRightOnMobile
+              ? "flex-row items-center"
+              : "flex-col sm:flex-row sm:items-center"
+          }`}
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-4">
             {avatar ? <div className="shrink-0">{avatar}</div> : null}
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               {eyebrow ? (
                 <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-indigo-200/80">
                   {eyebrow}
                 </p>
               ) : null}
-              <h1 className="truncate text-2xl font-bold tracking-tight text-white sm:text-3xl">
+              <h1 className="truncate text-xl font-bold tracking-tight text-white sm:text-3xl">
                 {title}
               </h1>
               {subtitle ? (
-                <div className="mt-1 text-sm text-white/75">{subtitle}</div>
+                <div className="mt-1 truncate text-xs text-white/75 sm:text-sm">{subtitle}</div>
               ) : null}
             </div>
           </div>
@@ -81,12 +89,12 @@ export function PortalHeroStatTile({
 }: PortalHeroStatTileProps) {
   return (
     <div
-      className={`rounded-2xl bg-white/[0.08] border border-white/12 p-4 backdrop-blur-md text-white flex flex-col justify-between ${className}`}
+      className={`rounded-2xl bg-[#27245E] border border-[#3B377C] p-4 text-white flex flex-col justify-between ${className}`}
     >
       <div className="flex items-start justify-between gap-2">
-        <p className="text-xs font-medium text-indigo-200/80">{label}</p>
+        <p className="text-xs font-medium text-indigo-200">{label}</p>
         {icon ? (
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-white/10 text-white">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-[#343072] text-white">
             {icon}
           </span>
         ) : null}
@@ -96,7 +104,7 @@ export function PortalHeroStatTile({
           {value}
         </p>
         {sublabel ? (
-          <span className="text-[11px] font-medium text-indigo-200/80 shrink-0">
+          <span className="text-[11px] font-medium text-indigo-200 shrink-0 whitespace-nowrap">
             {sublabel}
           </span>
         ) : null}

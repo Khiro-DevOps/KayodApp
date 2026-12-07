@@ -350,15 +350,11 @@ export async function createInterviewInvite(
       status: "proposed",
     }));
 
-    // Generate video room config based on active video provider
+    // Generate video room config based on active native WebRTC provider
     const provider = getDefaultVideoProvider();
     const isOnlineOrHybrid = meetingType === "online" || meetingType === "hybrid";
     const roomName = isOnlineOrHybrid ? `kayod-interview-${crypto.randomUUID()}` : null;
-    const dynamicMeetingLink = isOnlineOrHybrid
-      ? provider === "jitsi"
-        ? meeting_link || `https://meet.jit.si/${roomName}`
-        : null
-      : null;
+    const dynamicMeetingLink = null;
     const videoProvider = isOnlineOrHybrid ? provider : null;
 
     let invite;
@@ -1304,8 +1300,7 @@ export async function createWalkInInterviewSchedule(
     const isOnline = payload.modality === "online";
     const provider = getDefaultVideoProvider();
     const roomName = isOnline ? `kayod-interview-${crypto.randomUUID()}` : null;
-    const meetingLink =
-      isOnline && provider === "jitsi" && roomName ? `https://meet.jit.si/${roomName}` : null;
+    const meetingLink = null;
 
     const { data: newSchedule, error: scheduleInsertErr } = await admin
       .from("interview_schedules")

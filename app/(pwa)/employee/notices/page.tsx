@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export const metadata = {
-  title: "Disciplinary Notices | Kayod",
+  title: "Disciplinary Notices",
   description:
     "View Notices to Explain, submit your written explanation, and review final Notices of Decision.",
 };

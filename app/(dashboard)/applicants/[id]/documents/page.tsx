@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import React from "react";
+
+export const metadata: Metadata = {
+  title: "Applicant Documents",
+};
 import Link from "next/link";
 
 export default function Page({ params }: { params: { id: string } }) {

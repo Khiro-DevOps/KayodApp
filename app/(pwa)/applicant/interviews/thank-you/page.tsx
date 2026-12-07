@@ -1,5 +1,10 @@
 // app/(dashboard)/interviews/thank-you/page.tsx
+import type { Metadata } from "next";
 import Link from "next/link";
+
+export const metadata: Metadata = {
+  title: "Interview Completed",
+};
 
 export default function InterviewThankYouPage() {
   return (

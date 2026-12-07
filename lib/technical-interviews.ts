@@ -114,6 +114,25 @@ export function isScorecardLocked(applicationStatus: string | null | undefined):
   return String(applicationStatus ?? "").trim().toLowerCase() !== "technical_interview";
 }
 
+export const TERMINAL_APPLICATION_STATUSES = new Set([
+  "withdrawn",
+  "rejected",
+  "hired",
+  "declined",
+]);
+
+/**
+ * Returns true when the parent job application is in a terminal state
+ * and should be excluded from active technical interview counts.
+ */
+export function isTerminalApplicationStatus(
+  applicationStatus: string | null | undefined
+): boolean {
+  return TERMINAL_APPLICATION_STATUSES.has(
+    String(applicationStatus ?? "").trim().toLowerCase()
+  );
+}
+
 export interface ExistingInterviewWindow {
   id: string;
   scheduled_at: string | null;

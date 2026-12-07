@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+
+export const metadata: Metadata = {
+  title: "Edit Job Posting",
+};
 import { requireHrPermission } from "@/lib/rbac/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { updateJob } from "../../actions";

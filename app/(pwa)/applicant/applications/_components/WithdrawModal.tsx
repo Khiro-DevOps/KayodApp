@@ -44,11 +44,11 @@ export function WithdrawModal({
       aria-modal="true"
       aria-labelledby="withdraw-dialog-title"
     >
-      <div className="w-full max-w-md min-w-0 rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900 flex flex-col space-y-4">
+      <div className="w-full max-w-md min-w-0 rounded-2xl border border-slate-200 bg-white p-6 shadow-xl flex flex-col space-y-4">
         {/* Header */}
         <div className="flex items-start justify-between">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-600">
               <svg
                 xmlns="http://www.w3.org/2000/svg"
                 fill="none"
@@ -67,11 +67,11 @@ export function WithdrawModal({
             <div>
               <h3
                 id="withdraw-dialog-title"
-                className="text-lg font-bold text-slate-900 dark:text-slate-100"
+                className="text-lg font-bold text-[#1E1B4B]"
               >
                 Withdraw Application
               </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-slate-500">
                 Action cannot be undone
               </p>
             </div>
@@ -80,7 +80,7 @@ export function WithdrawModal({
           <button
             onClick={onClose}
             disabled={isPending}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200 transition-colors"
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors"
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -97,19 +97,19 @@ export function WithdrawModal({
 
         {/* Body */}
         <div className="space-y-2">
-          <p className="text-sm text-slate-600 dark:text-slate-300">
+          <p className="text-sm text-slate-600">
             Are you sure you want to withdraw your application for{" "}
-            <span className="font-semibold text-slate-900 dark:text-slate-100">
+            <span className="font-semibold text-[#1E1B4B]">
               {jobTitle}
             </span>
             ?
           </p>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-slate-500">
             Withdrawing will remove your profile from active consideration for this position.
           </p>
 
           {errorMsg && (
-            <div className="rounded-xl bg-red-50 p-3 text-xs text-red-600 dark:bg-red-950/40 dark:text-red-400 border border-red-200 dark:border-red-900/50">
+            <div className="rounded-xl bg-red-50 p-3 text-xs text-red-600 border border-red-200">
               {errorMsg}
             </div>
           )}
@@ -121,7 +121,7 @@ export function WithdrawModal({
             type="button"
             onClick={onClose}
             disabled={isPending}
-            className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:text-slate-300 dark:hover:bg-slate-800 transition-colors"
+            className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
           >
             Keep Application
           </button>

@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import { getAdminClient } from "@/lib/supabase/admin";
+
+export const metadata: Metadata = {
+  title: "Employees",
+};
 import { requireHrPermission } from "@/lib/rbac/server";
 import { resolveOfferSalary, type JobPostingSalarySource, type OfferSalarySource } from "@/lib/offer-salary";
 import { getJobPostingPositionsByProfileIds } from "@/lib/employee-position-server";

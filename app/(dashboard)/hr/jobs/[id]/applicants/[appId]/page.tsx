@@ -1,4 +1,10 @@
+import type { Metadata } from "next";
+
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Applicant Details",
+};
 
 import { createClient } from "../../../../../../../lib/supabase/server";
 import { redirect } from "next/navigation";

@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
+
+export const metadata: Metadata = {
+  title: "Dashboard",
+};
 import { isHRRole } from "@/lib/roles";
 import { getDefaultHrLandingPath } from "@/lib/rbac/permissions";
 import { resolveUserRoutingContext } from "@/lib/offboarding-server";

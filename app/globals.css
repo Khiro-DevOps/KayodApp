@@ -287,15 +287,11 @@ body {
 
 /* Kayod Leaflet Map Design System Overrides */
 .kayod-leaflet-map {
-  background-color: #F1F5F9;
+  background-color: #F8FAFC;
   border-radius: 1rem;
   overflow: hidden;
   border: 1px solid rgba(226, 232, 240, 0.9);
   box-shadow: 0 1px 2px 0 rgba(30, 27, 75, 0.05);
-}
-
-.kayod-leaflet-map .leaflet-tile-pane {
-  filter: saturate(0.42) contrast(0.95) brightness(1.04) hue-rotate(190deg);
 }
 
 .kayod-leaflet-map .kayod-map-pin {

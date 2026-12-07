@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export const metadata = {
-  title: "Incident Reports & NTE | Kayod HR",
+  title: "Incident Reports & NTE",
   description:
     "Manage employee incident reports, 5-day Notices to Explain, and Notices of Decision.",
 };

@@ -17,7 +17,10 @@ const poppins = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "Kayod – AI-Assisted Hiring Platform",
+  title: {
+    template: "Kayod - %s",
+    default: "Kayod — AI-Assisted Hiring Platform",
+  },
   description:
     "Streamline hiring and onboarding with AI-powered resume tailoring and job matching.",
 };

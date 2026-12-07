@@ -1,13 +1,15 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { MapContainer, TileLayer, Marker, Circle, Popup } from "react-leaflet";
+import { MapContainer, Marker, Circle, Popup } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import {
   KAYOD_GEOFENCE_STYLE,
-  KAYOD_TILE_LAYER,
-  createKayodMapPinIcon,
+  createKayodGpsDotIcon,
+  createKayodWorkzonePinIcon,
 } from "@/lib/kayod-map-theme";
+import KayodTileLayer from "@/components/maps/KayodTileLayer";
+import FitWorkzoneBounds from "@/components/maps/FitWorkzoneBounds";
 
 interface OutsideZoneMapProps {
   work_lat: number;
@@ -32,14 +34,19 @@ export default function OutsideZoneMap({
     setIsMounted(true);
   }, []);
 
-  const employeeIcon = useMemo(
-    () => (isMounted ? createKayodMapPinIcon(isWithinZone ? "verified" : "employee") : undefined),
-    [isMounted, isWithinZone],
+  const gpsDotIcon = useMemo(
+    () => (isMounted ? createKayodGpsDotIcon() : undefined),
+    [isMounted],
+  );
+  const workzoneIcon = useMemo(
+    () => (isMounted ? createKayodWorkzonePinIcon() : undefined),
+    [isMounted],
   );
 
   if (!isMounted || typeof window === "undefined") return null;
 
   const geofenceStyle = isWithinZone ? KAYOD_GEOFENCE_STYLE.inside : KAYOD_GEOFENCE_STYLE.outside;
+  const radiusMeters = work_radius_m || 200;
 
   return (
     <div className="relative h-full min-h-[300px] w-full overflow-hidden rounded-2xl border border-slate-200/90 shadow-sm">
@@ -49,33 +56,37 @@ export default function OutsideZoneMap({
         scrollWheelZoom={false}
         className="kayod-leaflet-map z-0 h-full w-full"
       >
-        <TileLayer
-          attribution={KAYOD_TILE_LAYER.attribution}
-          url={KAYOD_TILE_LAYER.url}
-          subdomains={KAYOD_TILE_LAYER.subdomains}
-          maxZoom={KAYOD_TILE_LAYER.maxZoom}
+        <KayodTileLayer />
+        <FitWorkzoneBounds
+          workLat={work_lat}
+          workLng={work_lng}
+          radiusMeters={radiusMeters}
+          userLat={current_lat}
+          userLng={current_lng}
         />
 
         <Circle
           center={[work_lat, work_lng]}
-          radius={work_radius_m}
-          pathOptions={{
-            ...geofenceStyle,
-            dashArray: isWithinZone ? undefined : "5, 10",
-          }}
+          radius={radiusMeters}
+          pathOptions={KAYOD_GEOFENCE_STYLE.workzone}
         />
 
-        <Circle
-          center={[work_lat, work_lng]}
-          radius={5}
-          pathOptions={{ color: "#1E1B4B", fillColor: "#4338CA", fillOpacity: 1, weight: 2 }}
-        />
-
-        {employeeIcon && (
-          <Marker position={[current_lat, current_lng]} icon={employeeIcon}>
+        {workzoneIcon && (
+          <Marker position={[work_lat, work_lng]} icon={workzoneIcon} zIndexOffset={-100}>
             <Popup>
               <div className="font-sans text-xs">
-                <p className="font-bold text-[#1E1B4B]">Current Position</p>
+                <p className="font-bold text-[#1E1B4B]">Assigned Workzone Center</p>
+                <p className="text-slate-600">{radiusMeters}m Geofence</p>
+              </div>
+            </Popup>
+          </Marker>
+        )}
+
+        {gpsDotIcon && (
+          <Marker position={[current_lat, current_lng]} icon={gpsDotIcon} zIndexOffset={200}>
+            <Popup>
+              <div className="font-sans text-xs">
+                <p className="font-bold text-[#1E1B4B]">Your Current Location</p>
                 <p className="text-slate-600">
                   {isWithinZone ? "Inside Geofence" : "Outside Geofence"}
                 </p>

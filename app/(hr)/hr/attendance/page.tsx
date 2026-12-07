@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export const metadata = {
-  title: "Attendance Operations | Kayod HR",
+  title: "Attendance",
   description: "Review, filter and act on employee attendance logs with geofence flags",
 };
 
@@ -118,6 +118,23 @@ export default async function HRAttendancePage() {
   const { data: rawLogs } = await logsQuery;
 
   const logs = (rawLogs ?? []) as unknown as RawAttendanceLog[];
+  const logIds = logs.map((l) => l.id);
+  const geofenceReviewByLogId = new Map<
+    string,
+    "pending_tl_review" | "validated" | "escalated_ir"
+  >();
+  if (logIds.length > 0) {
+    const { data: geoExcs } = await admin
+      .from("geofence_exception_requests")
+      .select("attendance_log_id, review_status")
+      .in("attendance_log_id", logIds);
+    for (const row of (geoExcs ?? []) as Array<{
+      attendance_log_id: string;
+      review_status: "pending_tl_review" | "validated" | "escalated_ir";
+    }>) {
+      geofenceReviewByLogId.set(row.attendance_log_id, row.review_status);
+    }
+  }
 
   // ── Today's date string for comparisons ────────────────────────────────────
   const todayStr = new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD
@@ -435,6 +452,7 @@ export default async function HRAttendancePage() {
         : null,
       distanceMeters: l.distance_meters ?? null,
       zoneStatus: l.zone_status ?? "location_unverified",
+      geofenceReviewStatus: geofenceReviewByLogId.get(l.id) ?? null,
       flagReason: l.flag_reason ?? null,
       isOvertime: Boolean(l.overtime_request_id),
       outsideApprovedWindow: Boolean(l.outside_approved_window),
