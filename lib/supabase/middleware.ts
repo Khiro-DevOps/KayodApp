@@ -32,8 +32,25 @@ const devPrefixes =
     ? ["/api/dev", "/dev", "/dev-tools"]
     : [];
 
+const pwaStaticPaths = [
+  "/manifest.webmanifest",
+  "/manifest.json",
+  "/icon.svg",
+  "/apple-touch-icon.png",
+  "/sw.js",
+];
+
+function isPwaStaticAsset(pathname: string): boolean {
+  return (
+    pwaStaticPaths.includes(pathname) ||
+    pathname === "/icons" ||
+    pathname.startsWith("/icons/")
+  );
+}
+
 function isPublicPath(pathname: string): boolean {
   return (
+    isPwaStaticAsset(pathname) ||
     publicRoutes.includes(pathname) ||
     publicPrefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)) ||
     devPrefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))
@@ -58,6 +75,12 @@ export async function updateSession(request: NextRequest) {
   });
 
   const pathname = request.nextUrl.pathname;
+
+  // Never run auth redirects or session lookups on PWA manifest/icons/service worker assets
+  if (isPwaStaticAsset(pathname)) {
+    return supabaseResponse;
+  }
+
   const publicPath = isPublicPath(pathname);
 
   try {
@@ -106,14 +129,16 @@ export async function updateSession(request: NextRequest) {
       return failClosedResponse(request, pathname, 401);
     }
 
-    // If user is authenticated and trying to access auth pages, redirect to dashboard
-    // Note: keep `/` public so the landing page remains visible even for authenticated users.
+    // If user is authenticated and trying to access registration pages, redirect to dashboard.
+    // Note: `/login` (including `/login?source=pwa`) is handled directly by `app/(auth)/login/layout.tsx`
+    // so authenticated users redirect in a single hop to their role-specific dashboard.
+    // Keep `/` public so the landing page remains visible even for authenticated users.
     // Allow `/register` and `/register/hr` when `?invite=` is present so invited HR users can view/accept an invite link.
     const hasInviteToken = request.nextUrl.searchParams.has("invite");
     if (
       user &&
-      (pathname === "/login" ||
-        ((pathname === "/register" || pathname === "/register/hr") && !hasInviteToken))
+      (pathname === "/register" || pathname === "/register/hr") &&
+      !hasInviteToken
     ) {
       const url = new URL("/dashboard", request.url);
       url.search = "";

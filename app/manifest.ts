@@ -4,20 +4,14 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Kayod",
     short_name: "Kayod",
-    description:
-      "Streamline hiring, onboarding, attendance, and Philippine-compliant HRIS operations in one platform.",
+    description: "AI-Assisted Hiring & HRIS Platform",
     start_url: "/login?source=pwa",
     scope: "/",
     display: "standalone",
+    orientation: "portrait",
     background_color: "#FFFFFF",
     theme_color: "#1E1B4B",
     icons: [
-      {
-        src: "/icon.svg",
-        sizes: "any",
-        type: "image/svg+xml",
-        purpose: "any",
-      },
       {
         src: "/icons/icon-192.png",
         sizes: "192x192",

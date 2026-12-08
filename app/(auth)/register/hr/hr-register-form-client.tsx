@@ -589,11 +589,10 @@ export default function HrRegisterFormClient({
                         setCreateError(null);
                         setInviteError(null);
                       }}
-                      className={`inline-flex min-h-[36px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] px-3 py-1.5 text-xs font-semibold transition-all ${
-                        active
+                      className={`inline-flex min-h-[36px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] px-3 py-1.5 text-xs font-semibold transition-all ${active
                           ? "bg-[#1E1B4B] text-white shadow-xs"
                           : "text-[#4E4B73] hover:bg-white hover:text-[#1E1B4B]"
-                      }`}
+                        }`}
                     >
                       <Icon className="h-3.5 w-3.5 shrink-0" />
                       <span>{tab.label}</span>

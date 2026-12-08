@@ -20,19 +20,19 @@ export const viewport: Viewport = {
   themeColor: "#1E1B4B",
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
 };
 
 export const metadata: Metadata = {
   applicationName: "Kayod",
   title: {
+    default: "Kayod",
     template: "Kayod - %s",
-    default: "Kayod — AI-Assisted Hiring & HRIS Platform",
   },
-  description:
-    "Streamline hiring and onboarding with AI-powered resume tailoring and job matching.",
+  description: "AI-Assisted Hiring & HRIS Platform",
   appleWebApp: {
     capable: true,
-    statusBarStyle: "default",
+    statusBarStyle: "black-translucent",
     title: "Kayod",
   },
   icons: {
@@ -42,7 +42,7 @@ export const metadata: Metadata = {
       { url: "/icons/icon-512.png", type: "image/png", sizes: "512x512" },
       { url: "/favicon.ico", sizes: "any" },
     ],
-    apple: "/apple-touch-icon.png",
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
 };
 

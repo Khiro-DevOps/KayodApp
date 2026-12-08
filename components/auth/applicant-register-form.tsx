@@ -406,11 +406,10 @@ export default function ApplicantRegisterForm({
                     readOnly
                     value={computedAge}
                     placeholder="Auto-calculated"
-                    className={`min-h-[40px] w-full rounded-[12px] border px-3.5 py-2 text-sm outline-none ${
-                      isUnderage
+                    className={`min-h-[40px] w-full rounded-[12px] border px-3.5 py-2 text-sm outline-none ${isUnderage
                         ? "border-rose-300 bg-rose-50 text-rose-700"
                         : "border-[#1E1B4B]/10 bg-[#ECEAF9]/40 text-[#4E4B73]"
-                    }`}
+                      }`}
                   />
                   {isUnderage ? (
                     <p className="text-[11px] font-medium text-rose-600">
