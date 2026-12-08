@@ -357,9 +357,9 @@ export async function createAndSendJobOfferAction(
         tenantRoleClauseLibraryRaw =
           tenantRow.role_clause_library ??
           (tenantRow.company_policies &&
-          typeof tenantRow.company_policies === "object"
+            typeof tenantRow.company_policies === "object"
             ? (tenantRow.company_policies as Record<string, unknown>)
-                .role_clause_library
+              .role_clause_library
             : null) ??
           null;
         if (
@@ -448,8 +448,8 @@ export async function createAndSendJobOfferAction(
       const baseSalary =
         Number(
           offerSettings?.phMonthlyBasicSalary ??
-            (job as { salary_min?: number | null }).salary_min ??
-            0
+          (job as { salary_min?: number | null }).salary_min ??
+          0
         ) || 0;
       const compPkg = parseCompensationPackage(
         offerSettings?.compensation_package,
@@ -460,24 +460,24 @@ export async function createAndSendJobOfferAction(
         compTotals.monthlyAllowancesTotal > 0
           ? compTotals.monthlyAllowancesTotal
           : Math.max(
-              0,
-              Number(
-                offerSettings?.monthly_allowance ??
-                  offerSettings?.phMonthlyAllowance ??
-                  0
-              ) || 0
-            );
+            0,
+            Number(
+              offerSettings?.monthly_allowance ??
+              offerSettings?.phMonthlyAllowance ??
+              0
+            ) || 0
+          );
       const attendanceIncentive =
         compTotals.attendanceIncentiveAmount > 0
           ? compTotals.attendanceIncentiveAmount
           : Math.max(
-              0,
-              Number(
-                offerSettings?.attendance_incentive ??
-                  offerSettings?.phAttendanceIncentive ??
-                  0
-              ) || 0
-            );
+            0,
+            Number(
+              offerSettings?.attendance_incentive ??
+              offerSettings?.phAttendanceIncentive ??
+              0
+            ) || 0
+          );
 
       const resolvedStartDate =
         (typeof offerSettings?.expected_start_date === "string" &&
@@ -494,13 +494,13 @@ export async function createAndSendJobOfferAction(
       const resolvedProbationDays =
         Number(
           offerSettings?.probation_days ??
-            offerSettings?.phProbationPeriodDays ??
-            180
+          offerSettings?.phProbationPeriodDays ??
+          180
         ) || 180;
 
       const resolvedScheduleType = normalizeScheduleType(
         offerSettings?.schedule_type ??
-          (job as { schedule_type?: string | null }).schedule_type
+        (job as { schedule_type?: string | null }).schedule_type
       );
       const resolvedShiftStart =
         (typeof (job as { shift_start?: string | null }).shift_start ===
@@ -527,7 +527,7 @@ export async function createAndSendJobOfferAction(
       );
       const restDaysPolicy = normalizeRestDaysPolicy(
         offerSettings?.rest_days_policy ??
-          (job as { rest_days_type?: string | null }).rest_days_type,
+        (job as { rest_days_type?: string | null }).rest_days_type,
         resolvedScheduleType
       );
       const shiftRotationPattern = normalizeShiftRotationPattern(
@@ -672,9 +672,9 @@ export async function createAndSendJobOfferAction(
     const probationDays =
       Number(
         offerRow.probation_days ??
-          offerSettings?.probation_days ??
-          offerSettings?.phProbationPeriodDays ??
-          180
+        offerSettings?.probation_days ??
+        offerSettings?.phProbationPeriodDays ??
+        180
       ) || 180;
 
     const probValidation = validateProbationaryPeriodCap({
@@ -692,10 +692,10 @@ export async function createAndSendJobOfferAction(
     const offeredSalary =
       Number(
         offerRow.salary ??
-          offerFinancial.offered_salary ??
-          offerSettings?.phMonthlyBasicSalary ??
-          (job as { salary_min?: number | null }).salary_min ??
-          0
+        offerFinancial.offered_salary ??
+        offerSettings?.phMonthlyBasicSalary ??
+        (job as { salary_min?: number | null }).salary_min ??
+        0
       ) || 0;
     const jobSalaryMin = Number(
       (job as { salary_min?: number | null }).salary_min ?? 0
@@ -791,9 +791,9 @@ export async function createAndSendJobOfferAction(
     // 7. Resolve human-readable Office Branch name + street address
     const workSetup = String(
       offerRow.work_setup ??
-        offerRow.work_mode ??
-        (job as { work_setup?: string | null }).work_setup ??
-        "onsite"
+      offerRow.work_mode ??
+      (job as { work_setup?: string | null }).work_setup ??
+      "onsite"
     );
     const resolvedBranch = await resolveHumanReadableOfficeBranch({
       admin,
@@ -867,8 +867,8 @@ export async function createAndSendJobOfferAction(
       null;
     const companyPoliciesSnapshot = normalizeCompanyPolicies(
       input.companyPoliciesOverride ??
-        existingCompPolicySnapshot ??
-        tenantCompanyPoliciesRaw
+      existingCompPolicySnapshot ??
+      tenantCompanyPoliciesRaw
     );
 
     const existingRolePolicySnapshot =
@@ -880,25 +880,25 @@ export async function createAndSendJobOfferAction(
     const rolePoliciesSnapshot = input.rolePoliciesOverride
       ? normalizeRolePolicies(input.rolePoliciesOverride)
       : existingRolePolicySnapshot &&
-          (offerRow.role_policies_snapshot ?? offerMeta.role_policies_snapshot)
+        (offerRow.role_policies_snapshot ?? offerMeta.role_policies_snapshot)
         ? normalizeRolePolicies(existingRolePolicySnapshot)
         : mergePolicyTagsIntoRolePolicies({
-            tagIds: (job as { policy_tag_ids?: string[] | null }).policy_tag_ids,
-            library: normalizeRoleClauseLibrary(tenantRoleClauseLibraryRaw),
-            baseRolePolicies: normalizeRolePolicies(existingRolePolicySnapshot),
-            title: (job as { title?: string | null }).title,
-            department:
-              (typeof offerSettings?.department === "string"
-                ? offerSettings.department
-                : null) ?? (job as { job_category?: string | null }).job_category,
-            workSetup: (job as { work_setup?: string | null }).work_setup,
-          });
+          tagIds: (job as { policy_tag_ids?: string[] | null }).policy_tag_ids,
+          library: normalizeRoleClauseLibrary(tenantRoleClauseLibraryRaw),
+          baseRolePolicies: normalizeRolePolicies(existingRolePolicySnapshot),
+          title: (job as { title?: string | null }).title,
+          department:
+            (typeof offerSettings?.department === "string"
+              ? offerSettings.department
+              : null) ?? (job as { job_category?: string | null }).job_category,
+          workSetup: (job as { work_setup?: string | null }).work_setup,
+        });
 
     // 10. Resolve Compensation & Leave Entitlements for PDF
     const compPkg = parseCompensationPackage(
       offerFinancial.compensation_package ??
-        offerMeta.compensation_package ??
-        offerSettings?.compensation_package,
+      offerMeta.compensation_package ??
+      offerSettings?.compensation_package,
       { ...(offerSettings ?? {}), ...offerMeta, ...offerFinancial }
     );
     const compTotals = computeCompensationTotals(compPkg, offeredSalary);
@@ -946,10 +946,10 @@ export async function createAndSendJobOfferAction(
     // 11. Generate 7-Section Philippine Employment Contract PDF (`offer-draft.pdf`)
     const resolvedValidityDays = clampOfferValidityDays(
       input.offerValidityDays ??
-        offerRow.offer_validity_days ??
-        (job as Record<string, unknown> | null)?.offer_validity_days ??
-        offerSettings?.offer_validity_days ??
-        offerMeta.offer_validity_days
+      offerRow.offer_validity_days ??
+      (job as Record<string, unknown> | null)?.offer_validity_days ??
+      offerSettings?.offer_validity_days ??
+      offerMeta.offer_validity_days
     );
     const expiresAtIso = computeOfferExpiresAtPht(resolvedValidityDays);
 
@@ -1004,20 +1004,20 @@ export async function createAndSendJobOfferAction(
       monthlyAllowanceTotal:
         Number(
           offerFinancial.monthly_allowance ??
-            offerMeta.monthly_allowance ??
-            compTotals.monthlyAllowancesTotal
+          offerMeta.monthly_allowance ??
+          compTotals.monthlyAllowancesTotal
         ) || 0,
       attendanceIncentive:
         Number(
           offerFinancial.attendance_incentive ??
-            offerMeta.attendance_incentive ??
-            compTotals.attendanceIncentiveAmount
+          offerMeta.attendance_incentive ??
+          compTotals.attendanceIncentiveAmount
         ) || 0,
       performanceBonus:
         Number(
           offerFinancial.performance_bonus ??
-            offerMeta.performance_bonus ??
-            compTotals.performanceBonusAmount
+          offerMeta.performance_bonus ??
+          compTotals.performanceBonusAmount
         ) || 0,
       thirteenthMonthPay: compPkg.thirteenth_month_pay,
       leaveCreditsSummary: leaveSummary,
@@ -1421,10 +1421,10 @@ export async function acceptAndSignJobOfferAction(
     const jobId = String(offerRow.job_id ?? application.job_id ?? "");
     const { data: jobPosting } = jobId
       ? await admin
-          .from("job_postings")
-          .select("*")
-          .eq("id", jobId)
-          .maybeSingle<Record<string, unknown>>()
+        .from("job_postings")
+        .select("*")
+        .eq("id", jobId)
+        .maybeSingle<Record<string, unknown>>()
       : { data: null };
 
     let resolvedTenantId =
@@ -1506,21 +1506,21 @@ export async function acceptAndSignJobOfferAction(
     // 5. Resolve Snapshotted Tier 1 & Tier 2 Policies
     const companyPoliciesSnapshot = normalizeCompanyPolicies(
       offerRow.company_policies_snapshot ??
-        offerMeta.company_policies_snapshot ??
-        tenantPoliciesRaw
+      offerMeta.company_policies_snapshot ??
+      tenantPoliciesRaw
     );
     const rolePoliciesSnapshot = normalizeRolePolicies(
       offerRow.role_policies_snapshot ??
-        offerMeta.role_policies_snapshot ??
-        jobPosting?.role_policies ??
-        offerSettings?.role_policies
+      offerMeta.role_policies_snapshot ??
+      jobPosting?.role_policies ??
+      offerSettings?.role_policies
     );
 
     const workSetup = String(
       offerRow.work_setup ??
-        offerRow.work_mode ??
-        (jobPosting?.work_setup as string | null) ??
-        "onsite"
+      offerRow.work_mode ??
+      (jobPosting?.work_setup as string | null) ??
+      "onsite"
     );
 
     const resolvedBranch = await resolveHumanReadableOfficeBranch({
@@ -1542,16 +1542,16 @@ export async function acceptAndSignJobOfferAction(
     const offeredSalary =
       Number(
         offerRow.salary ??
-          offerFinancial.offered_salary ??
-          offerSettings?.phMonthlyBasicSalary ??
-          jobPosting?.salary_min ??
-          0
+        offerFinancial.offered_salary ??
+        offerSettings?.phMonthlyBasicSalary ??
+        jobPosting?.salary_min ??
+        0
       ) || 0;
 
     const compPkg = parseCompensationPackage(
       offerFinancial.compensation_package ??
-        offerMeta.compensation_package ??
-        offerSettings?.compensation_package,
+      offerMeta.compensation_package ??
+      offerSettings?.compensation_package,
       { ...(offerSettings ?? {}), ...offerMeta, ...offerFinancial }
     );
     const compTotals = computeCompensationTotals(compPkg, offeredSalary);
@@ -1972,10 +1972,10 @@ export async function countersignAndConfirmHireAction(
     const jobId = String(offerRow.job_id ?? application.job_id ?? "");
     const { data: jobPosting } = jobId
       ? await admin
-          .from("job_postings")
-          .select("*")
-          .eq("id", jobId)
-          .maybeSingle<Record<string, unknown>>()
+        .from("job_postings")
+        .select("*")
+        .eq("id", jobId)
+        .maybeSingle<Record<string, unknown>>()
       : { data: null };
 
     const resolvedTenantId =
@@ -2123,13 +2123,13 @@ export async function countersignAndConfirmHireAction(
 
     const companyPoliciesSnapshot = normalizeCompanyPolicies(
       offerRow.company_policies_snapshot ??
-        offerMeta.company_policies_snapshot ??
-        tenantRow?.company_policies
+      offerMeta.company_policies_snapshot ??
+      tenantRow?.company_policies
     );
     const rolePoliciesSnapshot = normalizeRolePolicies(
       offerRow.role_policies_snapshot ??
-        offerMeta.role_policies_snapshot ??
-        jobPosting?.role_policies
+      offerMeta.role_policies_snapshot ??
+      jobPosting?.role_policies
     );
 
     const targetJobLevel = normalizeJobLevel(
@@ -2388,7 +2388,7 @@ export async function countersignAndConfirmHireAction(
       department_id: (jobPosting?.department_id as string | null) ?? null,
       reports_to:
         (typeof updatedMeta.reports_to_employee_id === "string" &&
-        updatedMeta.reports_to_employee_id
+          updatedMeta.reports_to_employee_id
           ? updatedMeta.reports_to_employee_id
           : null) ??
         (jobPosting?.default_supervisor_id as string | null) ??
@@ -2675,10 +2675,10 @@ export async function extendOrReissueOfferAction(
     const jobId = String(offerRow.job_id ?? application?.job_id ?? "");
     const { data: jobPosting } = jobId
       ? await admin
-          .from("job_postings")
-          .select("*")
-          .eq("id", jobId)
-          .maybeSingle<Record<string, unknown>>()
+        .from("job_postings")
+        .select("*")
+        .eq("id", jobId)
+        .maybeSingle<Record<string, unknown>>()
       : { data: null };
 
     const resolvedTenantId =
@@ -2688,10 +2688,10 @@ export async function extendOrReissueOfferAction(
 
     const { data: tenantRow } = resolvedTenantId
       ? await admin
-          .from("tenants")
-          .select("*")
-          .eq("id", resolvedTenantId)
-          .maybeSingle<Record<string, unknown>>()
+        .from("tenants")
+        .select("*")
+        .eq("id", resolvedTenantId)
+        .maybeSingle<Record<string, unknown>>()
       : { data: null };
 
     const tenantName =
@@ -2751,13 +2751,13 @@ export async function extendOrReissueOfferAction(
 
     const companyPoliciesSnapshot = normalizeCompanyPolicies(
       offerRow.company_policies_snapshot ??
-        offerMeta.company_policies_snapshot ??
-        tenantRow?.company_policies
+      offerMeta.company_policies_snapshot ??
+      tenantRow?.company_policies
     );
     const rolePoliciesSnapshot = normalizeRolePolicies(
       offerRow.role_policies_snapshot ??
-        offerMeta.role_policies_snapshot ??
-        jobPosting?.role_policies
+      offerMeta.role_policies_snapshot ??
+      jobPosting?.role_policies
     );
 
     const regeneratedPdf = await generatePhilippineJobOfferPdf({
@@ -3072,8 +3072,8 @@ export async function getJobOfferContractUrlAction(params: {
       ["hr", "hr_manager", "admin"].includes(String(viewerProfile?.role ?? "")) &&
       Boolean(
         viewerProfile?.tenant_id &&
-          offerTenantId &&
-          viewerProfile.tenant_id === offerTenantId
+        offerTenantId &&
+        viewerProfile.tenant_id === offerTenantId
       );
     const isCandidateViewer =
       Boolean(application?.applicant_id) &&
@@ -3172,10 +3172,10 @@ export async function getJobOfferContractUrlAction(params: {
     const jobId = String(offerRow.job_id ?? application?.job_id ?? "");
     const { data: jobPosting } = jobId
       ? await admin
-          .from("job_postings")
-          .select("*")
-          .eq("id", jobId)
-          .maybeSingle<Record<string, unknown>>()
+        .from("job_postings")
+        .select("*")
+        .eq("id", jobId)
+        .maybeSingle<Record<string, unknown>>()
       : { data: null };
 
     const resolvedTenantId =
@@ -3220,9 +3220,9 @@ export async function getJobOfferContractUrlAction(params: {
 
     const workSetup = String(
       offerRow.work_setup ??
-        offerRow.work_mode ??
-        (jobPosting?.work_setup as string | null) ??
-        "onsite"
+      offerRow.work_mode ??
+      (jobPosting?.work_setup as string | null) ??
+      "onsite"
     );
 
     const resolvedBranch = await resolveHumanReadableOfficeBranch({
@@ -3243,29 +3243,29 @@ export async function getJobOfferContractUrlAction(params: {
 
     const companyPoliciesSnapshot = normalizeCompanyPolicies(
       offerRow.company_policies_snapshot ??
-        offerMeta.company_policies_snapshot ??
-        tenantPoliciesRaw
+      offerMeta.company_policies_snapshot ??
+      tenantPoliciesRaw
     );
     const rolePoliciesSnapshot = normalizeRolePolicies(
       offerRow.role_policies_snapshot ??
-        offerMeta.role_policies_snapshot ??
-        jobPosting?.role_policies ??
-        offerSettings?.role_policies
+      offerMeta.role_policies_snapshot ??
+      jobPosting?.role_policies ??
+      offerSettings?.role_policies
     );
 
     const offeredSalary =
       Number(
         offerRow.salary ??
-          offerFinancial.offered_salary ??
-          offerSettings?.phMonthlyBasicSalary ??
-          jobPosting?.salary_min ??
-          35000
+        offerFinancial.offered_salary ??
+        offerSettings?.phMonthlyBasicSalary ??
+        jobPosting?.salary_min ??
+        35000
       ) || 35000;
 
     const compPkg = parseCompensationPackage(
       offerFinancial.compensation_package ??
-        offerMeta.compensation_package ??
-        offerSettings?.compensation_package,
+      offerMeta.compensation_package ??
+      offerSettings?.compensation_package,
       { ...(offerSettings ?? {}), ...offerMeta, ...offerFinancial }
     );
     const compTotals = computeCompensationTotals(compPkg, offeredSalary);
@@ -3407,9 +3407,8 @@ export async function getJobOfferContractUrlAction(params: {
     });
 
     const folderTenant = resolvedTenantId || "default-tenant";
-    const onTheFlyPath = `${folderTenant}/${offerId}/${
-      isOfferSigned ? "signed-contract.pdf" : "offer-draft.pdf"
-    }`;
+    const onTheFlyPath = `${folderTenant}/${offerId}/${isOfferSigned ? "signed-contract.pdf" : "offer-draft.pdf"
+      }`;
 
     await ensureContractsBucket(admin);
     let signedUrl: string | null = null;
@@ -3427,13 +3426,13 @@ export async function getJobOfferContractUrlAction(params: {
           .update({
             ...(isOfferSigned
               ? {
-                  signed_contract_pdf_path: onTheFlyPath,
-                  signed_contract_sha256: generated.sha256,
-                }
+                signed_contract_pdf_path: onTheFlyPath,
+                signed_contract_sha256: generated.sha256,
+              }
               : {
-                  contract_pdf_path: onTheFlyPath,
-                  contract_sha256: generated.sha256,
-                }),
+                contract_pdf_path: onTheFlyPath,
+                contract_sha256: generated.sha256,
+              }),
           })
           .eq("id", offerId);
 
@@ -3761,10 +3760,10 @@ export async function sendZeroTouchStandardOfferAction(
 
     const { data: tenantRow } = resolvedTenantId
       ? await admin
-          .from("tenants")
-          .select("name")
-          .eq("id", resolvedTenantId)
-          .maybeSingle<{ name?: string | null }>()
+        .from("tenants")
+        .select("name")
+        .eq("id", resolvedTenantId)
+        .maybeSingle<{ name?: string | null }>()
       : { data: null };
     const tenantName = tenantRow?.name?.trim() || null;
 
@@ -3777,24 +3776,24 @@ export async function sendZeroTouchStandardOfferAction(
       compTotals.monthlyAllowancesTotal > 0
         ? compTotals.monthlyAllowancesTotal
         : Math.max(
-            0,
-            Number(
-              offerSettings?.monthly_allowance ??
-                offerSettings?.phMonthlyAllowance ??
-                0
-            ) || 0
-          );
+          0,
+          Number(
+            offerSettings?.monthly_allowance ??
+            offerSettings?.phMonthlyAllowance ??
+            0
+          ) || 0
+        );
     const attendanceIncentive =
       compTotals.attendanceIncentiveAmount > 0
         ? compTotals.attendanceIncentiveAmount
         : Math.max(
-            0,
-            Number(
-              offerSettings?.attendance_incentive ??
-                offerSettings?.phAttendanceIncentive ??
-                0
-            ) || 0
-          );
+          0,
+          Number(
+            offerSettings?.attendance_incentive ??
+            offerSettings?.phAttendanceIncentive ??
+            0
+          ) || 0
+        );
 
     const resolvedStartDate =
       (typeof offerSettings?.expected_start_date === "string" &&
@@ -3812,8 +3811,8 @@ export async function sendZeroTouchStandardOfferAction(
     const resolvedProbationDays =
       Number(
         offerSettings?.probation_days ??
-          offerSettings?.phProbationPeriodDays ??
-          180
+        offerSettings?.phProbationPeriodDays ??
+        180
       ) || 180;
 
     const resolvedScheduleType = normalizeScheduleType(
@@ -4244,24 +4243,24 @@ export async function refreshDraftOfferFromJobPostingAction(params: {
       compTotals.monthlyAllowancesTotal > 0
         ? compTotals.monthlyAllowancesTotal
         : Math.max(
-            0,
-            Number(
-              offerSettings?.monthly_allowance ??
-                offerSettings?.phMonthlyAllowance ??
-                0
-            ) || 0
-          );
+          0,
+          Number(
+            offerSettings?.monthly_allowance ??
+            offerSettings?.phMonthlyAllowance ??
+            0
+          ) || 0
+        );
     const attendanceIncentive =
       compTotals.attendanceIncentiveAmount > 0
         ? compTotals.attendanceIncentiveAmount
         : Math.max(
-            0,
-            Number(
-              offerSettings?.attendance_incentive ??
-                offerSettings?.phAttendanceIncentive ??
-                0
-            ) || 0
-          );
+          0,
+          Number(
+            offerSettings?.attendance_incentive ??
+            offerSettings?.phAttendanceIncentive ??
+            0
+          ) || 0
+        );
 
     const resolvedScheduleType = normalizeScheduleType(
       offerSettings?.schedule_type ?? jobPosting.schedule_type
@@ -4629,9 +4628,9 @@ export async function previewJobOfferBlueprintPdfAction(
         "Role Position",
       jobLevelLabel:
         JOB_LEVEL_LABELS[
-          normalizeJobLevel(
-            (jobPosting.target_job_level as string | null) ?? undefined
-          )
+        normalizeJobLevel(
+          (jobPosting.target_job_level as string | null) ?? undefined
+        )
         ],
       department:
         (typeof offerSettings?.department === "string" &&
@@ -4656,8 +4655,8 @@ export async function previewJobOfferBlueprintPdfAction(
         180,
         Number(
           offerSettings?.probation_days ??
-            offerSettings?.phProbationPeriodDays ??
-            180
+          offerSettings?.phProbationPeriodDays ??
+          180
         ) || 180
       ),
       branchName: resolvedBranch.branchName,
@@ -4765,10 +4764,10 @@ export async function updateJobOfferBlueprintAction(
       : true;
     const canApproveAndSend = hrSession
       ? canHr(
-          hrSession.hr_role,
-          "offers:approve_and_send",
-          hrSession.is_tenant_owner
-        )
+        hrSession.hr_role,
+        "offers:approve_and_send",
+        hrSession.is_tenant_owner
+      )
       : true;
 
     if (!canDraft && !canApproveAndSend) {
@@ -4854,8 +4853,8 @@ export async function updateJobOfferBlueprintAction(
     );
     const resolvedRestDaysPolicy = normalizeRestDaysPolicy(
       payload.restDaysPolicy ??
-        existingSettings.rest_days_policy ??
-        existingJob.rest_days_type,
+      existingSettings.rest_days_policy ??
+      existingJob.rest_days_type,
       resolvedScheduleType
     );
     const resolvedShiftRotationPattern = normalizeShiftRotationPattern(
@@ -4897,15 +4896,15 @@ export async function updateJobOfferBlueprintAction(
           : existingSettings.offer_notes ?? null,
       offer_validity_days: clampOfferValidityDays(
         payload.offerValidityDays ??
-          existingJob.offer_validity_days ??
-          existingSettings.offer_validity_days
+        existingJob.offer_validity_days ??
+        existingSettings.offer_validity_days
       ),
     };
 
     const resolvedValidityDays = clampOfferValidityDays(
       payload.offerValidityDays ??
-        existingJob.offer_validity_days ??
-        existingSettings.offer_validity_days
+      existingJob.offer_validity_days ??
+      existingSettings.offer_validity_days
     );
 
     const updateFields: Record<string, unknown> = {
@@ -5114,7 +5113,7 @@ export async function createRevisionDraftAction(input: {
       (typeof parentOffer.work_setup === "string" ? parentOffer.work_setup : "onsite");
     const nextAllowance =
       input.proposedMonthlyAllowance != null &&
-      Number.isFinite(Number(input.proposedMonthlyAllowance))
+        Number.isFinite(Number(input.proposedMonthlyAllowance))
         ? Number(input.proposedMonthlyAllowance)
         : Number(parentOffer.monthly_allowance ?? parentMeta.monthly_allowance ?? 0) || 0;
 
@@ -5283,10 +5282,10 @@ export async function approveAndSendRevisionAction(
     const jobId = String(revOffer.job_id ?? application?.job_id ?? "");
     const { data: jobPosting } = jobId
       ? await admin
-          .from("job_postings")
-          .select("*")
-          .eq("id", jobId)
-          .maybeSingle<Record<string, unknown>>()
+        .from("job_postings")
+        .select("*")
+        .eq("id", jobId)
+        .maybeSingle<Record<string, unknown>>()
       : { data: null };
 
     const resolvedTenantId =
@@ -5296,10 +5295,10 @@ export async function approveAndSendRevisionAction(
 
     const { data: tenantRow } = resolvedTenantId
       ? await admin
-          .from("tenants")
-          .select("*")
-          .eq("id", resolvedTenantId)
-          .maybeSingle<Record<string, unknown>>()
+        .from("tenants")
+        .select("*")
+        .eq("id", resolvedTenantId)
+        .maybeSingle<Record<string, unknown>>()
       : { data: null };
 
     const tenantName =
@@ -5316,8 +5315,8 @@ export async function approveAndSendRevisionAction(
 
     const validityDays = clampOfferValidityDays(
       revOffer.offer_validity_days ??
-        jobPosting?.offer_validity_days ??
-        revMeta.offer_validity_days
+      jobPosting?.offer_validity_days ??
+      revMeta.offer_validity_days
     );
     const expiresAtIso = computeOfferExpiresAtPht(validityDays);
     const nowIso = new Date().toISOString();
@@ -5365,13 +5364,13 @@ export async function approveAndSendRevisionAction(
 
     const companyPoliciesSnapshot = normalizeCompanyPolicies(
       revOffer.company_policies_snapshot ??
-        revMeta.company_policies_snapshot ??
-        tenantRow?.company_policies
+      revMeta.company_policies_snapshot ??
+      tenantRow?.company_policies
     );
     const rolePoliciesSnapshot = normalizeRolePolicies(
       revOffer.role_policies_snapshot ??
-        revMeta.role_policies_snapshot ??
-        jobPosting?.role_policies
+      revMeta.role_policies_snapshot ??
+      jobPosting?.role_policies
     );
 
     const generatedPdf = await generatePhilippineJobOfferPdf({
