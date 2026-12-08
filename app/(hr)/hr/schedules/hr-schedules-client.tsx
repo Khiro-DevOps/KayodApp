@@ -7,6 +7,8 @@ import { saveAndPublishEmployeeSchedule } from "./actions";
 import { PageHeroHeader } from "@/components/ui/option-b-surfaces";
 import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
 import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
+import type { TenantHolidayRecord } from "@/lib/attendance/holiday-resolver";
+import HolidayCalendarDrawer from "./_components/HolidayCalendarDrawer";
 
 export type HRScheduleEmployee = {
   id: string;
@@ -38,6 +40,9 @@ type HRSchedulesClientProps = {
   initialEmployees: HRScheduleEmployee[];
   todayDayName: string;
   pendingLeaveCount?: number;
+  initialCustomHolidays?: TenantHolidayRecord[];
+  todayPhtIso?: string;
+  canManageHolidays?: boolean;
 };
 
 const DAYS_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -58,8 +63,12 @@ export default function HRSchedulesClient({
   initialEmployees,
   todayDayName,
   pendingLeaveCount = 0,
+  initialCustomHolidays = [],
+  todayPhtIso = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" }),
+  canManageHolidays = false,
 }: HRSchedulesClientProps) {
   const [employees, setEmployees] = useState<HRScheduleEmployee[]>(initialEmployees);
+  const [holidayDrawerOpen, setHolidayDrawerOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [modelFilter, setModelFilter] = useState<"All" | "Onsite" | "WFH" | "Hybrid">("All");
 
@@ -274,17 +283,27 @@ export default function HRSchedulesClient({
         title="Schedules & Work Models"
         subtitle="Manage employee shifts, onsite days, and hybrid arrangements"
         actions={
-          <Link
-            href="/hr/leaves"
-            className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-bold transition-colors ${
-              pendingLeaveCount > 0
-                ? "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
-                : "border-indigo-100 bg-white/80 text-[#1E1B4B] backdrop-blur-md hover:bg-white"
-            }`}
-          >
-            <span className="material-symbols-outlined text-[16px]">event_busy</span>
-            <span>Pending Leave Requests ({pendingLeaveCount})</span>
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setHolidayDrawerOpen(true)}
+              className="inline-flex items-center gap-2 rounded-full border border-indigo-100 bg-white/80 px-4 py-2 text-xs font-bold text-[#1E1B4B] backdrop-blur-md transition-colors hover:bg-white cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[16px]">calendar_month</span>
+              <span>Holiday Calendar</span>
+            </button>
+            <Link
+              href="/hr/leaves"
+              className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-bold transition-colors ${
+                pendingLeaveCount > 0
+                  ? "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                  : "border-indigo-100 bg-white/80 text-[#1E1B4B] backdrop-blur-md hover:bg-white"
+              }`}
+            >
+              <span className="material-symbols-outlined text-[16px]">event_busy</span>
+              <span>Pending Leave Requests ({pendingLeaveCount})</span>
+            </Link>
+          </div>
         }
       />
 
@@ -723,6 +742,14 @@ export default function HRSchedulesClient({
           </div>
         </div>
       )}
+
+      <HolidayCalendarDrawer
+        open={holidayDrawerOpen}
+        onClose={() => setHolidayDrawerOpen(false)}
+        initialHolidays={initialCustomHolidays}
+        todayPhtIso={todayPhtIso}
+        canManageHolidays={canManageHolidays}
+      />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   canHr,
+  canManageTenantHolidays,
   getDefaultHrLandingPath,
   HR_ROLE_DESCRIPTIONS,
   HR_ROLE_LABELS,
@@ -94,5 +95,17 @@ describe("RBAC permissions", () => {
     expect(Object.keys(JOB_LEVEL_LABELS)).toHaveLength(4);
     expect(Object.keys(HR_ROLE_LABELS)).toHaveLength(4);
     expect(Object.keys(HR_ROLE_DESCRIPTIONS)).toHaveLength(4);
+  });
+
+  it("allows only hr_admin and hr_generalist in canManageTenantHolidays", () => {
+    expect(canManageTenantHolidays({ hr_role: "hr_admin", is_tenant_owner: false })).toBe(true);
+    expect(canManageTenantHolidays({ hr_role: "hr_generalist", is_tenant_owner: false })).toBe(true);
+    expect(canManageTenantHolidays({ hr_role: null, is_tenant_owner: true })).toBe(true);
+
+    expect(canManageTenantHolidays({ hr_role: "recruiter", is_tenant_owner: false })).toBe(false);
+    expect(canManageTenantHolidays({ hr_role: "payroll_officer", is_tenant_owner: false })).toBe(false);
+    expect(canManageTenantHolidays({ hr_role: "recruiter", is_tenant_owner: true })).toBe(false);
+    expect(canManageTenantHolidays(null)).toBe(false);
+    expect(canManageTenantHolidays(undefined)).toBe(false);
   });
 });

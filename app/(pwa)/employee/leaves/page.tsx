@@ -16,6 +16,8 @@ import { PortalHeroBanner, PortalHeroStatTile } from "@/components/pwa/PortalHer
 import { resolveEmployeeSourceOfTruth } from "@/lib/work-arrangement";
 import { formatLeaveTypeDisplayLabel } from "@/lib/leave-policy";
 import EmployeeLeavesView from "./_components/EmployeeLeavesView";
+import { fetchTenantHolidays } from "@/lib/attendance/tenant-holidays-server";
+import type { TenantHolidayRecord } from "@/lib/attendance/holiday-resolver";
 
 interface Props {
   searchParams: Promise<{ error?: string; success?: string }>;
@@ -51,6 +53,7 @@ export default async function LeavesPage({ searchParams }: Props) {
     pending_days: number;
     eligibility: string;
   }> = [];
+  let customHolidays: TenantHolidayRecord[] = [];
 
   if (isHR) {
     const { data } = await supabase
@@ -62,17 +65,17 @@ export default async function LeavesPage({ searchParams }: Props) {
     const admin = getAdminClient();
     const { data: employee } = await admin
       .from("employees")
-      .select("id, reports_to")
+      .select("id, reports_to, tenant_id")
       .eq("profile_id", user.id)
       .order("created_at", { ascending: false })
       .limit(1)
-      .maybeSingle<{ id: string; reports_to?: string | null }>();
+      .maybeSingle<{ id: string; reports_to?: string | null; tenant_id?: string | null }>();
 
     if (!employee) redirect("/applicant/dashboard");
     hasSupervisor = Boolean(employee.reports_to);
 
     const currentYear = new Date().getFullYear();
-    const [{ data: leaves }, { data: ledger }, { data: bal }] = await Promise.all([
+    const [{ data: leaves }, { data: ledger }, { data: bal }, fetchedCustomHolidays] = await Promise.all([
       admin
         .from("leave_requests")
         .select("*")
@@ -89,10 +92,12 @@ export default async function LeavesPage({ searchParams }: Props) {
         .select("*")
         .eq("employee_id", employee.id)
         .eq("year", currentYear),
+      fetchTenantHolidays(employee.tenant_id, admin),
     ]);
     leaveRequests = (leaves as LeaveRequest[]) ?? [];
     ledgerBalances = (ledger ?? []) as typeof ledgerBalances;
     balances = (bal as LeaveBalance[]) ?? [];
+    customHolidays = fetchedCustomHolidays;
   }
 
   const isPendingStatus = (status: string) =>
@@ -215,6 +220,7 @@ export default async function LeavesPage({ searchParams }: Props) {
             todayPhtIso={new Date().toLocaleDateString("en-CA", {
               timeZone: "Asia/Manila",
             })}
+            customHolidays={customHolidays}
           />
         ) : (
           <div className="space-y-3">

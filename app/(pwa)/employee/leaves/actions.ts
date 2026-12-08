@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { sendNotification } from "@/lib/notifications";
+import { resolveDirectSupervisorForRouting } from "@/lib/supervisor-routing";
 import { syncApprovedLeaveToSchedules } from "@/lib/leave-schedule-sync";
 import { effectiveRole, isHRRole } from "@/lib/roles";
 import {
@@ -235,8 +236,9 @@ export async function fileLeaveRequest(formData: FormData) {
     }
   }
 
-  // Two-stage routing: pending_supervisor if reports_to exists, else pending_hr
-  const hasSupervisor = Boolean(employee.reports_to);
+  // Two-stage routing: pending_supervisor if active non-HR reports_to exists, else pending_hr
+  const supResolution = await resolveDirectSupervisorForRouting(admin, employee);
+  const hasSupervisor = supResolution.hasSupervisor;
   const initialStatus = hasSupervisor ? "pending_supervisor" : "pending_hr";
 
   let { error: insertError } = await admin.from("leave_requests").insert({
@@ -246,7 +248,7 @@ export async function fileLeaveRequest(formData: FormData) {
     end_date: endDate,
     reason,
     status: initialStatus,
-    supervisor_id: employee.reports_to ?? null,
+    supervisor_id: supResolution.supervisorEmployeeId,
     requires_document_verification: isSpecialStatutory,
   });
 
@@ -296,16 +298,10 @@ export async function fileLeaveRequest(formData: FormData) {
         .join(" ")
         .trim() || "An employee";
 
-    if (hasSupervisor && employee.reports_to) {
-      const { data: supRow } = await admin
-        .from("employees")
-        .select("profile_id")
-        .eq("id", employee.reports_to)
-        .maybeSingle<{ profile_id: string | null }>();
-
-      if (supRow?.profile_id && supRow.profile_id !== user.id) {
+    if (hasSupervisor && supResolution.supervisorProfileId) {
+      if (supResolution.supervisorProfileId !== user.id) {
         await sendNotification({
-          recipientId: supRow.profile_id,
+          recipientId: supResolution.supervisorProfileId,
           senderId: user.id,
           type: "general",
           title: "Team Leave Request Pending Your Review",

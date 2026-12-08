@@ -63,7 +63,7 @@ export default async function NewLeavePage({ searchParams }: Props) {
         .select("leave_type, total_credits, used_credits, remaining")
         .eq("employee_id", employee.id)
         .eq("year", currentYear),
-      employee.reports_to
+      employee.reports_to && employee.reports_to !== employee.id
         ? admin
             .from("employees")
             .select("id, job_title, profile:profiles!profile_id(first_name, last_name)")

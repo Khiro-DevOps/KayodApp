@@ -9,6 +9,7 @@ import {
   resolveHrNotificationRecipients,
   sendNotification,
 } from "@/lib/notifications";
+import { resolveDirectSupervisorForRouting } from "@/lib/supervisor-routing";
 import {
   computeLeaveOffsetDays,
   computeUndertimeWindow,
@@ -281,7 +282,8 @@ export async function submitUndertimeRequestAction(
     };
   }
 
-  const hasSupervisor = Boolean(employee.reports_to);
+  const supResolution = await resolveDirectSupervisorForRouting(admin, employee);
+  const hasSupervisor = supResolution.hasSupervisor;
   const initialStatus = hasSupervisor ? "pending_supervisor" : "pending_hr";
 
   const { data: inserted, error: insertErr } = await admin
@@ -289,7 +291,7 @@ export async function submitUndertimeRequestAction(
     .insert({
       tenant_id: employee.tenant_id,
       employee_id: employee.id,
-      approver_id: employee.reports_to ?? null,
+      approver_id: supResolution.supervisorEmployeeId,
       work_date: workDate,
       undertime_type: undertimeType,
       scheduled_in: calc.scheduledIn,
@@ -327,16 +329,10 @@ export async function submitUndertimeRequestAction(
       "An employee";
     const typeLabel = formatUndertimeTypeLabel(undertimeType);
 
-    if (hasSupervisor && employee.reports_to) {
-      const { data: supRow } = await admin
-        .from("employees")
-        .select("profile_id")
-        .eq("id", employee.reports_to)
-        .maybeSingle<{ profile_id: string | null }>();
-
-      if (supRow?.profile_id && supRow.profile_id !== user.id) {
+    if (hasSupervisor && supResolution.supervisorProfileId) {
+      if (supResolution.supervisorProfileId !== user.id) {
         await sendNotification({
-          recipientId: supRow.profile_id,
+          recipientId: supResolution.supervisorProfileId,
           senderId: user.id,
           type: "general",
           portalScope: "employee",
@@ -416,10 +412,10 @@ export async function cancelUndertimeRequestAction(
   if (!row) {
     return { success: false, error: "Undertime request not found." };
   }
-  if (row.status !== "pending_supervisor") {
+  if (row.status !== "pending_supervisor" && row.status !== "pending_hr") {
     return {
       success: false,
-      error: "Only requests awaiting supervisor review can be cancelled.",
+      error: "Only pending requests can be cancelled.",
     };
   }
 
@@ -431,7 +427,7 @@ export async function cancelUndertimeRequestAction(
     })
     .eq("id", requestId)
     .eq("employee_id", employee.id)
-    .eq("status", "pending_supervisor");
+    .in("status", ["pending_supervisor", "pending_hr"]);
 
   if (updateErr) {
     return { success: false, error: updateErr.message };

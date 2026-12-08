@@ -12,6 +12,7 @@ import {
   createPreApprovedOvertimeAction,
   reviewAttendanceCorrectionAction,
   reviewOvertimeRequestAction,
+  reviewWorkModeRequestAction,
 } from "./actions";
 import HrUndertimeQueue, {
   type HrUndertimeItem,
@@ -48,7 +49,8 @@ export type AttendanceRow = {
     | "onsite_verified"
     | "remote_verified"
     | "outside_zone"
-    | "location_unverified";
+    | "location_unverified"
+    | "not_required";
   geofenceReviewStatus?: "pending_tl_review" | "validated" | "escalated_ir" | null;
   flagReason: string | null;
   isOvertime?: boolean;
@@ -108,11 +110,26 @@ export type HROvertimeEmployeeOption = {
   position: string | null;
 };
 
+export type HRWorkModeRequestRow = {
+  id: string;
+  employeeId: string;
+  employeeName: string;
+  avatarUrl: string | null;
+  position: string | null;
+  requestDate: string;
+  requestedMode: "onsite" | "wfh";
+  reason: string;
+  status: "pending_supervisor" | "pending_hr" | "approved" | "rejected" | "cancelled";
+  reviewerRemarks: string | null;
+  createdAt: string;
+};
+
 type Props = {
   rows: AttendanceRow[];
   correctionRequests?: HRCorrectionRequestRow[];
   overtimeRequests?: HROvertimeRequestRow[];
   undertimeRequests?: HrUndertimeItem[];
+  workModeRequests?: HRWorkModeRequestRow[];
   activeEmployees?: HROvertimeEmployeeOption[];
   todayDateStr?: string;
   metrics: Metrics;
@@ -175,6 +192,11 @@ function ZoneBadge({
       label: "Unverified",
       cls: "bg-gray-100 text-gray-600 border border-gray-200",
       dot: "bg-gray-400",
+    },
+    not_required: {
+      label: "No Geofence",
+      cls: "bg-indigo-50 text-indigo-700 border border-indigo-200",
+      dot: "bg-indigo-500",
     },
   };
 
@@ -278,6 +300,7 @@ export default function HRAttendanceClient({
   correctionRequests = [],
   overtimeRequests = [],
   undertimeRequests = [],
+  workModeRequests = [],
   activeEmployees = [],
   todayDateStr = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" }),
   metrics,
@@ -289,8 +312,9 @@ export default function HRAttendanceClient({
   const [flaggedOnly, setFlaggedOnly] = useState(false);
   const [todayOnly, setTodayOnly] = useState(hasTodayLogs);
   const [logsPage, setLogsPage] = useState(1);
+  const [wmPage, setWmPage] = useState(1);
   const [activeTab, setActiveTab] = useState<
-    "logs" | "overtime" | "undertime" | "corrections"
+    "logs" | "overtime" | "undertime" | "corrections" | "work_mode"
   >("logs");
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
@@ -306,6 +330,8 @@ export default function HRAttendanceClient({
   const [actingRequestId, setActingRequestId] = useState<string | null>(null);
   const [otNotesById, setOtNotesById] = useState<Record<string, string>>({});
   const [actingOtId, setActingOtId] = useState<string | null>(null);
+  const [wmNotesById, setWmNotesById] = useState<Record<string, string>>({});
+  const [actingWmId, setActingWmId] = useState<string | null>(null);
 
   // Urgent Pre-Approved Overtime Modal
   const [showUrgentOtModal, setShowUrgentOtModal] = useState(false);
@@ -376,6 +402,39 @@ export default function HRAttendanceClient({
     ["pending", "pending_hr", "pending_supervisor"].includes(r.status)
   ).length;
   const pendingUtCount = undertimeRequests.filter((r) => r.status === "pending_hr").length;
+  const pendingWorkModeCount = workModeRequests.filter((r) =>
+    ["pending_hr", "pending_supervisor"].includes(r.status)
+  ).length;
+
+  const filteredWorkModeRequests = useMemo(() => {
+    if (!search.trim()) return workModeRequests;
+    const q = search.toLowerCase();
+    return workModeRequests.filter(
+      (r) =>
+        r.employeeName.toLowerCase().includes(q) ||
+        (r.position ?? "").toLowerCase().includes(q) ||
+        r.reason.toLowerCase().includes(q)
+    );
+  }, [workModeRequests, search]);
+
+  const handleReviewWorkMode = async (
+    requestId: string,
+    decision: "approved" | "rejected"
+  ) => {
+    setActingWmId(requestId);
+    const res = await reviewWorkModeRequestAction({
+      requestId,
+      decision,
+      reviewerRemarks: wmNotesById[requestId] ?? "",
+    });
+    if (!res.success) {
+      toast.error(res.error);
+    } else {
+      toast.success(res.message);
+      router.refresh();
+    }
+    setActingWmId(null);
+  };
 
   const filteredOvertime = useMemo(() => {
     if (!search.trim()) return overtimeRequests;
@@ -584,13 +643,13 @@ export default function HRAttendanceClient({
       {/* ── Segmented Tabs + Filter Bar ──────────────────────────────────────── */}
       <WorkspaceCard
         variant="glass"
-        className="flex flex-col gap-3 p-3.5 lg:flex-row lg:items-center lg:justify-between"
+        className="flex flex-col gap-3 p-3.5 2xl:flex-row 2xl:items-center 2xl:justify-between"
       >
-        <div className="flex flex-wrap items-center gap-1.5 rounded-2xl bg-[#F5F6FB] p-1 border border-[#1E1B4B]/[0.06]">
+        <div className="flex flex-nowrap items-center gap-1 overflow-x-auto max-w-full rounded-2xl bg-[#F5F6FB] p-1 border border-[#1E1B4B]/[0.06]">
           <button
             type="button"
             onClick={() => setActiveTab("logs")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all whitespace-nowrap ${
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition-all whitespace-nowrap ${
               activeTab === "logs"
                 ? "bg-[#1E1B4B] text-white shadow-xs"
                 : "text-text-muted hover:text-[#1E1B4B]"
@@ -604,7 +663,7 @@ export default function HRAttendanceClient({
             id="attendance-overtime-toggle"
             type="button"
             onClick={() => setActiveTab("overtime")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all whitespace-nowrap ${
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition-all whitespace-nowrap ${
               activeTab === "overtime"
                 ? "bg-[#1E1B4B] text-white shadow-xs"
                 : "text-text-muted hover:text-[#1E1B4B]"
@@ -614,7 +673,7 @@ export default function HRAttendanceClient({
             Overtime Requests
             {pendingOtCount > 0 && (
               <span
-                className={`ml-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold ${
+                className={`inline-flex h-4 min-w-[16px] shrink-0 items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none tabular-nums ${
                   activeTab === "overtime"
                     ? "bg-amber-400 text-slate-900"
                     : "bg-[#1E1B4B] text-white"
@@ -629,7 +688,7 @@ export default function HRAttendanceClient({
             id="attendance-undertime-toggle"
             type="button"
             onClick={() => setActiveTab("undertime")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all whitespace-nowrap ${
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition-all whitespace-nowrap ${
               activeTab === "undertime"
                 ? "bg-[#1E1B4B] text-white shadow-xs"
                 : "text-text-muted hover:text-[#1E1B4B]"
@@ -639,7 +698,7 @@ export default function HRAttendanceClient({
             Undertime
             {pendingUtCount > 0 && (
               <span
-                className={`ml-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold ${
+                className={`inline-flex h-4 min-w-[16px] shrink-0 items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none tabular-nums ${
                   activeTab === "undertime"
                     ? "bg-amber-400 text-slate-900"
                     : "bg-[#1E1B4B] text-white"
@@ -654,7 +713,7 @@ export default function HRAttendanceClient({
             id="attendance-corrections-toggle"
             type="button"
             onClick={() => setActiveTab("corrections")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all whitespace-nowrap ${
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition-all whitespace-nowrap ${
               activeTab === "corrections"
                 ? "bg-[#1E1B4B] text-white shadow-xs"
                 : "text-text-muted hover:text-[#1E1B4B]"
@@ -664,7 +723,7 @@ export default function HRAttendanceClient({
             Correction Requests
             {pendingCorrectionCount > 0 && (
               <span
-                className={`ml-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold ${
+                className={`inline-flex h-4 min-w-[16px] shrink-0 items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none tabular-nums ${
                   activeTab === "corrections"
                     ? "bg-amber-400 text-slate-900"
                     : "bg-[#1E1B4B] text-white"
@@ -674,11 +733,36 @@ export default function HRAttendanceClient({
               </span>
             )}
           </button>
+
+          <button
+            id="attendance-work-mode-toggle"
+            type="button"
+            onClick={() => setActiveTab("work_mode")}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition-all whitespace-nowrap ${
+              activeTab === "work_mode"
+                ? "bg-[#1E1B4B] text-white shadow-xs"
+                : "text-text-muted hover:text-[#1E1B4B]"
+            }`}
+          >
+            <span className="material-symbols-outlined text-[15px]">swap_horiz</span>
+            Work Mode
+            {pendingWorkModeCount > 0 && (
+              <span
+                className={`inline-flex h-4 min-w-[16px] shrink-0 items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none tabular-nums ${
+                  activeTab === "work_mode"
+                    ? "bg-amber-400 text-slate-900"
+                    : "bg-[#1E1B4B] text-white"
+                }`}
+              >
+                {pendingWorkModeCount > 99 ? "99+" : pendingWorkModeCount}
+              </span>
+            )}
+          </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
           {/* Search */}
-          <div className="relative w-full sm:w-64 shrink-0">
+          <div className="relative w-full sm:w-48 shrink-0">
             <span className="material-symbols-outlined absolute left-3 top-2.5 text-text-muted text-[18px]">
               search
             </span>
@@ -690,6 +774,7 @@ export default function HRAttendanceClient({
               onChange={(e) => {
                 setSearch(e.target.value);
                 setLogsPage(1);
+                setWmPage(1);
               }}
               className="w-full rounded-xl border border-[#1E1B4B]/10 bg-white pl-9 pr-4 py-2 text-xs font-medium text-text-main outline-none focus:border-[#1E1B4B] transition-colors"
             />
@@ -735,9 +820,9 @@ export default function HRAttendanceClient({
                   setFlaggedOnly((p) => !p);
                   setLogsPage(1);
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-all whitespace-nowrap ${
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-all whitespace-nowrap ${
                   flaggedOnly
-                    ? "border-rose-300 bg-rose-50 text-rose-700 shadow-sm ring-1 ring-rose-300"
+                    ? "border-rose-300 bg-rose-50 text-rose-700 shadow-xs ring-1 ring-inset ring-rose-300"
                     : "border-[#1E1B4B]/10 bg-white text-text-muted hover:bg-rose-50 hover:border-rose-300 hover:text-rose-700"
                 }`}
               >
@@ -899,6 +984,133 @@ export default function HRAttendanceClient({
                   </div>
                 );
               })}
+            </div>
+          )}
+        </WorkspaceCard>
+      )}
+
+      {/* ── Work Mode Change Requests Review Queue ────────────────────────── */}
+      {activeTab === "work_mode" && (
+        <WorkspaceCard variant="glass" className="p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#1E1B4B]/[0.06] pb-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-bold text-[#1E1B4B]">
+                  Work Mode Change Requests
+                </h2>
+                {pendingWorkModeCount > 0 && (
+                  <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[10px] font-bold text-[#1E1B4B] whitespace-nowrap">
+                    {pendingWorkModeCount} Pending
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-text-muted mt-0.5">
+                Review work mode change requests routed directly to HR (e.g. Team Leads or employees without a direct supervisor).
+              </p>
+            </div>
+          </div>
+
+          {filteredWorkModeRequests.length === 0 ? (
+            <p className="py-6 text-center text-xs text-text-muted">
+              No work mode change requests match your current filter.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {paginateItems(filteredWorkModeRequests, wmPage, DEFAULT_PAGE_SIZE).map((wm) => {
+                const isBusy = actingWmId === wm.id;
+                const isPending = ["pending_hr", "pending_supervisor"].includes(wm.status);
+                return (
+                  <div
+                    key={wm.id}
+                    className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-3"
+                  >
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <Avatar name={wm.employeeName} src={wm.avatarUrl} />
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-sm font-bold text-slate-900">
+                              {wm.employeeName}
+                            </p>
+                            {wm.position && (
+                              <span className="text-xs text-text-muted">{wm.position}</span>
+                            )}
+                            <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-bold uppercase text-[#1E1B4B]">
+                              {wm.requestedMode === "wfh" ? "WFH" : "Onsite"}
+                            </span>
+                            <span
+                              className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                wm.status === "approved"
+                                  ? "border-emerald-200 bg-emerald-100 text-emerald-800"
+                                  : wm.status === "rejected"
+                                    ? "border-rose-200 bg-rose-100 text-rose-800"
+                                    : wm.status === "pending_hr"
+                                      ? "border-indigo-200 bg-indigo-100 text-indigo-800"
+                                      : "border-amber-200 bg-amber-100 text-amber-800"
+                              }`}
+                            >
+                              {wm.status.replace(/_/g, " ")}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-600 mt-0.5">
+                            Target Date: <span className="font-semibold text-slate-800">{wm.requestDate}</span>
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <p className="text-xs text-slate-700 bg-white rounded-lg border border-slate-200/80 px-3 py-2">
+                      {wm.reason}
+                    </p>
+
+                    {isPending ? (
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
+                        <input
+                          type="text"
+                          placeholder="Optional HR remarks..."
+                          value={wmNotesById[wm.id] ?? ""}
+                          onChange={(e) =>
+                            setWmNotesById((prev) => ({ ...prev, [wm.id]: e.target.value }))
+                          }
+                          disabled={isBusy}
+                          className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 outline-none focus:border-[#1E1B4B]"
+                        />
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleReviewWorkMode(wm.id, "rejected")}
+                            className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50 transition-colors"
+                          >
+                            Reject
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleReviewWorkMode(wm.id, "approved")}
+                            className="rounded-lg bg-[#1E1B4B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1E1B4B]/90 disabled:opacity-50 transition-colors"
+                          >
+                            {isBusy ? "Saving..." : "Approve"}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      wm.reviewerRemarks && (
+                        <p className="text-[11px] text-slate-600 italic">
+                          HR note: {wm.reviewerRemarks}
+                        </p>
+                      )
+                    )}
+                  </div>
+                );
+              })}
+
+              <Pagination
+                currentPage={wmPage}
+                totalItems={filteredWorkModeRequests.length}
+                pageSize={DEFAULT_PAGE_SIZE}
+                onPageChange={setWmPage}
+              />
             </div>
           )}
         </WorkspaceCard>

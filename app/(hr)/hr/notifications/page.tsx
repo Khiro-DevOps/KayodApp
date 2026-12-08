@@ -8,8 +8,10 @@ import { redirect } from "next/navigation";
 import PageContainer from "@/components/ui/page-container";
 import type { Notification } from "@/lib/types";
 import { filterNotificationsForPortal } from "@/lib/notification-scope";
-import NotificationsClient from "@/app/(pwa)/applicant/notifications/notifications-client";
+import HRNotificationsClient from "./hr-notifications-client";
 import { effectiveRole, isHRRole } from "@/lib/roles";
+
+export const dynamic = "force-dynamic";
 
 export default async function HRNotificationsPage() {
   const supabase = await createClient();
@@ -58,29 +60,9 @@ export default async function HRNotificationsPage() {
     "hr"
   );
 
-  const unreadCount = notifications?.filter((n) => !n.is_read).length ?? 0;
-
   return (
     <PageContainer>
-      <div className="space-y-6">
-        <div className="flex flex-col gap-2 border-b border-border pb-5 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h1 className="font-h1 text-2xl font-bold text-text-main">
-              HR Notifications
-            </h1>
-            <p className="text-xs text-text-muted">
-              Alerts regarding job applications, interview schedules, contracts, and leave requests
-            </p>
-          </div>
-          {unreadCount > 0 && (
-            <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">
-              {unreadCount} new
-            </span>
-          )}
-        </div>
-
-        <NotificationsClient notifications={notifications ?? []} />
-      </div>
+      <HRNotificationsClient notifications={notifications ?? []} />
     </PageContainer>
   );
 }

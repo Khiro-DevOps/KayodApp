@@ -247,7 +247,7 @@ export async function resolveHrNotificationRecipients({
   const admin = getAdminClient();
 
   let resolvedCreatorId = jobCreatorId ?? null;
-  let resolvedRecruiterId = assignedRecruiterId ?? null;
+  const resolvedRecruiterId = assignedRecruiterId ?? null;
   let resolvedTenantId = typeof tenantId === "string" ? tenantId.trim() : "";
 
   if (
@@ -293,7 +293,7 @@ export async function resolveHrNotificationRecipients({
     try {
       const { data: memberRows, error: memberError } = await admin
         .from("tenant_members")
-        .select("user_id, is_active, profiles!inner(id, hr_role, is_tenant_owner)")
+        .select("user_id, is_active, profiles!inner(id, role, hr_role, is_tenant_owner)")
         .eq("tenant_id", resolvedTenantId)
         .eq("is_active", true);
 
@@ -302,13 +302,38 @@ export async function resolveHrNotificationRecipients({
         for (const row of memberRows as Array<{
           user_id?: string | null;
           profiles?:
-            | { id?: string | null; hr_role?: string | null; is_tenant_owner?: boolean | null }
-            | Array<{ id?: string | null; hr_role?: string | null; is_tenant_owner?: boolean | null }>
+            | {
+                id?: string | null;
+                role?: string | null;
+                hr_role?: string | null;
+                is_tenant_owner?: boolean | null;
+              }
+            | Array<{
+                id?: string | null;
+                role?: string | null;
+                hr_role?: string | null;
+                is_tenant_owner?: boolean | null;
+              }>
             | null;
         }>) {
           const prof = Array.isArray(row.profiles) ? row.profiles[0] : row.profiles;
           const rawHrRole = typeof prof?.hr_role === "string" ? prof.hr_role.trim() : "";
-          const effectiveHrRole = rawHrRole || (prof?.is_tenant_owner ? "hr_admin" : "");
+          const profileRole = typeof prof?.role === "string" ? prof.role.trim() : "";
+          const isHrProfileRole = [
+            "hr_manager",
+            "admin",
+            "hr",
+            "payroll_officer",
+          ].includes(profileRole);
+          const effectiveHrRole =
+            rawHrRole ||
+            (prof?.is_tenant_owner
+              ? "hr_admin"
+              : profileRole === "payroll_officer"
+                ? "hr_generalist"
+                : isHrProfileRole
+                  ? "hr_admin"
+                  : "");
           const recipientId = prof?.id ?? row.user_id ?? null;
           if (recipientId && allowedRoles.has(effectiveHrRole)) {
             recipientSet.add(recipientId);
@@ -319,12 +344,22 @@ export async function resolveHrNotificationRecipients({
       // Fallback to tenant-scoped profiles query below
     }
 
-    if (!resolvedFromTenantMembers) {
-      const { data: profileRows } = await admin
+    if (!resolvedFromTenantMembers || recipientSet.size === 0) {
+      // NOTE: only filter on values that exist in the `user_role` enum
+      // ("payroll_officer" is an hr_role, not a user_role — including it
+      // makes Postgres reject the whole query and yields zero recipients).
+      const { data: profileRows, error: profileErr } = await admin
         .from("profiles")
         .select("id, hr_role, is_tenant_owner, role")
         .eq("tenant_id", resolvedTenantId)
-        .in("role", ["hr_manager", "admin", "hr", "payroll_officer"]);
+        .in("role", ["hr_manager", "admin", "hr"]);
+
+      if (profileErr) {
+        console.error(
+          "resolveHrNotificationRecipients: profiles lookup failed:",
+          profileErr.message
+        );
+      }
 
       for (const row of (profileRows ?? []) as Array<{
         id?: string | null;
@@ -333,13 +368,16 @@ export async function resolveHrNotificationRecipients({
         role?: string | null;
       }>) {
         const rawHrRole = typeof row.hr_role === "string" ? row.hr_role.trim() : "";
+        const profileRole = typeof row.role === "string" ? row.role.trim() : "";
         const effectiveHrRole =
           rawHrRole ||
           (row.is_tenant_owner
             ? "hr_admin"
-            : row.role === "payroll_officer"
+            : profileRole === "payroll_officer"
               ? "hr_generalist"
-              : "");
+              : ["hr_manager", "admin", "hr"].includes(profileRole)
+                ? "hr_admin"
+                : "");
         if (row.id && allowedRoles.has(effectiveHrRole)) {
           recipientSet.add(row.id);
         }

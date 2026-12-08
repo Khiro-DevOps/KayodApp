@@ -17,7 +17,10 @@ import { Pagination, paginateItems, DEFAULT_PAGE_SIZE } from "@/components/ui/Pa
 import type { LeaveRequest } from "@/lib/types";
 import { LEAVE_STATUS_COLORS } from "@/lib/types";
 import { formatLeaveTypeDisplayLabel } from "@/lib/leave-policy";
-import { getPhilippineHolidaysForYear } from "@/lib/ph-holidays";
+import {
+  mergeHolidaysForYear,
+  type TenantHolidayRecord,
+} from "@/lib/attendance/holiday-resolver";
 import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
 import { cancelLeaveRequest } from "../actions";
 
@@ -37,6 +40,7 @@ interface EmployeeLeavesViewProps {
   credits: LeaveCreditsSummary;
   hasSupervisor: boolean;
   todayPhtIso: string;
+  customHolidays?: TenantHolidayRecord[];
 }
 
 function isPendingLeave(status: string): boolean {
@@ -70,6 +74,7 @@ export default function EmployeeLeavesView({
   credits,
   hasSupervisor,
   todayPhtIso,
+  customHolidays = [],
 }: EmployeeLeavesViewProps) {
   const [statusFilter, setStatusFilter] = useState<LeaveStatusFilter>("all");
   const [currentPage, setCurrentPage] = useState(1);
@@ -107,7 +112,10 @@ export default function EmployeeLeavesView({
     return { all: leaveRequests.length, pending, approved, declined };
   }, [leaveRequests]);
 
-  const yearHolidays = useMemo(() => getPhilippineHolidaysForYear(calYear), [calYear]);
+  const yearHolidays = useMemo(
+    () => mergeHolidaysForYear(calYear, customHolidays),
+    [calYear, customHolidays]
+  );
   const monthPrefix = `${calYear}-${String(calMonth + 1).padStart(2, "0")}`;
 
   const monthHolidays = useMemo(
@@ -117,11 +125,11 @@ export default function EmployeeLeavesView({
 
   const upcomingHolidays = useMemo(() => {
     const all = [
-      ...getPhilippineHolidaysForYear(todayDate.getFullYear()),
-      ...getPhilippineHolidaysForYear(todayDate.getFullYear() + 1),
+      ...mergeHolidaysForYear(todayDate.getFullYear(), customHolidays),
+      ...mergeHolidaysForYear(todayDate.getFullYear() + 1, customHolidays),
     ];
     return all.filter((h) => h.date >= todayPhtIso).slice(0, 4);
-  }, [todayDate, todayPhtIso]);
+  }, [todayDate, todayPhtIso, customHolidays]);
 
   const holidayMap = useMemo(() => {
     const m = new Map<string, (typeof yearHolidays)[number]>();
@@ -261,7 +269,15 @@ export default function EmployeeLeavesView({
               key={cell.iso}
               title={
                 holiday
-                  ? `${holiday.name} (${holiday.category === "regular" ? "Regular Holiday" : "Special Non-Working"})`
+                  ? `${holiday.name} (${
+                      holiday.category === "double_regular"
+                        ? "Double Holiday"
+                        : holiday.category === "regular"
+                          ? "Regular Holiday"
+                          : holiday.category === "special_working"
+                            ? "Special Working"
+                            : "Special Non-Working"
+                    })`
                   : isCutoff
                     ? "Semi-Monthly Payroll Cutoff"
                     : undefined
@@ -269,13 +285,17 @@ export default function EmployeeLeavesView({
               className={`flex h-7 items-center justify-center rounded-lg text-[11px] font-semibold transition-colors ${
                 isToday
                   ? "bg-[#1E1B4B] text-white"
-                  : holiday?.category === "regular"
-                    ? "bg-rose-100 text-rose-800 border border-rose-200"
-                    : holiday?.category === "special_non_working"
-                      ? "bg-amber-100 text-amber-800 border border-amber-200"
-                      : isCutoff
-                        ? "bg-[#ECEAF9] text-[#1E1B4B]"
-                        : "text-[#1E1B4B]/80"
+                  : holiday?.category === "double_regular"
+                    ? "bg-purple-100 text-purple-900 border border-purple-300"
+                    : holiday?.category === "regular"
+                      ? "bg-rose-100 text-rose-800 border border-rose-200"
+                      : holiday?.category === "special_non_working"
+                        ? "bg-amber-100 text-amber-800 border border-amber-200"
+                        : holiday?.category === "special_working"
+                          ? "bg-sky-100 text-sky-800 border border-sky-200"
+                          : isCutoff
+                            ? "bg-[#ECEAF9] text-[#1E1B4B]"
+                            : "text-[#1E1B4B]/80"
               }`}
             >
               {cell.day}
@@ -314,12 +334,22 @@ export default function EmployeeLeavesView({
             </div>
             <span
               className={`whitespace-nowrap shrink-0 inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold ${
-                h.category === "regular"
-                  ? "bg-rose-50 text-rose-700 border border-rose-200"
-                  : "bg-amber-50 text-amber-800 border border-amber-200"
+                h.category === "double_regular"
+                  ? "bg-purple-50 text-purple-800 border border-purple-200"
+                  : h.category === "regular"
+                    ? "bg-rose-50 text-rose-700 border border-rose-200"
+                    : h.category === "special_working"
+                      ? "bg-sky-50 text-sky-700 border border-sky-200"
+                      : "bg-amber-50 text-amber-800 border border-amber-200"
               }`}
             >
-              {h.category === "regular" ? "Regular" : "Special"}
+              {h.category === "double_regular"
+                ? "Double"
+                : h.category === "regular"
+                  ? "Regular"
+                  : h.category === "special_working"
+                    ? "Special Working"
+                    : "Special"}
             </span>
           </div>
         ))}

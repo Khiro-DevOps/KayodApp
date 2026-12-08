@@ -606,7 +606,13 @@ export interface AttendanceLog {
   longitude?: number | null;
   accuracy_meters?: number | null;
   distance_meters?: number | null;
-  zone_status?: "onsite_verified" | "remote_verified" | "outside_zone" | "location_unverified" | null;
+  zone_status?:
+    | "onsite_verified"
+    | "remote_verified"
+    | "outside_zone"
+    | "location_unverified"
+    | "not_required"
+    | null;
   location_used?: "office_branch" | "remote_residence" | "unconfigured" | null;
   flag_reason?: string | null;
   overtime_request_id?: string | null;

@@ -3,7 +3,13 @@
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { sendNotification } from "@/lib/notifications";
-import { computeEmployeeDemoPayslip } from "@/lib/payroll-calculator";
+import {
+  computeEmployeeDemoPayslip,
+  type AttendanceDaySegmentRow,
+  type HolidayCalendarEntry,
+  type MonthlyDivisor,
+} from "@/lib/payroll-calculator";
+import { fetchMergedHolidaysForTenantYears } from "@/lib/attendance/tenant-holidays-server";
 import { resolveOfferCompensation, type OfferSalarySource } from "@/lib/offer-salary";
 import { canHr } from "@/lib/rbac/permissions";
 import { getHrSessionContext } from "@/lib/rbac/server";
@@ -154,32 +160,56 @@ export async function generatePayslips(formData: FormData) {
     .lte("clock_in", `${period.period_end}T23:59:59Z`);
 
   const empIds = employees.map((e) => e.id);
-  const [{ data: approvedLeaves }, { data: approvedOvertimes }, { data: approvedUndertimes }] =
-    await Promise.all([
-      admin
-        .from("leave_requests")
-        .select("employee_id, leave_type, start_date, end_date, status")
-        .in("employee_id", empIds)
-        .eq("status", "approved")
-        .lte("start_date", period.period_end)
-        .gte("end_date", period.period_start),
-      admin
-        .from("overtime_requests")
-        .select("employee_id, work_date, start_time, end_time, overtime_type")
-        .in("employee_id", empIds)
-        .eq("status", "approved")
-        .gte("work_date", period.period_start)
-        .lte("work_date", period.period_end),
-      admin
-        .from("undertime_requests")
-        .select(
-          "employee_id, work_date, undertime_type, scheduled_out, requested_in, requested_out, undertime_minutes, deduction_mode, status"
-        )
-        .in("employee_id", empIds)
-        .eq("status", "approved")
-        .gte("work_date", period.period_start)
-        .lte("work_date", period.period_end),
-    ]);
+  const [
+    { data: approvedLeaves },
+    { data: approvedOvertimes },
+    { data: approvedUndertimes },
+    { data: daySegmentsData },
+  ] = await Promise.all([
+    admin
+      .from("leave_requests")
+      .select("employee_id, leave_type, start_date, end_date, status")
+      .in("employee_id", empIds)
+      .eq("status", "approved")
+      .lte("start_date", period.period_end)
+      .gte("end_date", period.period_start),
+    admin
+      .from("overtime_requests")
+      .select("employee_id, work_date, start_time, end_time, overtime_type")
+      .in("employee_id", empIds)
+      .eq("status", "approved")
+      .gte("work_date", period.period_start)
+      .lte("work_date", period.period_end),
+    admin
+      .from("undertime_requests")
+      .select(
+        "employee_id, work_date, undertime_type, scheduled_out, requested_in, requested_out, undertime_minutes, deduction_mode, status"
+      )
+      .in("employee_id", empIds)
+      .eq("status", "approved")
+      .gte("work_date", period.period_start)
+      .lte("work_date", period.period_end),
+    admin
+      .from("attendance_day_segments")
+      .select(
+        "employee_id, segment_date, day_type, regular_mins, approved_ot_mins, unapproved_ot_mins, nsd_regular_mins, nsd_approved_ot_mins, nsd_unapproved_ot_mins"
+      )
+      .in("employee_id", empIds)
+      .gte("segment_date", period.period_start)
+      .lte("segment_date", period.period_end),
+  ]);
+
+  const periodYears = Array.from(
+    new Set([
+      Number.parseInt(String(period.period_start).slice(0, 4), 10),
+      Number.parseInt(String(period.period_end).slice(0, 4), 10),
+    ])
+  ).filter((y) => Number.isFinite(y));
+  const periodHolidays: HolidayCalendarEntry[] = await fetchMergedHolidaysForTenantYears(
+    tenantId,
+    periodYears,
+    admin
+  );
 
   // 3b. Protect already-published or paid payslips from being overwritten
   const { data: existingLockedSlips } = await admin
@@ -199,6 +229,8 @@ export async function generatePayslips(formData: FormData) {
     const empRecord = emp as {
       start_date?: string | null;
       hire_date?: string | null;
+      pay_basis?: string | null;
+      monthly_divisor?: number | null;
       monthly_allowance?: number | string | null;
       attendance_incentive?: number | string | null;
       job_offer_id?: string | null;
@@ -250,9 +282,18 @@ export async function generatePayslips(formData: FormData) {
     const empLeaves = (approvedLeaves ?? []).filter((lr) => lr.employee_id === emp.id);
     const empOvertimes = (approvedOvertimes ?? []).filter((ot) => ot.employee_id === emp.id);
     const empUndertimes = (approvedUndertimes ?? []).filter((ut) => ut.employee_id === emp.id);
+    const empSegments = ((daySegmentsData ?? []) as Array<
+      AttendanceDaySegmentRow & { employee_id: string }
+    >).filter((s) => s.employee_id === emp.id);
+    const validDivisors: readonly MonthlyDivisor[] = [365, 313, 309, 261, 257];
+    const empDivisor = validDivisors.includes(empRecord.monthly_divisor as MonthlyDivisor)
+      ? (empRecord.monthly_divisor as MonthlyDivisor)
+      : undefined;
 
     const computed = computeEmployeeDemoPayslip({
       monthlyBaseSalary: monthlySalary,
+      payBasis: empRecord.pay_basis === "daily" ? "daily" : "monthly",
+      monthlyDivisor: empDivisor,
       payFrequency: emp.pay_frequency,
       periodStart: period.period_start,
       periodEnd: period.period_end,
@@ -261,6 +302,8 @@ export async function generatePayslips(formData: FormData) {
       shiftEnd: emp.shift_end,
       workDays: Array.isArray(emp.work_days) ? (emp.work_days as string[]) : null,
       attendanceLogs: empLogs,
+      daySegments: empSegments.length > 0 ? empSegments : undefined,
+      holidays: empSegments.length > 0 || empDivisor ? periodHolidays : undefined,
       approvedLeaves: empLeaves,
       approvedOvertimes: empOvertimes,
       approvedUndertimes: empUndertimes,

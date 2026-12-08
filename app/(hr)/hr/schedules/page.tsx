@@ -1,6 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { requireHrPermission } from "@/lib/rbac/server";
+import { canManageTenantHolidays } from "@/lib/rbac/permissions";
+import { fetchTenantHolidays } from "@/lib/attendance/tenant-holidays-server";
 import { getJobPostingPositionsByProfileIds } from "@/lib/employee-position-server";
 import { resolveEmployeeSourceOfTruth } from "@/lib/work-arrangement";
 import HRSchedulesClient, { type HRScheduleEmployee } from "./hr-schedules-client";
@@ -22,11 +24,15 @@ export const metadata = {
 };
 
 export default async function HRSchedulesPage() {
-  await requireHrPermission("attendance:view");
+  const hrCtx = await requireHrPermission("attendance:view");
 
   const admin = getAdminClient();
 
-  const [{ data: initialEmployees, error: empError }, { count: pendingLeaveCount }] = await Promise.all([
+  const [
+    { data: initialEmployees, error: empError },
+    { count: pendingLeaveCount },
+    tenantHolidays,
+  ] = await Promise.all([
     admin
       .from("employees")
       .select("*")
@@ -35,6 +41,7 @@ export default async function HRSchedulesPage() {
       .from("leave_requests")
       .select("id", { count: "exact", head: true })
       .eq("status", "pending"),
+    fetchTenantHolidays(hrCtx.tenant_id, admin),
   ]);
 
   let employees = initialEmployees;
@@ -236,12 +243,16 @@ export default async function HRSchedulesPage() {
     });
 
   const { full: todayDayName } = getPhtDayInfo();
+  const canManageHolidays = canManageTenantHolidays(hrCtx);
 
   return (
     <HRSchedulesClient
       initialEmployees={formattedEmployees}
       todayDayName={todayDayName}
       pendingLeaveCount={pendingLeaveCount ?? 0}
+      initialCustomHolidays={tenantHolidays}
+      todayPhtIso={todayPht}
+      canManageHolidays={canManageHolidays}
     />
   );
 }

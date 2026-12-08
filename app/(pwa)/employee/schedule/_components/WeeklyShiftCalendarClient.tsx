@@ -480,7 +480,7 @@ export default function WeeklyShiftCalendarClient({
                     )}
                   </div>
 
-                  {req.status === "pending_supervisor" && (
+                  {(req.status === "pending_supervisor" || req.status === "pending_hr") && (
                     <button
                       type="button"
                       disabled={cancellingId === req.id}

@@ -2,7 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import PageContainer from "@/components/ui/page-container";
-import ScheduleClient, { type WeeklyShiftRow } from "./schedule-client";
+import ScheduleClient, { type EffectiveHoliday, type WeeklyShiftRow } from "./schedule-client";
 import { resolveEmployeeGeofence } from "@/lib/geofence-resolver";
 import { getJobPostingPositionForProfile } from "@/lib/employee-position-server";
 import {
@@ -21,6 +21,12 @@ import {
   parseLunchScheduleNotes,
 } from "@/lib/hybrid-schedule";
 import { formatTime12h, type UndertimeRequestSummary } from "@/lib/undertime";
+import { evaluatePreStartState } from "@/lib/attendance/clock-in-engine";
+import {
+  getDoleMultiplierPreview,
+  mergeHolidaysForYears,
+} from "@/lib/attendance/holiday-resolver";
+import { fetchTenantHolidays } from "@/lib/attendance/tenant-holidays-server";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -127,7 +133,8 @@ export default async function EmployeeSchedulePage() {
   const effectiveWorkLocationId =
     employee.work_location_id ?? linkedJob?.workLocationId;
 
-  const todayPhtStr = new Date().toLocaleDateString("en-CA", {
+  const serverNow = new Date();
+  const todayPhtStr = serverNow.toLocaleDateString("en-CA", {
     timeZone: "Asia/Manila",
   });
   const thisWeekMonday = getMondayPht(todayPhtStr);
@@ -135,7 +142,7 @@ export default async function EmployeeSchedulePage() {
   const weekStartStr = toIsoDateUtc(weekDates[0]);
   const weekEndStr = toIsoDateUtc(weekDates[6]);
   const currentYear =
-    Number.parseInt(todayPhtStr.slice(0, 4), 10) || new Date().getFullYear();
+    Number.parseInt(todayPhtStr.slice(0, 4), 10) || serverNow.getFullYear();
 
   const [
     { data: activeAttendanceLog },
@@ -148,6 +155,7 @@ export default async function EmployeeSchedulePage() {
     { data: publishedSchedule },
     { data: approvedLeaves },
     { data: todayOverride },
+    tenantHolidays,
   ] = await Promise.all([
     admin
       .from("attendance_logs")
@@ -237,7 +245,31 @@ export default async function EmployeeSchedulePage() {
       .eq("employee_id", employee.id)
       .eq("effective_date", todayPhtStr)
       .maybeSingle<{ override_mode?: string | null; reason?: string | null }>(),
+    fetchTenantHolidays(employee.tenant_id, admin),
   ]);
+
+  const holidayYears = Array.from(
+    new Set([
+      currentYear - 1,
+      currentYear,
+      currentYear + 1,
+      Number.parseInt(weekStartStr.slice(0, 4), 10) || currentYear,
+      Number.parseInt(weekEndStr.slice(0, 4), 10) || currentYear,
+    ])
+  );
+  const mergedHolidays = mergeHolidaysForYears(holidayYears, tenantHolidays);
+  const holidaysByDate: Record<string, EffectiveHoliday> = {};
+  for (const h of mergedHolidays) {
+    const preview = getDoleMultiplierPreview(h.holidayType, false);
+    holidaysByDate[h.date] = {
+      date: h.date,
+      name: h.name,
+      holidayType: h.holidayType,
+      source: h.source,
+      proclamationRef: h.proclamationRef ?? null,
+      doleMultiplier: `${preview.regular.toFixed(2)}×`,
+    };
+  }
 
   const recentLogs = (logsData ?? []).map((l) => ({
     id: l.id,
@@ -460,11 +492,30 @@ export default async function EmployeeSchedulePage() {
     day: "numeric",
   })}`;
 
+  const rawStartDate =
+    typeof (employee as { start_date?: string | null }).start_date === "string"
+      ? (employee as { start_date?: string | null }).start_date!.slice(0, 10)
+      : null;
+  const day1IsScheduled = rawStartDate
+    ? resolveDailyWorkModel({
+        contractWorkSetup: effectiveWorkMode,
+        schedule: scheduleInputForResolver,
+        date: new Date(`${rawStartDate}T12:00:00+08:00`),
+      }) !== "off"
+    : true;
+  const initialPreStart = evaluatePreStartState({
+    nowMs: serverNow.getTime(),
+    startDate: rawStartDate,
+    day1ShiftStart: shiftStart,
+    day1IsScheduled,
+  });
+
   return (
     <PageContainer>
       <div className="w-full min-w-0 space-y-6">
         <ScheduleClient
           employeeId={employee.id}
+          initialPreStart={initialPreStart}
           hasSupervisor={Boolean(employee.reports_to)}
           availableVlCredits={availableVlCredits}
           workModel={workModel}
@@ -483,6 +534,7 @@ export default async function EmployeeSchedulePage() {
           undertimeRequests={undertimeRequests}
           weekDays={weekDays}
           weekRangeLabel={weekRangeLabel}
+          holidaysByDate={holidaysByDate}
           isSchedulePublished={isSchedulePublished}
           workDays={hybridDays}
           dailyWorkModes={

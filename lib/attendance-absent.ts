@@ -29,6 +29,8 @@ export interface ComputeUnexcusedAbsencesInput {
   attendanceLogs: AttendanceLogLike[];
   approvedLeaves: ApprovedLeaveLike[];
   approvedUndertimes?: ApprovedUndertimeLike[];
+  /** Optional non-working holiday YYYY-MM-DD dates (excluded from unexcused workday absences). */
+  holidayDates?: ReadonlySet<string> | readonly string[] | null;
   now?: Date;
 }
 
@@ -196,6 +198,13 @@ export function computeUnexcusedAbsences(
       String(lr.leave_type ?? "").trim().toLowerCase() !== "unpaid"
   );
 
+  const holidaySet: ReadonlySet<string> =
+    input.holidayDates instanceof Set
+      ? input.holidayDates
+      : Array.isArray(input.holidayDates)
+        ? new Set(input.holidayDates.map((d) => d.slice(0, 10)))
+        : new Set<string>();
+
   const absentDates: string[] = [];
   const cursor = new Date(`${startIso}T00:00:00Z`);
   const endDate = new Date(`${endIso}T00:00:00Z`);
@@ -224,7 +233,11 @@ export function computeUnexcusedAbsences(
     const isTodayBeforeShiftEnd =
       dayIso === todayPht && nowPhtMinutes < effectiveShiftEndMinutes;
 
-    if (!isTodayBeforeShiftEnd && normalizedWorkDays.has(dayToken)) {
+    if (
+      !isTodayBeforeShiftEnd &&
+      normalizedWorkDays.has(dayToken) &&
+      !holidaySet.has(dayIso)
+    ) {
       const hasClockIn = clockedInDates.has(dayIso);
       const hasApprovedLeave = activeLeaves.some(
         (lr) => lr.start_date.slice(0, 10) <= dayIso && lr.end_date.slice(0, 10) >= dayIso

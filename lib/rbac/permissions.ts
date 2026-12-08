@@ -163,6 +163,21 @@ export function canHr(
   return ROLE_PERMISSION_SETS[effective].has(permission);
 }
 
+/**
+ * Only HR Admin and HR Generalist may create, edit, or delete company custom holidays.
+ * All other HR sub-roles (e.g. Recruiter, Payroll Officer) have read-only access.
+ */
+export function canManageTenantHolidays(
+  session:
+    | { hr_role?: string | null; is_tenant_owner?: boolean | null }
+    | null
+    | undefined
+): boolean {
+  if (!session) return false;
+  const effective = resolveEffectiveHrRole(session.hr_role, session.is_tenant_owner);
+  return effective === "hr_admin" || effective === "hr_generalist";
+}
+
 export function getDefaultHrLandingPath(
   hrRole?: string | null,
   isTenantOwner?: boolean | null

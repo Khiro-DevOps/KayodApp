@@ -11,6 +11,7 @@ import HRAttendanceClient, {
   type HRCorrectionRequestRow,
   type HROvertimeRequestRow,
   type HROvertimeEmployeeOption,
+  type HRWorkModeRequestRow,
 } from "./hr-attendance-client";
 import type { HrUndertimeItem } from "@/components/undertime/HrUndertimeQueue";
 
@@ -44,6 +45,7 @@ type RawAttendanceLog = {
     | "remote_verified"
     | "outside_zone"
     | "location_unverified"
+    | "not_required"
     | null;
   flag_reason: string | null;
   overtime_request_id: string | null;
@@ -826,12 +828,82 @@ export default async function HRAttendancePage() {
     };
   });
 
+  // Fetch HR Work Mode Requests
+  let wmQuery = admin
+    .from("work_mode_requests")
+    .select(
+      "id, tenant_id, employee_id, request_date, requested_mode, reason, status, reviewer_remarks, created_at"
+    )
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (tenantId) {
+    wmQuery = wmQuery.eq("tenant_id", tenantId);
+  }
+  const { data: rawWmRows } = await wmQuery;
+
+  const wmEmpIds = Array.from(
+    new Set((rawWmRows ?? []).map((w) => (w as { employee_id: string }).employee_id).filter(Boolean))
+  );
+  const wmEmpMap = new Map<string, { name: string; avatarUrl: string | null; position: string | null }>();
+  if (wmEmpIds.length > 0) {
+    const { data: wmEmps } = await admin
+      .from("employees")
+      .select("id, job_title, profiles ( first_name, last_name, avatar_url )")
+      .in("id", wmEmpIds);
+    for (const e of wmEmps ?? []) {
+      const empRow = e as {
+        id: string;
+        job_title: string | null;
+        profiles:
+          | { first_name: string | null; last_name: string | null; avatar_url: string | null }
+          | Array<{ first_name: string | null; last_name: string | null; avatar_url: string | null }>
+          | null;
+      };
+      const prof = Array.isArray(empRow.profiles) ? empRow.profiles[0] : empRow.profiles;
+      const name =
+        [prof?.first_name, prof?.last_name].filter(Boolean).join(" ").trim() || "Employee";
+      wmEmpMap.set(empRow.id, {
+        name,
+        avatarUrl: prof?.avatar_url ?? null,
+        position: empRow.job_title ?? null,
+      });
+    }
+  }
+
+  const workModeRequests: HRWorkModeRequestRow[] = (rawWmRows ?? []).map((r) => {
+    const row = r as {
+      id: string;
+      employee_id: string;
+      request_date: string;
+      requested_mode: "onsite" | "wfh";
+      reason: string;
+      status: HRWorkModeRequestRow["status"];
+      reviewer_remarks: string | null;
+      created_at: string;
+    };
+    const empInfo = wmEmpMap.get(row.employee_id);
+    return {
+      id: row.id,
+      employeeId: row.employee_id,
+      employeeName: empInfo?.name ?? "Employee",
+      avatarUrl: empInfo?.avatarUrl ?? null,
+      position: empInfo?.position ?? null,
+      requestDate: row.request_date,
+      requestedMode: row.requested_mode,
+      reason: row.reason,
+      status: row.status,
+      reviewerRemarks: row.reviewer_remarks ?? null,
+      createdAt: row.created_at,
+    };
+  });
+
   return (
     <HRAttendanceClient
       rows={rows}
       correctionRequests={correctionRequests}
       overtimeRequests={overtimeRequests}
       undertimeRequests={undertimeRequests}
+      workModeRequests={workModeRequests}
       activeEmployees={activeEmployeeOptions}
       todayDateStr={todayPht}
       tenantId={tenantId}
