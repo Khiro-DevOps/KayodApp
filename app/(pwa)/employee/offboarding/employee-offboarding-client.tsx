@@ -1,5 +1,7 @@
 "use client";
 
+import { DatePicker } from "@/components/ui/DatePicker";
+
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -264,15 +266,15 @@ export default function EmployeeOffboardingClient({
                 {/* Dates & Early Release */}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700">
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
                       Proposed Last Working Day
                     </label>
-                    <input
-                      type="date"
+                    <DatePicker
                       required
                       value={lastWorkingDay}
-                      onChange={(e) => setLastWorkingDay(e.target.value)}
-                      className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm outline-none focus:border-[#1C1A4E] focus:bg-white"
+                      onChange={setLastWorkingDay}
+                      placeholder="Select last working day"
+                      triggerClassName="min-h-[44px]"
                     />
                     <p className="mt-1 text-[11px] text-slate-500">
                       Notice period:{" "}

@@ -18,6 +18,7 @@ import {
 import type { PayrollPeriod, Payslip } from "@/lib/types";
 import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
 import { Pagination, paginateItems, DEFAULT_PAGE_SIZE } from "@/components/ui/Pagination";
+import { DatePicker } from "@/components/ui/DatePicker";
 import { PayrollSubmitButton } from "./payroll-submit-button";
 import {
   approvePayroll,
@@ -136,6 +137,9 @@ export default function HRPayrollClient({
   const [periodFilter, setPeriodFilter] = useState<PeriodFilter>("all");
   const [periodsPage, setPeriodsPage] = useState(1);
   const [showNewPeriodModal, setShowNewPeriodModal] = useState(false);
+  const [newPeriodStart, setNewPeriodStart] = useState("");
+  const [newPeriodEnd, setNewPeriodEnd] = useState("");
+  const [newPayDate, setNewPayDate] = useState("");
   const [showAdjustments, setShowAdjustments] = useState(false);
   const [inspectedRow, setInspectedRow] = useState<HydratedPayslipRow | null>(null);
 
@@ -953,7 +957,7 @@ export default function HRPayrollClient({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-[24px] bg-white p-6 shadow-2xl border border-[#1E1B4B]/10 space-y-5"
+            className="w-full max-w-2xl rounded-[24px] bg-white p-6 shadow-2xl border border-[#1E1B4B]/10 space-y-5"
           >
             <div className="flex items-center justify-between border-b border-[#1E1B4B]/[0.08] pb-4">
               <div>
@@ -983,12 +987,14 @@ export default function HRPayrollClient({
                   >
                     Period Start
                   </label>
-                  <input
+                  <DatePicker
                     id="period_start"
-                    type="date"
                     name="period_start"
+                    value={newPeriodStart}
+                    onChange={setNewPeriodStart}
+                    placeholder="Select start date"
+                    align="left"
                     required
-                    className="w-full rounded-xl border border-[#1E1B4B]/15 bg-[#F8F9FC] px-3.5 py-2.5 text-sm text-[#1E1B4B] outline-none focus:border-[#1E1B4B] focus:bg-white"
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -998,12 +1004,15 @@ export default function HRPayrollClient({
                   >
                     Period End
                   </label>
-                  <input
+                  <DatePicker
                     id="period_end"
-                    type="date"
                     name="period_end"
+                    value={newPeriodEnd}
+                    min={newPeriodStart || undefined}
+                    onChange={setNewPeriodEnd}
+                    placeholder="Select end date"
+                    align="right"
                     required
-                    className="w-full rounded-xl border border-[#1E1B4B]/15 bg-[#F8F9FC] px-3.5 py-2.5 text-sm text-[#1E1B4B] outline-none focus:border-[#1E1B4B] focus:bg-white"
                   />
                 </div>
               </div>
@@ -1015,12 +1024,14 @@ export default function HRPayrollClient({
                 >
                   Pay Date
                 </label>
-                <input
+                <DatePicker
                   id="pay_date"
-                  type="date"
                   name="pay_date"
+                  value={newPayDate}
+                  min={newPeriodEnd || newPeriodStart || undefined}
+                  onChange={setNewPayDate}
+                  placeholder="Select pay date"
                   required
-                  className="w-full rounded-xl border border-[#1E1B4B]/15 bg-[#F8F9FC] px-3.5 py-2.5 text-sm text-[#1E1B4B] outline-none focus:border-[#1E1B4B] focus:bg-white"
                 />
               </div>
 

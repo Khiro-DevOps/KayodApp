@@ -1,5 +1,7 @@
 "use client";
 
+import { DatePicker } from "@/components/ui/DatePicker";
+
 import Link from "next/link";
 import { KayodLogo } from "@/components/brand/KayodLogo";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -379,15 +381,14 @@ export default function ApplicantRegisterForm({
                   >
                     Date of Birth *
                   </label>
-                  <input
+                  <DatePicker
                     id="date_of_birth"
                     name="date_of_birth"
-                    type="date"
                     required
                     value={dateOfBirth}
-                    onChange={(e) => setDateOfBirth(e.target.value)}
+                    onChange={setDateOfBirth}
                     max={new Date().toISOString().split("T")[0]}
-                    className={lightInputClass}
+                    placeholder="Select date of birth"
                   />
                 </div>
 

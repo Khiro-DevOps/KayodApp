@@ -1,5 +1,7 @@
 "use client";
 
+import { DatePicker } from "@/components/ui/DatePicker";
+
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -207,19 +209,19 @@ export default function TeamOffboardingPanel({
                 </p>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-700">
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                       Turnover / Last Working Day
                     </label>
-                    <input
-                      type="date"
+                    <DatePicker
                       value={proposedDateMap[c.id] ?? c.lastWorkingDay}
-                      onChange={(e) =>
+                      onChange={(val) =>
                         setProposedDateMap((prev) => ({
                           ...prev,
-                          [c.id]: e.target.value,
+                          [c.id]: val,
                         }))
                       }
-                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+                      placeholder="Select date"
+                      triggerClassName="!py-2 !text-xs"
                     />
                   </div>
                   <div>

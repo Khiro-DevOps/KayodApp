@@ -1,5 +1,7 @@
 "use client";
 
+import { DatePicker } from "@/components/ui/DatePicker";
+
 import React, { useState } from "react";
 import { AlertCircle } from "lucide-react";
 import type { EmploymentTermsType } from "@/lib/schemas/offer-letter-ph";
@@ -116,13 +118,12 @@ export default function EmploymentTermsSection({
           >
             Start Date <span className="text-red-600">*</span>
           </label>
-          <input
-            type="date"
+          <DatePicker
             id="employmentTerms.startDate"
             name="employmentTerms.startDate"
             value={startDateValue}
-            onChange={(e) => handleChange("startDate", e.target.value)}
-            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20"
+            onChange={(val) => handleChange("startDate", val)}
+            placeholder="Select start date"
           />
         </div>
 

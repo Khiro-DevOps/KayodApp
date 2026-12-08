@@ -1,5 +1,7 @@
 "use client";
 
+import { DatePicker } from "@/components/ui/DatePicker";
+
 import { useMemo, useState } from "react";
 import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
 import { CalendarDays, Clock, FileCheck2, Send } from "lucide-react";
@@ -201,21 +203,19 @@ export default function LeaveRequestForm({
             >
               Start Date <span className="text-rose-500">*</span>
             </label>
-            <input
+            <DatePicker
               id="start_date"
-              type="date"
               name="start_date"
               required
               value={startDate}
               min={todayIso}
-              onChange={(e) => {
-                const next = e.target.value;
+              onChange={(next) => {
                 setStartDate(next);
                 if (!endDate || endDate < next) {
                   setEndDate(next);
                 }
               }}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 outline-none transition-colors focus:border-[#1E1B4B] focus:bg-white focus:ring-2 focus:ring-[#1E1B4B]/10"
+              placeholder="Select start date"
             />
           </div>
           <div className="space-y-1.5">
@@ -225,15 +225,14 @@ export default function LeaveRequestForm({
             >
               End Date <span className="text-rose-500">*</span>
             </label>
-            <input
+            <DatePicker
               id="end_date"
-              type="date"
               name="end_date"
               required
               value={endDate}
               min={startDate || todayIso}
-              onChange={(e) => setEndDate(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 outline-none transition-colors focus:border-[#1E1B4B] focus:bg-white focus:ring-2 focus:ring-[#1E1B4B]/10"
+              onChange={setEndDate}
+              placeholder="Select end date"
             />
           </div>
         </div>

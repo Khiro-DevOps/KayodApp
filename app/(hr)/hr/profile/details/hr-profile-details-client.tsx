@@ -1,5 +1,7 @@
 "use client";
 
+import { DatePicker } from "@/components/ui/DatePicker";
+
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -140,11 +142,10 @@ export default function HrProfileDetailsClient({
 
           <div className="space-y-1.5">
             <label className="text-xs font-semibold text-[#1E1B4B]">Birthdate</label>
-            <input
-              type="date"
+            <DatePicker
               value={dateOfBirth}
-              onChange={(e) => onBirthdateChange(e.target.value)}
-              className="w-full rounded-xl border border-[#1E1B4B]/12 bg-[#F8F9FC] px-3.5 py-2.5 text-sm text-[#1E1B4B] outline-none focus:border-[#1E1B4B] focus:bg-white focus:ring-2 focus:ring-[#1E1B4B]/15"
+              onChange={onBirthdateChange}
+              placeholder="Select birthdate"
             />
           </div>
 

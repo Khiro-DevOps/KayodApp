@@ -1,5 +1,7 @@
 "use client";
 
+import { DatePicker } from "@/components/ui/DatePicker";
+
 import React, { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -555,12 +557,12 @@ export function ScheduleInterviewDrawer({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-slate-700">Date (PHT)</label>
-                  <input
-                    type="date"
+                  <DatePicker
                     required
                     value={walkInDate}
-                    onChange={(e) => setWalkInDate(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-[#F8F9FC] px-3 py-2 text-xs text-slate-900 focus:border-[#1E1B4B] focus:bg-white focus:outline-hidden"
+                    onChange={setWalkInDate}
+                    placeholder="Select date"
+                    triggerClassName="py-2 text-xs"
                   />
                 </div>
                 <div className="space-y-1.5">

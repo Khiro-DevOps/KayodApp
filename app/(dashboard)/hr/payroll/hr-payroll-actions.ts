@@ -9,6 +9,7 @@ import {
   type HolidayCalendarEntry,
   type MonthlyDivisor,
 } from "@/lib/payroll-calculator";
+import { addDaysIso } from "@/lib/attendance/clock-in-engine";
 import { fetchMergedHolidaysForTenantYears } from "@/lib/attendance/tenant-holidays-server";
 import { resolveOfferCompensation, type OfferSalarySource } from "@/lib/offer-salary";
 import { canHr } from "@/lib/rbac/permissions";
@@ -16,19 +17,28 @@ import { getHrSessionContext } from "@/lib/rbac/server";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 
-async function verifyHR(
-  _user: { id: string; user_metadata?: Record<string, unknown>; raw_user_meta_data?: Record<string, unknown> }
-) {
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+async function getAuthorizedPayrollContext(): Promise<{
+  userId: string;
+  tenantId: string;
+} | null> {
   const ctx = await getHrSessionContext();
-  if (!ctx) return false;
-  return canHr(ctx.hr_role, "payroll:manage", ctx.is_tenant_owner);
+  if (!ctx || !canHr(ctx.hr_role, "payroll:manage", ctx.is_tenant_owner)) {
+    return null;
+  }
+  if (!ctx.tenant_id) {
+    return null;
+  }
+  return { userId: ctx.id, tenantId: ctx.tenant_id };
 }
 
 export async function createPayrollPeriod(formData: FormData) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
-  if (!await verifyHR(user)) redirect("/dashboard");
+  const auth = await getAuthorizedPayrollContext();
+  if (!auth) redirect("/dashboard");
 
   const periodStart = String(formData.get("period_start") ?? "").trim();
   const periodEnd   = String(formData.get("period_end") ?? "").trim();
@@ -37,11 +47,21 @@ export async function createPayrollPeriod(formData: FormData) {
   if (!periodStart || !periodEnd || !payDate) {
     redirect("/hr/payslips?error=All+period+dates+are+required");
   }
+  if (!ISO_DATE_RE.test(periodStart) || !ISO_DATE_RE.test(periodEnd) || !ISO_DATE_RE.test(payDate)) {
+    redirect("/hr/payslips?error=Invalid+date+format");
+  }
+  if (periodStart > periodEnd) {
+    redirect("/hr/payslips?error=Period+start+date+must+be+on+or+before+period+end+date");
+  }
+  if (payDate < periodEnd) {
+    redirect("/hr/payslips?error=Pay+date+must+be+on+or+after+period+end+date");
+  }
 
   const admin = getAdminClient();
   const { data: insertedPeriod, error } = await admin
     .from("payroll_periods")
     .insert({
+      tenant_id:    auth.tenantId,
       period_start: periodStart,
       period_end:   periodEnd,
       pay_date:     payDate,
@@ -62,7 +82,9 @@ export async function generatePayslips(formData: FormData) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
-  if (!await verifyHR(user)) redirect("/dashboard");
+  const auth = await getAuthorizedPayrollContext();
+  if (!auth) redirect("/dashboard");
+  const tenantId = auth.tenantId;
 
   const periodId = String(formData.get("period_id") ?? "").trim();
   if (!periodId) redirect("/hr/payslips?error=Missing+payroll+period+ID");
@@ -76,18 +98,13 @@ export async function generatePayslips(formData: FormData) {
     formData.get("simulate_full_month") === "true";
 
   const admin = getAdminClient();
-  const { data: hrProfile } = await admin
-    .from("profiles")
-    .select("tenant_id")
-    .eq("id", user.id)
-    .maybeSingle<{ tenant_id?: string | null }>();
-  const tenantId = hrProfile?.tenant_id ?? null;
 
-  // 1. Get the period dates
+  // 1. Get the period dates (strictly scoped to caller's tenant)
   const { data: period, error: periodError } = await admin
     .from("payroll_periods")
-    .select("period_start, period_end")
+    .select("id, period_start, period_end")
     .eq("id", periodId)
+    .eq("tenant_id", tenantId)
     .single();
 
   if (periodError || !period) {
@@ -95,15 +112,12 @@ export async function generatePayslips(formData: FormData) {
     redirect(`/hr/payslips?periodId=${periodId}&error=${encodeURIComponent(msg)}`);
   }
 
-  // 2. Get all active employees (select * so optional compensation columns are included if present)
-  let employeesQuery = admin
+  // 2. Get all active employees for this tenant (select * so optional compensation columns are included if present)
+  const { data: employees, error: employeesError } = await admin
     .from("employees")
     .select("*")
-    .eq("employment_status", "active");
-  if (tenantId) {
-    employeesQuery = employeesQuery.eq("tenant_id", tenantId);
-  }
-  const { data: employees, error: employeesError } = await employeesQuery;
+    .eq("employment_status", "active")
+    .eq("tenant_id", tenantId);
 
   if (employeesError) {
     redirect(`/hr/payslips?periodId=${periodId}&error=${encodeURIComponent(employeesError.message)}`);
@@ -150,59 +164,70 @@ export async function generatePayslips(formData: FormData) {
     }
   }
 
-  // 3. Get attendance_logs and approved leave_requests for this period
-  const { data: attendanceLogs } = await admin
-    .from("attendance_logs")
-    .select(
-      "employee_id, date, clock_in, clock_out, late_minutes, undertime_minutes, night_diff_minutes, is_rest_day_work, overbreak_minutes, total_lunch_minutes, total_break_minutes"
-    )
-    .gte("clock_in", `${period.period_start}T00:00:00Z`)
-    .lte("clock_in", `${period.period_end}T23:59:59Z`);
-
+  // 3. Get attendance_logs, approved leaves, OTs, undertimes, and day segments with a 14-day lookback window
+  //    in Asia/Manila (+08:00) so early-morning clock-ins and prior-workday holiday eligibility are never dropped.
   const empIds = employees.map((e) => e.id);
+  const lookbackStart = addDaysIso(String(period.period_start).slice(0, 10), -14);
+  const periodEndIso = String(period.period_end).slice(0, 10);
+
   const [
+    { data: attendanceLogs },
     { data: approvedLeaves },
     { data: approvedOvertimes },
     { data: approvedUndertimes },
     { data: daySegmentsData },
   ] = await Promise.all([
     admin
+      .from("attendance_logs")
+      .select(
+        "employee_id, date, target_shift_date, clock_in, clock_out, late_minutes, undertime_minutes, night_diff_minutes, is_rest_day_work, overbreak_minutes, overlunch_minutes, total_lunch_minutes, total_break_minutes, expected_work_mins"
+      )
+      .eq("tenant_id", tenantId)
+      .in("employee_id", empIds)
+      .gte("clock_in", `${lookbackStart}T00:00:00+08:00`)
+      .lte("clock_in", `${periodEndIso}T23:59:59.999+08:00`),
+    admin
       .from("leave_requests")
       .select("employee_id, leave_type, start_date, end_date, status")
+      .eq("tenant_id", tenantId)
       .in("employee_id", empIds)
       .eq("status", "approved")
-      .lte("start_date", period.period_end)
-      .gte("end_date", period.period_start),
+      .lte("start_date", periodEndIso)
+      .gte("end_date", lookbackStart),
     admin
       .from("overtime_requests")
       .select("employee_id, work_date, start_time, end_time, overtime_type")
+      .eq("tenant_id", tenantId)
       .in("employee_id", empIds)
       .eq("status", "approved")
       .gte("work_date", period.period_start)
-      .lte("work_date", period.period_end),
+      .lte("work_date", periodEndIso),
     admin
       .from("undertime_requests")
       .select(
         "employee_id, work_date, undertime_type, scheduled_out, requested_in, requested_out, undertime_minutes, deduction_mode, status"
       )
+      .eq("tenant_id", tenantId)
       .in("employee_id", empIds)
       .eq("status", "approved")
       .gte("work_date", period.period_start)
-      .lte("work_date", period.period_end),
+      .lte("work_date", periodEndIso),
     admin
       .from("attendance_day_segments")
       .select(
         "employee_id, segment_date, day_type, regular_mins, approved_ot_mins, unapproved_ot_mins, nsd_regular_mins, nsd_approved_ot_mins, nsd_unapproved_ot_mins"
       )
+      .eq("tenant_id", tenantId)
       .in("employee_id", empIds)
-      .gte("segment_date", period.period_start)
-      .lte("segment_date", period.period_end),
+      .gte("segment_date", lookbackStart)
+      .lte("segment_date", periodEndIso),
   ]);
 
   const periodYears = Array.from(
     new Set([
+      Number.parseInt(lookbackStart.slice(0, 4), 10),
       Number.parseInt(String(period.period_start).slice(0, 4), 10),
-      Number.parseInt(String(period.period_end).slice(0, 4), 10),
+      Number.parseInt(periodEndIso.slice(0, 4), 10),
     ])
   ).filter((y) => Number.isFinite(y));
   const periodHolidays: HolidayCalendarEntry[] = await fetchMergedHolidaysForTenantYears(
@@ -216,6 +241,7 @@ export async function generatePayslips(formData: FormData) {
     .from("payslips")
     .select("employee_id, status")
     .eq("payroll_period_id", periodId)
+    .eq("tenant_id", tenantId)
     .in("status", ["published", "paid"]);
 
   const protectedEmployeeIds = new Set(
@@ -303,7 +329,7 @@ export async function generatePayslips(formData: FormData) {
       workDays: Array.isArray(emp.work_days) ? (emp.work_days as string[]) : null,
       attendanceLogs: empLogs,
       daySegments: empSegments.length > 0 ? empSegments : undefined,
-      holidays: empSegments.length > 0 || empDivisor ? periodHolidays : undefined,
+      holidays: periodHolidays.length > 0 ? periodHolidays : undefined,
       approvedLeaves: empLeaves,
       approvedOvertimes: empOvertimes,
       approvedUndertimes: empUndertimes,
@@ -319,6 +345,7 @@ export async function generatePayslips(formData: FormData) {
     });
 
     return {
+      tenant_id:          tenantId,
       payroll_period_id:  periodId,
       employee_id:        emp.id,
       basic_pay:          computed.basic_pay,
@@ -335,30 +362,47 @@ export async function generatePayslips(formData: FormData) {
     };
   });
 
-  // 5. Delete existing draft / pending_approval payslips for this period before inserting fresh rows
-  // (Never delete already-published or paid payslips)
-  const { error: deleteError } = await admin
-    .from("payslips")
-    .delete()
-    .eq("payroll_period_id", periodId)
-    .in("status", ["draft", "pending_approval"]);
-
-  if (deleteError) {
-    redirect(`/hr/payslips?periodId=${periodId}&error=${encodeURIComponent(deleteError.message)}`);
+  // 5. Upsert fresh draft payslips first so a failed write never destroys existing draft rows;
+  //    only prune stale draft/pending_approval rows for deactivated employees after upsert succeeds.
+  if (payslips.length > 0) {
+    const { error: upsertError } = await admin
+      .from("payslips")
+      .upsert(payslips, { onConflict: "payroll_period_id,employee_id" });
+    if (upsertError) {
+      redirect(`/hr/payslips?periodId=${periodId}&error=${encodeURIComponent(upsertError.message)}`);
+    }
   }
 
-  if (payslips.length > 0) {
-    const { error: insertError } = await admin.from("payslips").insert(payslips);
-    if (insertError) {
-      redirect(`/hr/payslips?periodId=${periodId}&error=${encodeURIComponent(insertError.message)}`);
-    }
+  const activeDraftEmployeeIds = new Set(targetEmployees.map((emp) => emp.id));
+  const { data: existingDraftRows } = await admin
+    .from("payslips")
+    .select("id, employee_id")
+    .eq("payroll_period_id", periodId)
+    .eq("tenant_id", tenantId)
+    .in("status", ["draft", "pending_approval"]);
+
+  const staleDraftIds = (existingDraftRows ?? [])
+    .filter(
+      (row) =>
+        !activeDraftEmployeeIds.has(row.employee_id) &&
+        !protectedEmployeeIds.has(row.employee_id)
+    )
+    .map((row) => row.id);
+
+  if (staleDraftIds.length > 0) {
+    await admin
+      .from("payslips")
+      .delete()
+      .in("id", staleDraftIds)
+      .eq("tenant_id", tenantId);
   }
 
   // 6. Advance period status to pending_approval
   const { error: periodUpdateError } = await admin
     .from("payroll_periods")
     .update({ status: "pending_approval" })
-    .eq("id", periodId);
+    .eq("id", periodId)
+    .eq("tenant_id", tenantId);
 
   if (periodUpdateError) {
     redirect(`/hr/payslips?periodId=${periodId}&error=${encodeURIComponent(periodUpdateError.message)}`);
@@ -373,7 +417,9 @@ export async function approvePayroll(input: FormData | string) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
-  if (!await verifyHR(user)) redirect("/dashboard");
+  const auth = await getAuthorizedPayrollContext();
+  if (!auth) redirect("/dashboard");
+  const tenantId = auth.tenantId;
 
   const periodId = typeof input === "string"
     ? input.trim()
@@ -385,17 +431,31 @@ export async function approvePayroll(input: FormData | string) {
 
   const admin = getAdminClient();
 
+  // Verify period belongs to caller's tenant before mutating
+  const { data: periodRow, error: periodCheckErr } = await admin
+    .from("payroll_periods")
+    .select("id, period_start, period_end")
+    .eq("id", periodId)
+    .eq("tenant_id", tenantId)
+    .maybeSingle();
+
+  if (periodCheckErr || !periodRow) {
+    redirect("/hr/payslips?error=Payroll+period+not+found+or+access+denied");
+  }
+
   // Update payslips to "published" (fallback to "paid" if DB enum payroll_status rejects "published")
   let { error: slipsUpdateError } = await admin
     .from("payslips")
     .update({ status: "published" })
-    .eq("payroll_period_id", periodId);
+    .eq("payroll_period_id", periodId)
+    .eq("tenant_id", tenantId);
 
   if (slipsUpdateError) {
     const fallback = await admin
       .from("payslips")
       .update({ status: "paid" })
-      .eq("payroll_period_id", periodId);
+      .eq("payroll_period_id", periodId)
+      .eq("tenant_id", tenantId);
     slipsUpdateError = fallback.error;
   }
 
@@ -406,7 +466,8 @@ export async function approvePayroll(input: FormData | string) {
   const { error: periodUpdateError } = await admin
     .from("payroll_periods")
     .update({ status: "approved", approved_by: user.id })
-    .eq("id", periodId);
+    .eq("id", periodId)
+    .eq("tenant_id", tenantId);
 
   if (periodUpdateError) {
     redirect(`/hr/payslips?periodId=${periodId}&error=${encodeURIComponent(periodUpdateError.message)}`);
@@ -414,20 +475,13 @@ export async function approvePayroll(input: FormData | string) {
 
   // Notify each paid employee
   try {
-    const { data: period } = await admin
-      .from("payroll_periods")
-      .select("period_start, period_end")
-      .eq("id", periodId)
-      .maybeSingle();
-
     const { data: slips } = await admin
       .from("payslips")
       .select("employee_id, employees(profile_id)")
-      .eq("payroll_period_id", periodId);
+      .eq("payroll_period_id", periodId)
+      .eq("tenant_id", tenantId);
 
-    const periodLabel = period
-      ? `${period.period_start} to ${period.period_end}`
-      : "recent pay period";
+    const periodLabel = `${periodRow.period_start} to ${periodRow.period_end}`;
 
     const profileIds = Array.from(
       new Set(
@@ -467,7 +521,9 @@ export async function publishSinglePayslip(input: FormData | string) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
-  if (!await verifyHR(user)) redirect("/dashboard");
+  const auth = await getAuthorizedPayrollContext();
+  if (!auth) redirect("/dashboard");
+  const tenantId = auth.tenantId;
 
   const payslipId = typeof input === "string"
     ? input.trim()
@@ -479,16 +535,32 @@ export async function publishSinglePayslip(input: FormData | string) {
   }
 
   const admin = getAdminClient();
+
+  // Verify payslip belongs to caller's tenant before publishing
+  const { data: existingSlip } = await admin
+    .from("payslips")
+    .select("id, payroll_period_id, employees(profile_id), payroll_periods(period_start, period_end)")
+    .eq("id", payslipId)
+    .eq("tenant_id", tenantId)
+    .maybeSingle();
+
+  if (!existingSlip) {
+    if (typeof input === "string") return { success: false, error: "Payslip not found or access denied" };
+    redirect("/hr/payslips?error=Payslip+not+found+or+access+denied");
+  }
+
   let { error: updateError } = await admin
     .from("payslips")
     .update({ status: "published" })
-    .eq("id", payslipId);
+    .eq("id", payslipId)
+    .eq("tenant_id", tenantId);
 
   if (updateError) {
     const fallback = await admin
       .from("payslips")
       .update({ status: "paid" })
-      .eq("id", payslipId);
+      .eq("id", payslipId)
+      .eq("tenant_id", tenantId);
     updateError = fallback.error;
   }
 
@@ -497,20 +569,13 @@ export async function publishSinglePayslip(input: FormData | string) {
     redirect(`/hr/payslips?error=${encodeURIComponent(updateError.message)}`);
   }
 
-  let periodIdForRedirect: string | null = null;
+  const periodIdForRedirect = existingSlip.payroll_period_id ?? null;
   try {
-    const { data: slip } = await admin
-      .from("payslips")
-      .select("id, payroll_period_id, employees(profile_id), payroll_periods(period_start, period_end)")
-      .eq("id", payslipId)
-      .maybeSingle();
-
-    periodIdForRedirect = slip?.payroll_period_id ?? null;
-    const emp = Array.isArray(slip?.employees) ? slip?.employees[0] : slip?.employees;
+    const emp = Array.isArray(existingSlip.employees) ? existingSlip.employees[0] : existingSlip.employees;
     const recipientId = (emp as { profile_id?: string | null } | null)?.profile_id ?? null;
-    const period = Array.isArray(slip?.payroll_periods)
-      ? slip?.payroll_periods[0]
-      : slip?.payroll_periods;
+    const period = Array.isArray(existingSlip.payroll_periods)
+      ? existingSlip.payroll_periods[0]
+      : existingSlip.payroll_periods;
     const periodLabel = period
       ? `${(period as { period_start: string; period_end: string }).period_start} to ${(period as { period_start: string; period_end: string }).period_end}`
       : "recent pay period";
@@ -543,17 +608,31 @@ export async function rejectPayroll(formData: FormData) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
-  if (!await verifyHR(user)) redirect("/dashboard");
+  const auth = await getAuthorizedPayrollContext();
+  if (!auth) redirect("/dashboard");
+  const tenantId = auth.tenantId;
 
   const periodId = String(formData.get("period_id") ?? "").trim();
   if (!periodId) redirect("/hr/payslips?error=Missing+payroll+period+ID");
 
   const admin = getAdminClient();
 
+  const { data: periodRow } = await admin
+    .from("payroll_periods")
+    .select("id")
+    .eq("id", periodId)
+    .eq("tenant_id", tenantId)
+    .maybeSingle();
+
+  if (!periodRow) {
+    redirect("/hr/payslips?error=Payroll+period+not+found+or+access+denied");
+  }
+
   const { error: periodErr } = await admin
     .from("payroll_periods")
     .update({ status: "draft" })
-    .eq("id", periodId);
+    .eq("id", periodId)
+    .eq("tenant_id", tenantId);
 
   if (periodErr) {
     redirect(`/hr/payslips?periodId=${periodId}&error=${encodeURIComponent(periodErr.message)}`);
@@ -562,7 +641,9 @@ export async function rejectPayroll(formData: FormData) {
   const { error: deleteErr } = await admin
     .from("payslips")
     .delete()
-    .eq("payroll_period_id", periodId);
+    .eq("payroll_period_id", periodId)
+    .eq("tenant_id", tenantId)
+    .in("status", ["draft", "pending_approval"]);
 
   if (deleteErr) {
     redirect(`/hr/payslips?periodId=${periodId}&error=${encodeURIComponent(deleteErr.message)}`);

@@ -1,5 +1,7 @@
 "use client";
 
+import { DatePicker } from "@/components/ui/DatePicker";
+
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -2647,12 +2649,12 @@ export default function ScheduleClient({
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Target Date
                   </label>
-                  <input
-                    type="date"
+                  <DatePicker
                     required
                     value={correctionDate}
-                    onChange={(e) => setCorrectionDate(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#1E1B4B] focus:outline-none"
+                    onChange={setCorrectionDate}
+                    placeholder="Select target date"
+                    triggerClassName="!py-2 !px-3 !text-xs"
                   />
                 </div>
                 <div>
@@ -2766,13 +2768,13 @@ export default function ScheduleClient({
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Date
                   </label>
-                  <input
-                    type="date"
+                  <DatePicker
                     required
                     min={todayDateStr}
                     value={wmDate}
-                    onChange={(e) => setWmDate(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#1E1B4B] focus:outline-none"
+                    onChange={setWmDate}
+                    placeholder="Select date"
+                    triggerClassName="!py-2 !px-3 !text-xs"
                   />
                 </div>
                 <div>
@@ -2864,13 +2866,11 @@ export default function ScheduleClient({
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Work Date
                 </label>
-                <input
-                  type="date"
+                <DatePicker
                   required
                   min={todayDateStr}
                   value={otWorkDate}
-                  onChange={(e) => {
-                    const nextDate = e.target.value;
+                  onChange={(nextDate) => {
                     setOtWorkDate(nextDate);
                     if (nextDate) {
                       const check = validateAndClassifyOvertimeRequest({
@@ -2899,7 +2899,8 @@ export default function ScheduleClient({
                       }
                     }
                   }}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#1E1B4B] focus:outline-none"
+                  placeholder="Select work date"
+                  triggerClassName="!py-2 !px-3 !text-xs"
                 />
               </div>
 

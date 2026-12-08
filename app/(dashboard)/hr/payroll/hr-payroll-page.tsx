@@ -2,7 +2,14 @@ import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import type { PayrollPeriod, Payslip, Employee, Profile } from "@/lib/types";
-import { computeEmployeeDemoPayslip } from "@/lib/payroll-calculator";
+import {
+  computeEmployeeDemoPayslip,
+  type AttendanceDaySegmentRow,
+  type HolidayCalendarEntry,
+  type MonthlyDivisor,
+} from "@/lib/payroll-calculator";
+import { addDaysIso } from "@/lib/attendance/clock-in-engine";
+import { fetchMergedHolidaysForTenantYears } from "@/lib/attendance/tenant-holidays-server";
 import { resolveOfferCompensation, type OfferSalarySource } from "@/lib/offer-salary";
 import { getJobPostingPositionsByProfileIds } from "@/lib/employee-position-server";
 import { resolveEmployeeSourceOfTruth } from "@/lib/work-arrangement";
@@ -42,27 +49,27 @@ export default async function HRPayrollPage({
     .eq("id", user.id)
     .maybeSingle<{ tenant_id?: string | null }>();
   const tenantId = hrProfile?.tenant_id ?? null;
+  if (!tenantId) redirect("/dashboard");
 
-  // Active employees with profiles
-  let employeesQuery = admin
-    .from("employees")
-    .select("*, profiles(first_name, last_name, email)")
-    .eq("employment_status", "active");
-  if (tenantId) {
-    employeesQuery = employeesQuery.eq("tenant_id", tenantId);
-  }
-
+  // Active employees, payroll periods, and departments strictly scoped to caller's tenant
   const [{ data: employees }, { data: periods }, { data: departments }] =
     await Promise.all([
-      employeesQuery.returns<EmployeeWithProfile[]>(),
+      admin
+        .from("employees")
+        .select("*, profiles(first_name, last_name, email)")
+        .eq("employment_status", "active")
+        .eq("tenant_id", tenantId)
+        .returns<EmployeeWithProfile[]>(),
       admin
         .from("payroll_periods")
         .select("*")
+        .eq("tenant_id", tenantId)
         .order("period_start", { ascending: false })
         .returns<PayrollPeriod[]>(),
       admin
         .from("departments")
         .select("id, name")
+        .eq("tenant_id", tenantId)
         .returns<Array<{ id: string; name: string }>>(),
     ]);
 
@@ -85,6 +92,7 @@ export default async function HRPayrollPage({
     const { data: allSlipsMeta } = await admin
       .from("payslips")
       .select("id, payroll_period_id")
+      .eq("tenant_id", tenantId)
       .in("payroll_period_id", periodIds);
     for (const s of allSlipsMeta ?? []) {
       const pid = (s as { payroll_period_id?: string }).payroll_period_id;
@@ -116,30 +124,95 @@ export default async function HRPayrollPage({
   let preRunRoster: PreRunRosterRow[] = [];
 
   if (reviewPeriod) {
-    const [{ data: slips }, { data: periodLogs }, { data: periodLeaves }] =
-      await Promise.all([
-        admin
-          .from("payslips")
-          .select("*, employees(profiles(first_name, last_name))")
-          .eq("payroll_period_id", reviewPeriod.id)
-          .returns<Payslip[]>(),
-        admin
-          .from("attendance_logs")
-          .select(
-            "employee_id, date, clock_in, clock_out, late_minutes, overbreak_minutes, total_lunch_minutes, total_break_minutes"
-          )
-          .gte("clock_in", `${reviewPeriod.period_start}T00:00:00Z`)
-          .lte("clock_in", `${reviewPeriod.period_end}T23:59:59Z`),
-        admin
-          .from("leave_requests")
-          .select("employee_id, start_date, end_date, status")
-          .eq("status", "approved")
-          .lte("start_date", reviewPeriod.period_end)
-          .gte("end_date", reviewPeriod.period_start),
-      ]);
+    const activeEmpList = employees ?? [];
+    const empIds = activeEmpList.map((e) => e.id);
+    const periodStartIso = String(reviewPeriod.period_start).slice(0, 10);
+    const periodEndIso = String(reviewPeriod.period_end).slice(0, 10);
+    const lookbackStart = addDaysIso(periodStartIso, -14);
+
+    const periodYears = Array.from(
+      new Set([
+        Number.parseInt(lookbackStart.slice(0, 4), 10),
+        Number.parseInt(periodStartIso.slice(0, 4), 10),
+        Number.parseInt(periodEndIso.slice(0, 4), 10),
+      ])
+    ).filter((y) => Number.isFinite(y));
+
+    const [
+      { data: slips },
+      { data: periodLogs },
+      { data: periodLeaves },
+      { data: periodOvertimes },
+      { data: periodUndertimes },
+      { data: periodSegmentsData },
+      periodHolidays,
+    ] = await Promise.all([
+      admin
+        .from("payslips")
+        .select("*, employees(profiles(first_name, last_name))")
+        .eq("payroll_period_id", reviewPeriod.id)
+        .eq("tenant_id", tenantId)
+        .returns<Payslip[]>(),
+      empIds.length > 0
+        ? admin
+            .from("attendance_logs")
+            .select(
+              "employee_id, date, target_shift_date, clock_in, clock_out, late_minutes, undertime_minutes, night_diff_minutes, is_rest_day_work, overbreak_minutes, overlunch_minutes, total_lunch_minutes, total_break_minutes, expected_work_mins"
+            )
+            .eq("tenant_id", tenantId)
+            .in("employee_id", empIds)
+            .gte("clock_in", `${lookbackStart}T00:00:00+08:00`)
+            .lte("clock_in", `${periodEndIso}T23:59:59.999+08:00`)
+        : Promise.resolve({ data: [] }),
+      empIds.length > 0
+        ? admin
+            .from("leave_requests")
+            .select("employee_id, leave_type, start_date, end_date, status")
+            .eq("tenant_id", tenantId)
+            .in("employee_id", empIds)
+            .eq("status", "approved")
+            .lte("start_date", periodEndIso)
+            .gte("end_date", lookbackStart)
+        : Promise.resolve({ data: [] }),
+      empIds.length > 0
+        ? admin
+            .from("overtime_requests")
+            .select("employee_id, work_date, start_time, end_time, overtime_type")
+            .eq("tenant_id", tenantId)
+            .in("employee_id", empIds)
+            .eq("status", "approved")
+            .gte("work_date", periodStartIso)
+            .lte("work_date", periodEndIso)
+        : Promise.resolve({ data: [] }),
+      empIds.length > 0
+        ? admin
+            .from("undertime_requests")
+            .select(
+              "employee_id, work_date, undertime_type, scheduled_out, requested_in, requested_out, undertime_minutes, deduction_mode, status"
+            )
+            .eq("tenant_id", tenantId)
+            .in("employee_id", empIds)
+            .eq("status", "approved")
+            .gte("work_date", periodStartIso)
+            .lte("work_date", periodEndIso)
+        : Promise.resolve({ data: [] }),
+      empIds.length > 0
+        ? admin
+            .from("attendance_day_segments")
+            .select(
+              "employee_id, segment_date, day_type, regular_mins, approved_ot_mins, unapproved_ot_mins, nsd_regular_mins, nsd_approved_ot_mins, nsd_unapproved_ot_mins"
+            )
+            .eq("tenant_id", tenantId)
+            .in("employee_id", empIds)
+            .gte("segment_date", lookbackStart)
+            .lte("segment_date", periodEndIso)
+        : Promise.resolve({ data: [] }),
+      fetchMergedHolidaysForTenantYears(tenantId, periodYears, admin) as Promise<
+        HolidayCalendarEntry[]
+      >,
+    ]);
     reviewPayslips = slips ?? [];
 
-    const activeEmpList = employees ?? [];
     const offerIds = activeEmpList
       .map((e) => (e as { job_offer_id?: string | null }).job_offer_id)
       .filter((id): id is string => Boolean(id));
@@ -175,6 +248,8 @@ export default async function HRPayrollPage({
       }
     }
 
+    const validDivisors: readonly MonthlyDivisor[] = [365, 313, 309, 261, 257];
+
     preRunRoster = activeEmpList.map((emp) => {
       const empRec = emp as unknown as {
         id: string;
@@ -185,6 +260,8 @@ export default async function HRPayrollPage({
         salary?: number | null;
         start_date?: string | null;
         hire_date?: string | null;
+        pay_basis?: string | null;
+        monthly_divisor?: number | null;
         pay_frequency?: string | null;
         shift_start?: string | null;
         shift_end?: string | null;
@@ -234,8 +311,17 @@ export default async function HRPayrollPage({
               ]
             : [];
 
+      const empSegments = ((periodSegmentsData ?? []) as Array<
+        AttendanceDaySegmentRow & { employee_id: string }
+      >).filter((s) => s.employee_id === empRec.id);
+      const empDivisor = validDivisors.includes(empRec.monthly_divisor as MonthlyDivisor)
+        ? (empRec.monthly_divisor as MonthlyDivisor)
+        : undefined;
+
       const computed = computeEmployeeDemoPayslip({
         monthlyBaseSalary: baseSalary,
+        payBasis: empRec.pay_basis === "daily" ? "daily" : "monthly",
+        monthlyDivisor: empDivisor,
         payFrequency: empRec.pay_frequency,
         periodStart: reviewPeriod.period_start,
         periodEnd: reviewPeriod.period_end,
@@ -244,7 +330,11 @@ export default async function HRPayrollPage({
         shiftEnd: empRec.shift_end,
         workDays: Array.isArray(empRec.work_days) ? empRec.work_days : null,
         attendanceLogs: (periodLogs ?? []).filter((l) => l.employee_id === empRec.id),
+        daySegments: empSegments.length > 0 ? empSegments : undefined,
+        holidays: periodHolidays.length > 0 ? periodHolidays : undefined,
         approvedLeaves: (periodLeaves ?? []).filter((lr) => lr.employee_id === empRec.id),
+        approvedOvertimes: (periodOvertimes ?? []).filter((ot) => ot.employee_id === empRec.id),
+        approvedUndertimes: (periodUndertimes ?? []).filter((ut) => ut.employee_id === empRec.id),
         contractMonthlyAllowance,
         contractAttendanceIncentive,
         contractAllowances: comp.itemizedAllowances,

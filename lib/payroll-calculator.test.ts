@@ -545,3 +545,188 @@ describe("Phase 3 DOLE Payroll Engine — 8 Multipliers, Divisors, Rate-Aware NS
     expect(dailyDouble.totalIncrementalHolidayPay).toBe(2_400); // 2.00x total pay for daily-paid
   });
 });
+
+describe("Payroll Audit Regression Suite — Fallback, Tax Base, Semi-Monthly, Short-Cutoff & Lookback", () => {
+  it("1. falls back cleanly to attendanceLogs + approvedOvertimes when segments are absent even with holidays and monthlyDivisor set", () => {
+    const slip = computeEmployeeDemoPayslip({
+      monthlyBaseSalary: 26_100, // divisor 261 -> dailyRate = 1,200 -> hourlyRate = 150
+      payBasis: "monthly",
+      monthlyDivisor: 261,
+      payFrequency: "monthly",
+      periodStart: "2026-12-01",
+      periodEnd: "2026-12-01",
+      shiftStart: "20:00",
+      shiftEnd: "05:00",
+      workDays: ["Mon", "Tue", "Wed", "Thu", "Fri"],
+      holidays: [{ date: "2026-12-25", category: "regular", name: "Christmas Day" }],
+      daySegments: [],
+      attendanceLogs: [
+        {
+          date: "2026-12-01",
+          clock_in: "2026-12-01T12:00:00Z", // 20:00 PHT
+          clock_out: "2026-12-01T23:00:00Z", // 07:00 PHT (+2h OT)
+          night_diff_minutes: 420, // 7h NSD
+          total_lunch_minutes: 60,
+        },
+      ],
+      approvedLeaves: [],
+    });
+
+    // Must NOT zero out OT or NSD when daySegments is empty
+    expect(slip.breakdown.regularOtMinutes).toBe(120);
+    expect(slip.breakdown.regularOtPay).toBe(375); // 2h * 150 * 1.25
+    expect(slip.breakdown.nightDiffHours).toBe(7);
+    expect(slip.breakdown.nightDiffPay).toBe(105); // 7h * 150 * 0.10
+    expect(slip.basic_pay).toBe(1_200);
+  });
+
+  it("2. excludes absence, late, undertime, overbreak, and overlunch deductions from BIR TRAIN taxableIncome", () => {
+    // 60,000/mo on semi-monthly cutoff (15 calendar days: 2026-12-01 to 2026-12-15 -> exact 0.5x = 30,000)
+    // dailyRate = 60,000 / 22 = 2,727.2727...; perMinuteRate = dailyRate / 480
+    const slip = computeEmployeeDemoPayslip({
+      monthlyBaseSalary: 60_000,
+      payFrequency: "semi_monthly",
+      periodStart: "2026-12-01",
+      periodEnd: "2026-12-15",
+      workDays: ["Mon", "Tue", "Wed", "Thu", "Fri"],
+      attendanceLogs: [
+        // Worked 10 of 11 weekdays (absent on 2026-12-15), with 30m late, 15m overbreak, 10m overlunch on Dec 1
+        {
+          date: "2026-12-01",
+          clock_in: "2026-12-01T00:30:00Z",
+          clock_out: "2026-12-01T09:00:00Z",
+          late_minutes: 30,
+          overbreak_minutes: 15,
+          overlunch_minutes: 10,
+        },
+        { date: "2026-12-02", clock_in: "2026-12-02T00:00:00Z", clock_out: "2026-12-02T09:00:00Z" },
+        { date: "2026-12-03", clock_in: "2026-12-03T00:00:00Z", clock_out: "2026-12-03T09:00:00Z" },
+        { date: "2026-12-04", clock_in: "2026-12-04T00:00:00Z", clock_out: "2026-12-04T09:00:00Z" },
+        { date: "2026-12-07", clock_in: "2026-12-07T00:00:00Z", clock_out: "2026-12-07T09:00:00Z" },
+        { date: "2026-12-08", clock_in: "2026-12-08T00:00:00Z", clock_out: "2026-12-08T09:00:00Z" },
+        { date: "2026-12-09", clock_in: "2026-12-09T00:00:00Z", clock_out: "2026-12-09T09:00:00Z" },
+        { date: "2026-12-10", clock_in: "2026-12-10T00:00:00Z", clock_out: "2026-12-10T09:00:00Z" },
+        { date: "2026-12-11", clock_in: "2026-12-11T00:00:00Z", clock_out: "2026-12-11T09:00:00Z" },
+        { date: "2026-12-14", clock_in: "2026-12-14T00:00:00Z", clock_out: "2026-12-14T09:00:00Z" },
+      ],
+      approvedLeaves: [],
+      approvedUndertimes: [
+        {
+          work_date: "2026-12-02",
+          undertime_type: "early_out",
+          scheduled_out: "17:00",
+          requested_out: "16:00",
+          undertime_minutes: 60,
+          deduction_mode: "payroll_deduction",
+          status: "approved",
+        },
+      ],
+    });
+
+    const expectedUnworked =
+      slip.breakdown.absenceDeduction +
+      slip.breakdown.lateDeduction +
+      slip.breakdown.undertimeDeduction +
+      slip.breakdown.overbreakDeduction +
+      (slip.breakdown.overlunchDeduction ?? 0);
+
+    expect(expectedUnworked).toBeGreaterThan(0);
+    const expectedTaxable =
+      Math.round(
+        (slip.gross_pay -
+          expectedUnworked -
+          slip.sss_contribution -
+          slip.philhealth_contrib -
+          slip.pagibig_contrib) *
+          100
+      ) / 100;
+    expect(slip.breakdown.taxableIncome).toBe(expectedTaxable);
+  });
+
+  it("3. pays exact 50% of monthly salary and 0.50x statutory scale on a 12-working-day semi-monthly cutoff (not 54.55%)", () => {
+    // 2026-12-16 (Wed) to 2026-12-31 (Thu) = 16 calendar days, 12 weekdays (Mon-Fri)
+    const weekdays = [
+      "2026-12-16",
+      "2026-12-17",
+      "2026-12-18",
+      "2026-12-21",
+      "2026-12-22",
+      "2026-12-23",
+      "2026-12-24",
+      "2026-12-25",
+      "2026-12-28",
+      "2026-12-29",
+      "2026-12-30",
+      "2026-12-31",
+    ];
+    const slip = computeEmployeeDemoPayslip({
+      monthlyBaseSalary: 40_000,
+      payFrequency: "semi_monthly",
+      periodStart: "2026-12-16",
+      periodEnd: "2026-12-31",
+      workDays: ["Mon", "Tue", "Wed", "Thu", "Fri"],
+      attendanceLogs: weekdays.map((d) => ({
+        date: d,
+        clock_in: `${d}T00:00:00Z`,
+        clock_out: `${d}T09:00:00Z`,
+      })),
+      approvedLeaves: [],
+    });
+
+    expect(slip.basic_pay).toBe(20_000); // exact 50%, not 21,818.18 (12/22)
+    expect(slip.sss_contribution).toBe(875); // exact 0.5x of 1,750
+    expect(slip.philhealth_contrib).toBe(500); // exact 0.5x of 1,000
+    expect(slip.pagibig_contrib).toBe(100); // exact 0.5x of 200
+  });
+
+  it("4. enforces zero-work guardrail on 1-day custom cutoff (Nov 24 – Nov 24) with 1 absence", () => {
+    const slip = computeEmployeeDemoPayslip({
+      monthlyBaseSalary: 44_000,
+      payFrequency: "semi_monthly",
+      periodStart: "2026-11-24",
+      periodEnd: "2026-11-24",
+      workDays: ["Mon", "Tue", "Wed", "Thu", "Fri"],
+      attendanceLogs: [],
+      approvedLeaves: [],
+      contractAllowances: [{ label: "Rice Subsidy", amount: 2_000 }],
+    });
+
+    expect(slip.breakdown.unexcusedAbsentDays).toBe(1);
+    expect(slip.allowances).toBe(0);
+    expect(slip.sss_contribution).toBe(0);
+    expect(slip.philhealth_contrib).toBe(0);
+    expect(slip.pagibig_contrib).toBe(0);
+    expect(slip.withholding_tax).toBe(0);
+    expect(slip.total_deductions).toBe(0);
+    expect(slip.net_pay).toBe(0);
+  });
+
+  it("5. preserves unworked regular holiday on period_start when prior workday in 14-day lookback window was WORKED", () => {
+    // 2026-06-12 (Fri) is Independence Day (regular holiday) and is period_start;
+    // employee worked 2026-06-11 (Thu) which is in the 14-day lookback window.
+    const slip = computeEmployeeDemoPayslip({
+      monthlyBaseSalary: 26_100,
+      payBasis: "monthly",
+      monthlyDivisor: 261,
+      payFrequency: "semi_monthly",
+      periodStart: "2026-06-12",
+      periodEnd: "2026-06-26",
+      workDays: ["Mon", "Tue", "Wed", "Thu", "Fri"],
+      holidays: [{ date: "2026-06-12", category: "regular", name: "Independence Day" }],
+      attendanceLogs: [
+        // Lookback log from prior cutoff (Thu Jun 11)
+        {
+          date: "2026-06-11",
+          clock_in: "2026-06-11T00:00:00Z",
+          clock_out: "2026-06-11T09:00:00Z",
+          late_minutes: 30, // lookback late must NOT be deducted in current period
+        },
+      ],
+      approvedLeaves: [],
+    });
+
+    expect(slip.breakdown.holidayForfeitureDeduction).toBe(0);
+    // Lookback log's 30m late must not leak into current period deductions
+    expect(slip.breakdown.totalLateMinutes).toBe(0);
+  });
+});

@@ -1,5 +1,7 @@
 "use client";
 
+import { DatePicker } from "@/components/ui/DatePicker";
+
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -1567,12 +1569,12 @@ export default function HRAttendanceClient({
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Work Date
                 </label>
-                <input
-                  type="date"
+                <DatePicker
                   required
                   value={urgentWorkDate}
-                  onChange={(e) => setUrgentWorkDate(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#1E1B4B] focus:outline-none"
+                  onChange={setUrgentWorkDate}
+                  placeholder="Select work date"
+                  triggerClassName="py-2 text-xs"
                 />
               </div>
 

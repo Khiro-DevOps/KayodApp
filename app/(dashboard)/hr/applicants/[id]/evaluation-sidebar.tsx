@@ -1,5 +1,7 @@
 "use client";
 
+import { DatePicker } from "@/components/ui/DatePicker";
+
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Application, JobPosting, EmploymentType, WorkSetup } from "@/lib/types";
@@ -614,11 +616,10 @@ export default function EvaluationSidebar({
 
             <div className="space-y-1">
               <label className="text-xs text-text-secondary">Start Date</label>
-              <input
-                type="date"
+              <DatePicker
                 value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                className="w-full rounded-xl border border-border bg-white px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
+                onChange={setStartDate}
+                placeholder="Select start date"
               />
             </div>
 

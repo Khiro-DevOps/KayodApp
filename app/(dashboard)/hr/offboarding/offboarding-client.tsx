@@ -1,5 +1,7 @@
 "use client";
 
+import { DatePicker } from "@/components/ui/DatePicker";
+
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
@@ -738,14 +740,13 @@ export default function HrOffboardingClient({
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
-                        <label className="block text-xs font-semibold text-slate-700">
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
                           Confirmed / Proposed Last Working Day
                         </label>
-                        <input
-                          type="date"
+                        <DatePicker
                           value={adjustedLwd}
-                          onChange={(e) => setAdjustedLwd(e.target.value)}
-                          className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                          onChange={setAdjustedLwd}
+                          placeholder="Select last working day"
                         />
                       </div>
                       {selectedCase.earlyReleaseRequested && (

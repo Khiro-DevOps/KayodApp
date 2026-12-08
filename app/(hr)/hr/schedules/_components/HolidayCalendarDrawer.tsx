@@ -1,5 +1,7 @@
 "use client";
 
+import { DatePicker } from "@/components/ui/DatePicker";
+
 import { useMemo, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -604,12 +606,12 @@ export default function HolidayCalendarDrawer({
                   <label className="mb-1 block text-xs font-semibold text-[#1E1B4B]">
                     Holiday Date
                   </label>
-                  <input
-                    type="date"
+                  <DatePicker
                     required
                     value={holidayDate}
-                    onChange={(e) => setHolidayDate(e.target.value)}
-                    className="w-full rounded-xl border border-[#E6E4F0] bg-[#F7F6FC] px-3 py-2 text-xs font-medium text-[#1E1B4B] outline-none focus:border-[#1E1B4B] focus:bg-white"
+                    onChange={setHolidayDate}
+                    placeholder="Select holiday date"
+                    triggerClassName="py-2 text-xs"
                   />
                 </div>
 

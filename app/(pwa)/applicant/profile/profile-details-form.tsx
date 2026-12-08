@@ -1,5 +1,7 @@
 "use client";
 
+import { DatePicker } from "@/components/ui/DatePicker";
+
 import { useState, type FormEvent } from "react";
 import type { Profile } from "@/lib/types";
 
@@ -88,12 +90,11 @@ export default function ProfileDetailsForm({ profile }: Props) {
           <label htmlFor="profile-date-of-birth" className="text-xs text-text-secondary">
             Birthdate
           </label>
-          <input
+          <DatePicker
             id="profile-date-of-birth"
-            type="date"
             value={dateOfBirth}
-            onChange={(event) => onBirthdateChange(event.target.value)}
-            className="w-full rounded-xl border border-border px-3 py-2.5 text-sm outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20"
+            onChange={onBirthdateChange}
+            placeholder="Select birthdate"
           />
         </div>
 

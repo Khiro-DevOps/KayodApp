@@ -1,5 +1,7 @@
 "use client";
 
+import { DatePicker } from "@/components/ui/DatePicker";
+
 import { createPortal } from "react-dom";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -418,11 +420,10 @@ export default function BookDemoModal({
                       </label>
                       <label className="flex flex-col gap-2 text-sm font-medium text-[#1A1B21]">
                         Date of birth
-                        <input
-                          type="date"
+                        <DatePicker
                           value={formData.dateOfBirth}
-                          onChange={(event) => updateField("dateOfBirth", event.target.value)}
-                          className="rounded-[8px] border border-[#E8E6F8] bg-white px-4 py-3 text-sm text-[#1A1B21] outline-none transition-colors placeholder:text-[#8C89A3] focus:border-[#332477]"
+                          onChange={(val) => updateField("dateOfBirth", val)}
+                          placeholder="Select date of birth"
                         />
                       </label>
                       <label className="flex flex-col gap-2 text-sm font-medium text-[#1A1B21]">

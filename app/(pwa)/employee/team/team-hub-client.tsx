@@ -1,5 +1,7 @@
 "use client";
 
+import { DatePicker } from "@/components/ui/DatePicker";
+
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
 import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
@@ -1899,12 +1901,10 @@ export default function TeamHubClient({
                         <span className="text-[10px] font-semibold text-[#5d5a75]">
                           Work Date
                         </span>
-                        <input
-                          type="date"
+                        <DatePicker
                           disabled={isPending}
                           value={otWorkDate}
-                          onChange={(e) => {
-                            const nextDate = e.target.value;
+                          onChange={(nextDate) => {
                             setOtWorkDate(nextDate);
                             if (selectedMember && nextDate) {
                               const check = validateAndClassifyOvertimeRequest({
@@ -1928,7 +1928,8 @@ export default function TeamHubClient({
                               }
                             }
                           }}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-[#171542] focus:border-[#1E1B4B] focus:outline-none"
+                          placeholder="Work date"
+                          triggerClassName="!px-2.5 !py-1.5 !text-xs"
                         />
                       </label>
                       <label className="block space-y-1">
@@ -2143,16 +2144,16 @@ export default function TeamHubClient({
 
                 <div className="grid grid-cols-1 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-[#1E1B4B]">
+                    <label className="block text-xs font-semibold text-[#1E1B4B] mb-1">
                       Incident Date *
                     </label>
-                    <input
-                      type="date"
+                    <DatePicker
                       required
                       max={new Date().toISOString().slice(0, 10)}
                       value={irIncidentDate}
-                      onChange={(e) => setIrIncidentDate(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-[#1E1B4B] focus:border-[#1E1B4B] focus:outline-none"
+                      onChange={setIrIncidentDate}
+                      placeholder="Select incident date"
+                      triggerClassName="!py-2 !text-xs"
                     />
                   </div>
                   <div>
@@ -2277,15 +2278,14 @@ export default function TeamHubClient({
             <form onSubmit={handleSubmitSupervisorIr} className="mt-4 space-y-4">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-semibold text-[#171542]">
+                  <label className="block text-xs font-semibold text-[#171542] mb-1">
                     Incident Date
                   </label>
-                  <input
-                    type="date"
+                  <DatePicker
                     required
                     value={irIncidentDate}
-                    onChange={(e) => setIrIncidentDate(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-[#171542] focus:border-[#1E1B4B] focus:outline-none"
+                    onChange={setIrIncidentDate}
+                    placeholder="Select incident date"
                   />
                 </div>
                 <div>

@@ -733,6 +733,23 @@ function countScheduledWorkdays(
   return count;
 }
 
+function countCalendarDays(startIso: string, endIso: string): number {
+  const startMs = Date.parse(`${startIso.slice(0, 10)}T00:00:00Z`);
+  const endMs = Date.parse(`${endIso.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs < startMs) return 0;
+  return Math.floor((endMs - startMs) / 86_400_000) + 1;
+}
+
+function resolveLogPhtDate(log: PayrollAttendanceLog): string | null {
+  if (log.target_shift_date) return String(log.target_shift_date).slice(0, 10);
+  if (log.date) return String(log.date).slice(0, 10);
+  if (log.clock_in) {
+    const ms = Date.parse(log.clock_in);
+    if (!Number.isNaN(ms)) return toPhtDateStr(ms);
+  }
+  return null;
+}
+
 function collectPaidLeaveDates(leaves: readonly ApprovedLeaveLike[]): Set<string> {
   const dates = new Set<string>();
   for (const lr of leaves) {
@@ -763,11 +780,18 @@ export function computeEmployeeDemoPayslip(
   const freqDivisor = isSemiOrBiweekly ? 2 : 1;
   const simulateFullMonth = Boolean(input.simulateFullMonth);
 
+  const startIso = input.periodStart.slice(0, 10);
+  const endIso = input.periodEnd.slice(0, 10);
+  const calendarDays = countCalendarDays(startIso, endIso);
+  const isFullMonthCutoff = calendarDays >= 28;
+  const isSemiMonthlyCutoff = calendarDays >= 12 && calendarDays <= 17;
+  const isShortCutoff = calendarDays > 0 && calendarDays < 12;
+
   const rawEffectiveStart = input.startDate ?? input.hireDate ?? null;
   const startDateIso = rawEffectiveStart ? String(rawEffectiveStart).slice(0, 10) : null;
   const totalScheduledWorkdays = countScheduledWorkdays(
-    input.periodStart,
-    input.periodEnd,
+    startIso,
+    endIso,
     input.workDays
   );
 
@@ -775,15 +799,15 @@ export function computeEmployeeDemoPayslip(
   let isMidCutoffProrated = false;
   let midCutoffProrateFactor = 1;
 
-  if (startDateIso && startDateIso > input.periodStart) {
+  if (startDateIso && startDateIso > startIso) {
     isMidCutoffProrated = true;
-    if (startDateIso > input.periodEnd) {
+    if (startDateIso > endIso) {
       effectiveWorkingDays = 0;
       midCutoffProrateFactor = 0;
     } else {
       effectiveWorkingDays = countScheduledWorkdays(
         startDateIso,
-        input.periodEnd,
+        endIso,
         input.workDays
       );
       midCutoffProrateFactor =
@@ -791,15 +815,25 @@ export function computeEmployeeDemoPayslip(
     }
   }
 
+  // Exact period scaling:
+  // - Full monthly cutoff (>= 28 calendar days): 1.00x (prorated only for mid-period hire)
+  // - Standard semi-monthly cutoff (12-17 calendar days): exact 0.50x (prorated only for mid-period hire)
+  // - Short / custom cutoff (< 12 calendar days, or 18-27 days): pro-rated by effectiveWorkingDays / 22
   const periodProRataFactor = simulateFullMonth
     ? midCutoffProrateFactor
-    : Math.min(1, effectiveWorkingDays / 22);
+    : isFullMonthCutoff
+      ? midCutoffProrateFactor
+      : isSemiMonthlyCutoff
+        ? midCutoffProrateFactor * 0.5
+        : Math.min(1, effectiveWorkingDays / 22);
   const compScaleFactor = simulateFullMonth
     ? midCutoffProrateFactor / freqDivisor
     : periodProRataFactor;
   const isProrated = simulateFullMonth
     ? isMidCutoffProrated
-    : isMidCutoffProrated || periodProRataFactor < 1;
+    : isFullMonthCutoff || isSemiMonthlyCutoff
+      ? isMidCutoffProrated
+      : isMidCutoffProrated || periodProRataFactor < 1;
   const prorateFactor = simulateFullMonth ? midCutoffProrateFactor : periodProRataFactor;
 
   // Use DOLE monthly_divisor / daily_rate when supplied; preserve 22-day divisor default otherwise
@@ -823,13 +857,16 @@ export function computeEmployeeDemoPayslip(
     ...(input.daySegments ?? []),
     ...input.attendanceLogs.flatMap((l) => l.segments ?? []),
   ];
-  const useSegmentEngine =
-    collectedSegments.length > 0 ||
-    payBasis === "daily" ||
-    Boolean(input.holidays && input.holidays.length > 0) ||
-    hasExplicitDoleRate;
+  const hasPeriodSegments = collectedSegments.some((seg) => {
+    const d = seg.segment_date.slice(0, 10);
+    return d >= startIso && d <= endIso;
+  });
 
-  let basicPay = round2(monthlyBase * compScaleFactor);
+  // Short / custom cutoff (< 12 calendar days) prorates basic pay to scheduledWorkdaysInPeriod * dailyRate
+  let basicPay =
+    !simulateFullMonth && isShortCutoff && payBasis === "monthly"
+      ? round2(effectiveWorkingDays * dailyRate)
+      : round2(monthlyBase * compScaleFactor);
   let eligibleOtMinutes = 0;
   let rdotRegularMinutes = 0;
   let rdotExcessMinutes = 0;
@@ -851,24 +888,42 @@ export function computeEmployeeDemoPayslip(
   let undertimeDeduction = 0;
   let overbreakDeduction = 0;
   let overlunchDeduction = 0;
+  let hasWorkedTimeInPeriod = false;
+  let holidayDecisions: UnworkedHolidayDecision[] = [];
 
+  const paidLeaveDates = collectPaidLeaveDates(input.approvedLeaves);
   const holidayDateSet = new Set<string>(
     (input.holidays ?? [])
       .filter((h) => h.category !== "special_working")
       .map((h) => h.date.slice(0, 10))
   );
 
-  if (useSegmentEngine) {
-    // Sum exact unworked minutes from logs + payroll-deductible undertime requests
-    const workedDates = new Set<string>();
+  // Collect all worked dates (including 14-day lookback logs/segments) for unworked holiday eligibility
+  const allWorkedDates = new Set<string>();
+  for (const seg of collectedSegments) {
+    if (seg.regular_mins + seg.approved_ot_mins > 0) {
+      allWorkedDates.add(seg.segment_date.slice(0, 10));
+    }
+  }
+  for (const log of input.attendanceLogs) {
+    if (log.clock_in) {
+      const ms = Date.parse(log.clock_in);
+      if (!Number.isNaN(ms)) allWorkedDates.add(toPhtDateStr(ms));
+    }
+    if (log.target_shift_date) allWorkedDates.add(log.target_shift_date.slice(0, 10));
+    if (log.date) allWorkedDates.add(log.date.slice(0, 10));
+  }
+
+  // Only route worked-time/OT/NSD through computeDoleAttendancePayroll when period segments exist;
+  // otherwise fall back to attendanceLogs + approvedOvertimes so unsegmented/legacy logs never zero out.
+  if (hasPeriodSegments) {
     let logUndertimeMinutes = 0;
 
     for (const log of input.attendanceLogs) {
-      if (log.clock_in) {
-        workedDates.add(toPhtDateStr(Date.parse(log.clock_in)));
+      const logDateIso = resolveLogPhtDate(log);
+      if (logDateIso && (logDateIso < startIso || logDateIso > endIso)) {
+        continue;
       }
-      if (log.target_shift_date) workedDates.add(log.target_shift_date.slice(0, 10));
-      if (log.date) workedDates.add(log.date.slice(0, 10));
 
       if (!log.is_rest_day_work) {
         totalLateMinutes += Math.max(0, Math.floor(Number(log.late_minutes ?? 0)));
@@ -889,8 +944,7 @@ export function computeEmployeeDemoPayslip(
       const statusOk = !ut.status || String(ut.status).toLowerCase() === "approved";
       const modeOk = (ut.deduction_mode ?? "payroll_deduction") === "payroll_deduction";
       const workDate = ut.work_date ? String(ut.work_date).slice(0, 10) : null;
-      const inPeriod =
-        !workDate || (workDate >= input.periodStart && workDate <= input.periodEnd);
+      const inPeriod = !workDate || (workDate >= startIso && workDate <= endIso);
       const mins = Math.max(0, Math.floor(Number(ut.undertime_minutes ?? 0)));
       return statusOk && modeOk && inPeriod ? sum + mins : sum;
     }, 0);
@@ -902,8 +956,8 @@ export function computeEmployeeDemoPayslip(
       dailyRate,
       monthlyDivisor: input.monthlyDivisor ?? 261,
       expectedWorkMins,
-      periodStart: input.periodStart,
-      periodEnd: input.periodEnd,
+      periodStart: startIso,
+      periodEnd: endIso,
       startDate: startDateIso,
       segments: collectedSegments,
       unworkedMinutes: {
@@ -914,10 +968,13 @@ export function computeEmployeeDemoPayslip(
       },
       holidays: input.holidays,
       workDays: input.workDays,
-      workedDates,
-      paidLeaveDates: collectPaidLeaveDates(input.approvedLeaves),
+      workedDates: allWorkedDates,
+      paidLeaveDates,
       dayStatuses: input.dayStatuses,
     });
+
+    hasWorkedTimeInPeriod = dole.regularMins + dole.approvedOtMins > 0;
+    holidayDecisions = dole.holidayDecisions;
 
     if (payBasis === "daily") {
       // Daily-paid basic_pay is earned from worked regular hours + eligible unworked regular holidays
@@ -949,9 +1006,15 @@ export function computeEmployeeDemoPayslip(
       holidayForfeitureDeduction = dole.holidayForfeitureDeduction;
     }
   } else {
-    // Legacy log-only path (when no DOLE segments or divisor overrides were passed)
+    // Log-based fallback path (when no period attendance_day_segments rows exist)
+    const inPeriodOvertimes = (input.approvedOvertimes ?? []).filter((ot) => {
+      if (!ot.work_date) return true;
+      const d = String(ot.work_date).slice(0, 10);
+      return d >= startIso && d <= endIso;
+    });
+
     const rdotDates = new Set<string>(
-      (input.approvedOvertimes ?? [])
+      inPeriodOvertimes
         .filter((ot) => ot.overtime_type === "rdot" && ot.work_date)
         .map((ot) => String(ot.work_date).slice(0, 10))
     );
@@ -960,7 +1023,7 @@ export function computeEmployeeDemoPayslip(
     let rdotNsdMinutes = 0;
     const rdotMinutesByDate = new Map<string, number>();
 
-    for (const ot of input.approvedOvertimes ?? []) {
+    for (const ot of inPeriodOvertimes) {
       if (ot.start_time && ot.end_time) {
         const win = computeOvertimeWindowMinutes(ot.start_time, ot.end_time);
         if (!win.valid) continue;
@@ -993,13 +1056,22 @@ export function computeEmployeeDemoPayslip(
       rdotExcessMinutes += excess;
     }
 
+    let legacyWorkedRegularMins = 0;
+    let inPeriodLogCount = 0;
+    let logUndertimeMinutes = 0;
+
     for (const log of input.attendanceLogs) {
+      const logDateIsoForPeriod = resolveLogPhtDate(log);
+      if (logDateIsoForPeriod && (logDateIsoForPeriod < startIso || logDateIsoForPeriod > endIso)) {
+        continue;
+      }
+
       if (!log.clock_in) continue;
       const clockInMs = Date.parse(log.clock_in);
       if (Number.isNaN(clockInMs)) continue;
+      inPeriodLogCount += 1;
 
-      const logDateIsoForWindow =
-        (log.date ? String(log.date).slice(0, 10) : null) ?? toPhtDateStr(clockInMs);
+      const logDateIsoForWindow = logDateIsoForPeriod ?? toPhtDateStr(clockInMs);
       const effectiveWindow = resolveEffectiveShiftWindow(
         {
           workDate: logDateIsoForWindow,
@@ -1027,24 +1099,35 @@ export function computeEmployeeDemoPayslip(
             rawLateMinutes = diffLate;
           }
         }
+        logUndertimeMinutes += Math.max(0, Math.floor(Number(log.undertime_minutes ?? 0)));
       }
       const effectiveLateMinutes = Math.min(expectedWorkMins, Math.max(0, rawLateMinutes));
       totalLateMinutes += effectiveLateMinutes;
 
-      let rawOverbreakMinutes = 0;
-      const explicitOverbreak = Number(log.overbreak_minutes ?? 0);
-      if (explicitOverbreak > 0) {
-        rawOverbreakMinutes = Math.floor(explicitOverbreak);
+      if (typeof log.overlunch_minutes === "number") {
+        totalOverlunchMinutes += Math.max(0, Math.floor(log.overlunch_minutes));
+        const rawOb = Math.max(0, Math.floor(Number(log.overbreak_minutes ?? 0)));
+        const effectiveOverbreakMinutes = Math.min(
+          Math.max(0, expectedWorkMins - effectiveLateMinutes),
+          rawOb
+        );
+        totalOverbreakMinutes += effectiveOverbreakMinutes;
       } else {
-        const lunchOver = Math.max(0, Number(log.total_lunch_minutes ?? 0) - 60);
-        const shortOver = Math.max(0, Number(log.total_break_minutes ?? 0) - 30);
-        rawOverbreakMinutes = Math.floor(lunchOver + shortOver);
+        let rawOverbreakMinutes = 0;
+        const explicitOverbreak = Number(log.overbreak_minutes ?? 0);
+        if (explicitOverbreak > 0) {
+          rawOverbreakMinutes = Math.floor(explicitOverbreak);
+        } else {
+          const lunchOver = Math.max(0, Number(log.total_lunch_minutes ?? 0) - 60);
+          const shortOver = Math.max(0, Number(log.total_break_minutes ?? 0) - 30);
+          rawOverbreakMinutes = Math.floor(lunchOver + shortOver);
+        }
+        const effectiveOverbreakMinutes = Math.min(
+          Math.max(0, expectedWorkMins - effectiveLateMinutes),
+          Math.max(0, rawOverbreakMinutes)
+        );
+        totalOverbreakMinutes += effectiveOverbreakMinutes;
       }
-      const effectiveOverbreakMinutes = Math.min(
-        Math.max(0, expectedWorkMins - effectiveLateMinutes),
-        Math.max(0, rawOverbreakMinutes)
-      );
-      totalOverbreakMinutes += effectiveOverbreakMinutes;
 
       if (!log.clock_out) continue;
       const clockOutMs = Date.parse(log.clock_out);
@@ -1053,10 +1136,9 @@ export function computeEmployeeDemoPayslip(
       const elapsedClockMinutes = Math.max(0, Math.floor((clockOutMs - clockInMs) / 60_000));
       const unpaidLunchMinutes = Math.max(60, Number(log.total_lunch_minutes ?? 60));
       const netWorkedMinutes = Math.max(0, elapsedClockMinutes - unpaidLunchMinutes);
+      legacyWorkedRegularMins += Math.min(expectedWorkMins, netWorkedMinutes);
 
-      const logDateIso =
-        (log.date ? String(log.date).slice(0, 10) : null) ?? toPhtDateStr(clockInMs);
-      const isRdotLog = Boolean(log.is_rest_day_work) || rdotDates.has(logDateIso);
+      const isRdotLog = Boolean(log.is_rest_day_work) || rdotDates.has(logDateIsoForWindow);
 
       const otPastShiftEndMinutes = Math.floor((clockOutMs - shiftEndUtcMs) / 60_000);
       if (!isRdotLog && otPastShiftEndMinutes >= 30 && netWorkedMinutes > expectedWorkMins) {
@@ -1074,13 +1156,46 @@ export function computeEmployeeDemoPayslip(
       nightDiffMinutes += logNsdMinutes;
     }
 
+    hasWorkedTimeInPeriod =
+      inPeriodLogCount > 0 ||
+      eligibleOtMinutes + rdotRegularMinutes + rdotExcessMinutes > 0 ||
+      nightDiffMinutes > 0;
+
+    // Evaluate unworked regular/double holidays even when segments are absent
+    if (input.holidays && input.holidays.length > 0) {
+      const holidayEval = evaluateUnworkedRegularHolidays({
+        periodStart: startIso,
+        periodEnd: endIso,
+        startDate: startDateIso,
+        payBasis,
+        monthlyDivisor: input.monthlyDivisor ?? 261,
+        dailyRate,
+        holidays: input.holidays,
+        workDays: input.workDays,
+        workedDates: allWorkedDates,
+        paidLeaveDates,
+        dayStatuses: input.dayStatuses,
+      });
+      holidayDecisions = holidayEval.decisions;
+      unworkedHolidayPay = holidayEval.totalIncrementalHolidayPay;
+      if (payBasis === "monthly") {
+        holidayForfeitureDeduction = holidayEval.totalForfeitureDeduction;
+      }
+    }
+
+    if (payBasis === "daily") {
+      basicPay = round2(legacyWorkedRegularMins * perMinuteRate + unworkedHolidayPay);
+    }
+
     nightDiffHours = round2(nightDiffMinutes / 60);
 
     regularOtPay = round2((eligibleOtMinutes / 60) * hourlyRate * 1.25);
     const rdotRegularPay = round2((rdotRegularMinutes / 60) * hourlyRate * 1.3);
     const rdotExcessPay = round2((rdotExcessMinutes / 60) * hourlyRate * 1.69);
     rdotPay = round2(rdotRegularPay + rdotExcessPay);
-    overtimePay = round2(regularOtPay + rdotPay);
+    overtimePay = round2(
+      regularOtPay + rdotPay + (payBasis === "monthly" ? unworkedHolidayPay : 0)
+    );
 
     const otNsdTotal = regularOtNsdMinutes + rdotNsdMinutes;
     const baseNsdFromLogs = Math.max(0, nightDiffMinutes - otNsdTotal);
@@ -1089,18 +1204,22 @@ export function computeEmployeeDemoPayslip(
     const rdotNsdPay = (rdotNsdMinutes / 60) * hourlyRate * 1.3 * 0.1;
     nightDiffPay = round2(baseNsdPay + regularOtNsdPay + rdotNsdPay);
 
-    totalApprovedUndertimeMinutes = (input.approvedUndertimes ?? []).reduce((sum, ut) => {
+    const requestUndertimeMins = (input.approvedUndertimes ?? []).reduce((sum, ut) => {
       const statusOk = !ut.status || String(ut.status).toLowerCase() === "approved";
       const modeOk = (ut.deduction_mode ?? "payroll_deduction") === "payroll_deduction";
       const workDate = ut.work_date ? String(ut.work_date).slice(0, 10) : null;
-      const inPeriod =
-        !workDate || (workDate >= input.periodStart && workDate <= input.periodEnd);
+      const inPeriod = !workDate || (workDate >= startIso && workDate <= endIso);
       const mins = Math.max(0, Math.floor(Number(ut.undertime_minutes ?? 0)));
       return statusOk && modeOk && inPeriod ? sum + mins : sum;
     }, 0);
-    undertimeDeduction = round2(perMinuteRate * totalApprovedUndertimeMinutes);
-    lateDeduction = round2(totalLateMinutes * perMinuteRate);
-    overbreakDeduction = round2(totalOverbreakMinutes * perMinuteRate);
+    totalApprovedUndertimeMinutes = Math.max(logUndertimeMinutes, requestUndertimeMins);
+
+    if (payBasis === "monthly") {
+      undertimeDeduction = round2(perMinuteRate * totalApprovedUndertimeMinutes);
+      lateDeduction = round2(totalLateMinutes * perMinuteRate);
+      overbreakDeduction = round2(totalOverbreakMinutes * perMinuteRate);
+      overlunchDeduction = round2(totalOverlunchMinutes * perMinuteRate);
+    }
   }
 
   const totalOtMinutes = eligibleOtMinutes + rdotRegularMinutes + rdotExcessMinutes;
@@ -1112,15 +1231,15 @@ export function computeEmployeeDemoPayslip(
       ? itemizedAllowances.reduce((sum, a) => sum + Math.max(0, a.amount), 0)
       : Math.max(0, Number(input.contractMonthlyAllowance ?? 0));
 
-  const periodContractAllowance = round2(allowanceSumMonthly * compScaleFactor);
+  let periodContractAllowance = round2(allowanceSumMonthly * compScaleFactor);
 
   const oneTimeAllowances = round2(Math.max(0, Number(input.allowances ?? 0)));
-  const allowances = round2(periodContractAllowance + oneTimeAllowances);
+  let allowances = round2(periodContractAllowance + oneTimeAllowances);
   const hrBonuses = round2(Math.max(0, Number(input.hrBonuses ?? 0)));
 
   const { absentDays: unexcusedAbsentDays } = computeUnexcusedAbsences({
-    periodStart: input.periodStart,
-    periodEnd: input.periodEnd,
+    periodStart: startIso,
+    periodEnd: endIso,
     effectiveStartDate: startDateIso,
     workDays: input.workDays,
     shiftEnd: input.shiftEnd,
@@ -1173,16 +1292,16 @@ export function computeEmployeeDemoPayslip(
     }
   }
 
-  const bonuses = round2(
+  let bonuses = round2(
     nightDiffPay + hrBonuses + attendanceIncentiveAwarded + performanceIncentivesAwarded
   );
 
   // Daily-paid workers do not get an absence deduction on top of 0 earned pay for unworked days
-  const absenceDeduction =
+  let absenceDeduction =
     payBasis === "daily" ? 0 : round2(unexcusedAbsentDays * dailyRate);
   const hrOtherDeductions = round2(Math.max(0, Number(input.hrOtherDeductions ?? 0)));
 
-  const grossPay = round2(basicPay + overtimePay + allowances + bonuses);
+  let grossPay = round2(basicPay + overtimePay + allowances + bonuses);
 
   // 1. SSS (2025/2026): 5% Employee Share on MSC ₱5,000–₱35,000 (₱250–₱1,750/mo)
   const effectiveMonthlyRef =
@@ -1193,49 +1312,95 @@ export function computeEmployeeDemoPayslip(
       : 0;
   const monthlySss = monthlyMsc > 0 ? round2(monthlyMsc * 0.05) : 0;
   const statutoryScale = simulateFullMonth ? 1 / freqDivisor : periodProRataFactor;
-  const sss = round2(monthlySss * statutoryScale);
+  let sss = round2(monthlySss * statutoryScale);
 
   // 2. PhilHealth: 5% total / 2.5% EE share, ₱10,000 floor (₱250/mo) and ₱100,000 ceiling (₱2,500/mo)
   const monthlyPhilhealth =
     effectiveMonthlyRef > 0
       ? round2(Math.min(2_500, Math.max(250, effectiveMonthlyRef * 0.025)))
       : 0;
-  const philhealth = round2(monthlyPhilhealth * statutoryScale);
+  let philhealth = round2(monthlyPhilhealth * statutoryScale);
 
   // 3. Pag-IBIG: 2% EE share capped at ₱200.00/mo (₱100/cutoff on semi-monthly)
   const monthlyPagibig =
     effectiveMonthlyRef > 0 ? round2(Math.min(200, effectiveMonthlyRef * 0.02)) : 0;
-  const pagibig = round2(monthlyPagibig * statutoryScale);
+  let pagibig = round2(monthlyPagibig * statutoryScale);
 
   // 4. De Minimis Tax Shield (BIR statutory exemptions)
   const monthlyDeMinimisExempt = itemizedAllowances.reduce(
     (sum, item) => sum + computeDeMinimisMonthlyExempt(item.label, item.amount),
     0
   );
-  const deMinimisExemptAmount = round2(monthlyDeMinimisExempt * compScaleFactor);
+  let deMinimisExemptAmount = round2(monthlyDeMinimisExempt * compScaleFactor);
 
-  // 5. BIR TRAIN Withholding Tax (annualized/monthly brackets scaled proportionally)
-  const taxableIncome = round2(
-    Math.max(0, grossPay - deMinimisExemptAmount - sss - philhealth - pagibig)
-  );
-  const withholdingTax =
-    statutoryScale > 0 && taxableIncome > 0
-      ? round2(computeMonthlyBirTrainTax(taxableIncome / statutoryScale) * statutoryScale)
-      : 0;
-
-  const otherDeductions = round2(
+  // 5. BIR TRAIN Withholding Tax (subtract unworked-time deductions so late/absent employees
+  // are never taxed on unearned salary)
+  const unworkedTimeDeductions = round2(
     lateDeduction +
       undertimeDeduction +
       overlunchDeduction +
       overbreakDeduction +
       holidayForfeitureDeduction +
-      absenceDeduction +
-      hrOtherDeductions
+      absenceDeduction
   );
-  const totalDeductions = round2(
+  let taxableIncome = round2(
+    Math.max(
+      0,
+      grossPay - unworkedTimeDeductions - deMinimisExemptAmount - sss - philhealth - pagibig
+    )
+  );
+  let withholdingTax =
+    statutoryScale > 0 && taxableIncome > 0
+      ? round2(computeMonthlyBirTrainTax(taxableIncome / statutoryScale) * statutoryScale)
+      : 0;
+
+  let otherDeductions = round2(unworkedTimeDeductions + hrOtherDeductions);
+  let totalDeductions = round2(
     sss + philhealth + pagibig + withholdingTax + otherDeductions
   );
-  const netPay = round2(Math.max(0, grossPay - totalDeductions));
+  let netPay = round2(Math.max(0, grossPay - totalDeductions));
+
+  // Short-cutoff (< 12 calendar days) zero-work guardrail:
+  // If 0 worked mins, 0 paid leave days in period, and 0 paid unworked holidays -> zero out pay, allowances, and deductions.
+  let hasPaidLeaveInPeriod = false;
+  for (const d of paidLeaveDates) {
+    if (d >= startIso && d <= endIso) {
+      hasPaidLeaveInPeriod = true;
+      break;
+    }
+  }
+  const hasPaidUnworkedHoliday =
+    unworkedHolidayPay > 0 || holidayDecisions.some((d) => !d.worked && d.eligible);
+
+  if (
+    isShortCutoff &&
+    !simulateFullMonth &&
+    !hasWorkedTimeInPeriod &&
+    !hasPaidLeaveInPeriod &&
+    !hasPaidUnworkedHoliday
+  ) {
+    basicPay = 0;
+    overtimePay = 0;
+    periodContractAllowance = 0;
+    allowances = 0;
+    bonuses = 0;
+    grossPay = 0;
+    sss = 0;
+    philhealth = 0;
+    pagibig = 0;
+    deMinimisExemptAmount = 0;
+    taxableIncome = 0;
+    withholdingTax = 0;
+    lateDeduction = 0;
+    undertimeDeduction = 0;
+    overlunchDeduction = 0;
+    overbreakDeduction = 0;
+    holidayForfeitureDeduction = 0;
+    absenceDeduction = 0;
+    otherDeductions = 0;
+    totalDeductions = 0;
+    netPay = 0;
+  }
 
   const rdotTotalHours = round2((rdotRegularMinutes + rdotExcessMinutes) / 60);
   const computationLabel = simulateFullMonth

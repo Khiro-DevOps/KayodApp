@@ -1,5 +1,7 @@
 "use client";
 
+import { DatePicker } from "@/components/ui/DatePicker";
+
 import Link from "next/link";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { toast } from "sonner";
@@ -1653,14 +1655,14 @@ export default function JobForm({
                   <label htmlFor="ph_start_date" className="text-xs font-semibold text-slate-700">
                     Expected Start Date {!jobId && <span className="text-rose-500">*</span>}
                   </label>
-                  <input
-                    type="date"
+                  <DatePicker
                     id="ph_start_date"
                     name="ph_start_date"
                     required={!jobId}
                     defaultValue={initialValues?.phStartDate ?? ""}
-                    className={`w-full rounded-xl border bg-white px-3 py-2 text-xs text-slate-900 ${
-                      invalidFields.ph_start_date ? "border-rose-500 ring-2 ring-rose-500/20" : "border-slate-200"
+                    placeholder="Select expected start date"
+                    triggerClassName={`!py-2 !text-xs ${
+                      invalidFields.ph_start_date ? "!border-rose-500 ring-2 ring-rose-500/20" : ""
                     }`}
                   />
                 </div>

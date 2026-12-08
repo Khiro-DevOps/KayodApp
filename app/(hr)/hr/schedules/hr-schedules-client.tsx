@@ -1,5 +1,7 @@
 "use client";
 
+import { DatePicker } from "@/components/ui/DatePicker";
+
 import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -546,12 +548,12 @@ export default function HRSchedulesClient({
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Week Start (Monday)
                   </label>
-                  <input
-                    type="date"
+                  <DatePicker
                     value={weekStart}
-                    onChange={(e) => setWeekStart(e.target.value)}
+                    onChange={setWeekStart}
                     required
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-purple-500 focus:outline-hidden"
+                    placeholder="Select week start"
+                    triggerClassName="py-2 text-xs"
                   />
                 </div>
                 <div>

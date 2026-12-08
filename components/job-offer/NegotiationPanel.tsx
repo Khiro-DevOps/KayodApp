@@ -1,5 +1,7 @@
 "use client";
 
+import { DatePicker } from "@/components/ui/DatePicker";
+
 import { useMemo, useState, type RefObject } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -475,12 +477,13 @@ export default function NegotiationPanel({
                   {currentStartDate || "—"}
                 </td>
                 <td className="px-4 py-3">
-                  <input
-                    type="date"
+                  <DatePicker
                     disabled={submitting || isLockedTerminal}
                     value={draftStartDate}
-                    onChange={(e) => setDraftStartDate(e.target.value)}
-                    className="w-full max-w-[180px] rounded-lg border border-slate-200 px-3 py-1.5 text-xs sm:text-sm font-semibold text-slate-900 focus:border-[#1C1A4E] focus:outline-none"
+                    onChange={setDraftStartDate}
+                    placeholder="Select date"
+                    className="w-full max-w-[180px]"
+                    triggerClassName="!py-1.5 !px-3 !text-xs sm:!text-sm"
                   />
                 </td>
               </tr>
