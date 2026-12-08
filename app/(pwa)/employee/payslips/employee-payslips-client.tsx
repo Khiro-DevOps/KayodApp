@@ -213,14 +213,16 @@ export default function EmployeePayslipsClient({
       </div>
 
       {/* Payslip Detail Drawer / Modal */}
-      <PayslipDetailModal
-        payslip={selectedPayslip}
-        employeeName={employeeName}
-        employeeIdNumber={employeeIdNumber}
-        jobTitle={jobTitle}
-        companyName={companyName}
-        onClose={() => setSelectedPayslip(null)}
-      />
+      {selectedPayslip && (
+        <PayslipDetailModal
+          payslip={selectedPayslip}
+          employeeName={employeeName}
+          employeeIdNumber={employeeIdNumber}
+          jobTitle={jobTitle}
+          companyName={companyName}
+          onClose={() => setSelectedPayslip(null)}
+        />
+      )}
     </div>
   );
 }

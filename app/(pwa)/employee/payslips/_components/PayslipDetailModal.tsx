@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import type { EmployeePayslip } from "@/lib/types";
 import { KayodLogo } from "@/components/brand/KayodLogo";
 
@@ -148,6 +148,17 @@ export default function PayslipDetailModal({
   companyName = "Kayod Corporation",
   onClose,
 }: PayslipDetailModalProps) {
+  useEffect(() => {
+    if (!payslip) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [payslip, onClose]);
+
   if (!payslip) return null;
 
   const grossPay = Number(payslip.gross_pay || 0);
@@ -164,17 +175,6 @@ export default function PayslipDetailModal({
   const totalDeductions = Number(payslip.total_deductions || 0);
   const netPay = Number(payslip.net_pay || 0);
   const remarks = payslip.remarks ?? null;
-
-  useEffect(() => {
-    if (!payslip) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [payslip, onClose]);
 
   const handlePrint = () => {
     window.print();
