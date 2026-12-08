@@ -70,7 +70,7 @@ export function Pagination({
   return (
     <nav
       aria-label="Pagination"
-      className={`flex flex-col gap-3 border-t border-slate-200 pt-4 sm:flex-row sm:items-center sm:justify-between ${className}`}
+      className={`flex flex-col items-center justify-center gap-2 border-t border-slate-200 pt-4 text-center sm:flex-row sm:justify-between sm:text-left ${className}`}
     >
       <p className="text-xs font-medium text-slate-500">
         {totalItems === 0 ? (
@@ -86,7 +86,7 @@ export function Pagination({
         )}
       </p>
 
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex flex-wrap items-center justify-center gap-1.5">
         <button
           type="button"
           onClick={() => onPageChange(safePage - 1)}

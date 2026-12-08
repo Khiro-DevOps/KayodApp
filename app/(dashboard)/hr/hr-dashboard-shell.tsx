@@ -315,8 +315,8 @@ export default function HrDashboardShell({
                 {isMobileDrawerOpen ? "close" : "menu"}
               </span>
             </button>
-            <Link href={homeHref} className="shrink-0 hover:opacity-90 transition-opacity">
-              <KayodLogo variant="badge" size="sm" />
+            <Link href={homeHref} aria-label="Kayod" className="shrink-0 hover:opacity-90 transition-opacity">
+              <KayodLogo variant="badge" size="sm" showWordmark={false} />
             </Link>
             <div className="h-4 w-[1px] bg-white/20 mx-1"></div>
             <div className="bg-white/10 text-white/90 px-3 py-1 rounded-md text-xs font-medium border border-white/10 flex items-center">

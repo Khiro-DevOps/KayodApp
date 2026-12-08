@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { KayodLogo } from "@/components/brand/KayodLogo";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createClient } from "@/lib/supabase/client";
@@ -44,9 +45,9 @@ export default function ApplicantShell({
   const isInterviewRoom = /^\/applicant\/interviews\/[^/]+\/room(?:\/|$)/.test(pathname);
   const isNotificationsRoute = pathname === "/applicant/notifications" || pathname.endsWith("/notifications");
 
-  const [displayName, setDisplayName] = useState(initialDisplayName);
-  const [initials, setInitials] = useState(initialUserInitials);
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(initialAvatarUrl);
+  const displayName = initialDisplayName;
+  const initials = initialUserInitials;
+  const avatarUrl = initialAvatarUrl ?? null;
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
 
@@ -54,14 +55,11 @@ export default function ApplicantShell({
   const mainScrollRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    setIsScrolled((mainScrollRef.current?.scrollTop ?? 0) > 8 || window.scrollY > 8);
+    const rafId = requestAnimationFrame(() => {
+      setIsScrolled((mainScrollRef.current?.scrollTop ?? 0) > 8 || window.scrollY > 8);
+    });
+    return () => cancelAnimationFrame(rafId);
   }, [pathname]);
-
-  useEffect(() => {
-    setDisplayName(initialDisplayName);
-    setInitials(initialUserInitials);
-    setAvatarUrl(initialAvatarUrl ?? null);
-  }, [initialDisplayName, initialUserInitials, initialAvatarUrl]);
 
   useEffect(() => {
     if (!isDropdownOpen) return;
@@ -124,9 +122,10 @@ export default function ApplicantShell({
           <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
             <Link
               href="/applicant/dashboard"
-              className="font-bold text-xl text-white tracking-tight hover:opacity-90 transition-opacity shrink-0"
+              aria-label="Kayod"
+              className="shrink-0 transition-opacity hover:opacity-90"
             >
-              Kayod
+              <KayodLogo variant="badge" size="sm" showWordmark={false} />
             </Link>
             <div className="h-4 w-[1px] bg-white/20 shrink-0" />
             <div className="bg-white/10 text-white/90 px-2.5 sm:px-3 py-1 rounded-md text-xs font-medium border border-white/10 flex items-center min-w-0 max-w-[140px] sm:max-w-[220px]">
@@ -299,7 +298,7 @@ export default function ApplicantShell({
               className={`relative z-10 w-full min-w-0 px-4 space-y-4 lg:px-8 lg:pt-7 lg:pb-8 lg:space-y-6 ${
                 isNotificationsRoute
                   ? "pt-4 pb-8"
-                  : "pt-0 pb-[calc(7.5rem+env(safe-area-inset-bottom))]"
+                  : "pt-0 pb-32 lg:pb-8"
               }`}
             >
               {children}

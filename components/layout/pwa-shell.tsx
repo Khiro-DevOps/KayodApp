@@ -296,7 +296,10 @@ export default function PwaShell({
   const mainScrollRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    setIsScrolled((mainScrollRef.current?.scrollTop ?? 0) > 8 || window.scrollY > 8);
+    const rafId = requestAnimationFrame(() => {
+      setIsScrolled((mainScrollRef.current?.scrollTop ?? 0) > 8 || window.scrollY > 8);
+    });
+    return () => cancelAnimationFrame(rafId);
   }, [pathname]);
 
   useEffect(() => {
@@ -463,9 +466,10 @@ export default function PwaShell({
           <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
             <Link
               href={variant === "employee" ? "/employee/dashboard" : "/applicant/dashboard"}
+              aria-label="Kayod"
               className="shrink-0 transition-opacity hover:opacity-90"
             >
-              <KayodLogo variant="badge" size="sm" />
+              <KayodLogo variant="badge" size="sm" showWordmark={false} />
             </Link>
             <div className="h-4 w-px shrink-0 bg-white/20" />
             <div
@@ -611,7 +615,7 @@ export default function PwaShell({
                   ? "p-0"
                   : isNotificationsRoute
                     ? "px-4 pt-4 pb-8 space-y-4 lg:px-8 lg:py-7 lg:space-y-6"
-                    : "px-4 pt-0 pb-[calc(7.5rem+env(safe-area-inset-bottom))] space-y-4 lg:px-8 lg:pt-7 lg:pb-8 lg:space-y-6"
+                    : "px-4 pt-0 pb-32 space-y-4 lg:px-8 lg:pt-7 lg:pb-8 lg:space-y-6"
               }`}
             >
               {children}

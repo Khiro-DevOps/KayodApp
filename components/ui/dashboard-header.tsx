@@ -52,7 +52,7 @@ export default function DashboardHeader({
       {/* Left Branding Group */}
       <div className="flex items-center gap-6">
         <div className="flex items-center gap-6">
-          <KayodLogo variant="badge" size="sm" />
+          <KayodLogo variant="badge" size="sm" showWordmark={false} />
           <div className="h-6 w-px bg-white/20" />
           <span className="text-[14px] font-medium text-white/80">{companyName}</span>
         </div>

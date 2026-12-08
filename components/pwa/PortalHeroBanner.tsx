@@ -59,7 +59,7 @@ export function PortalHeroBanner({
           </div>
 
           {(badge || actions) ? (
-            <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+            <div className="flex min-w-0 max-w-full shrink-0 flex-wrap items-center gap-2.5">
               {badge}
               {actions}
             </div>

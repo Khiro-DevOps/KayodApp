@@ -12,17 +12,6 @@ import { getNteCountdown } from "@/lib/incident-reports";
 import { getEmployeeOnboardingProgress } from "@/app/actions/onboarding-documents";
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { getJobPostingPositionForProfile } from "@/lib/employee-position-server";
-import {
-  formatDailyWorkModelLabel,
-  resolveDailyWorkModel,
-  resolveEmployeeSourceOfTruth,
-} from "@/lib/work-arrangement";
-import {
-  DAYS_FULL,
-  normalizeDaysToFull,
-  parseHybridScheduleNotes,
-} from "@/lib/hybrid-schedule";
 import PageContainer from "@/components/ui/page-container";
 import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
 import { PortalHeroBanner, PortalHeroStatTile } from "@/components/pwa/PortalHeroBanner";
@@ -168,7 +157,7 @@ export default async function EmployeeDashboardPage({
   });
   const currentYear =
     Number.parseInt(todayPhtStr.slice(0, 4), 10) || new Date().getFullYear();
-  const [ledgerBalanceResult, balanceResult, payslipResult, leaveResult, timeLogResult, onboardingResult, linkedJob, latestScheduleResult, openNteResult, todayOverrideResult] = await Promise.all([
+  const [ledgerBalanceResult, balanceResult, payslipResult, leaveResult, timeLogResult, onboardingResult, openNteResult] = await Promise.all([
     admin
       .from("employee_leave_balances")
       .select("id, leave_type, year, entitled_days, used_days, pending_days, eligibility, is_active")
@@ -203,26 +192,6 @@ export default async function EmployeeDashboardPage({
       .limit(3)
       .returns<TimeLog[]>(),
     getEmployeeOnboardingProgress(employee.id),
-    getJobPostingPositionForProfile(user.id),
-    admin
-      .from("schedules")
-      .select("notes, work_days, mon, tue, wed, thu, fri, sat, sun")
-      .eq("employee_id", employee.id)
-      .eq("is_published", true)
-      .order("week_start", { ascending: false })
-      .order("updated_at", { ascending: false })
-      .limit(1)
-      .maybeSingle<{
-        notes?: string | null;
-        work_days?: string[] | null;
-        mon?: string | null;
-        tue?: string | null;
-        wed?: string | null;
-        thu?: string | null;
-        fri?: string | null;
-        sat?: string | null;
-        sun?: string | null;
-      }>(),
     admin
       .from("incident_reports")
       .select("id, case_number, offense_category, nte_deadline_at")
@@ -236,84 +205,7 @@ export default async function EmployeeDashboardPage({
         offense_category: string;
         nte_deadline_at: string | null;
       }>(),
-    admin
-      .from("employee_work_mode_overrides")
-      .select("override_mode")
-      .eq("employee_id", employee.id)
-      .eq("effective_date", todayPhtStr)
-      .maybeSingle<{ override_mode?: string | null }>(),
   ]);
-
-  const sourceOfTruth = resolveEmployeeSourceOfTruth({
-    employee: {
-      job_title: employee.job_title,
-      departments: employee.departments as { name?: string | null } | Array<{ name?: string | null }> | null,
-      work_mode: employee.work_mode,
-    },
-    offer: linkedJob
-      ? {
-          job_title: linkedJob.offerTitle,
-          work_setup: linkedJob.offerWorkSetup,
-        }
-      : null,
-    jobPosting: linkedJob
-      ? {
-          title: linkedJob.title,
-          department: linkedJob.departmentName,
-          work_setup: linkedJob.jobWorkSetup,
-        }
-      : null,
-  });
-
-  const publishedSchedule = latestScheduleResult.data;
-  const parsedHybrid = parseHybridScheduleNotes(publishedSchedule?.notes);
-  const fallbackOnsiteDays: string[] = Array.isArray(employee.hybrid_onsite_days)
-    ? normalizeDaysToFull(employee.hybrid_onsite_days as string[])
-    : Array.isArray(employee.work_days)
-      ? normalizeDaysToFull(employee.work_days as string[])
-      : ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
-  const hybridOnsiteDays = parsedHybrid ? parsedHybrid.onsiteDays : fallbackOnsiteDays;
-  const hybridWfhDays = parsedHybrid
-    ? parsedHybrid.wfhDays
-    : sourceOfTruth.workSetup === "hybrid"
-      ? DAYS_FULL.slice(0, 5).filter((d) => !hybridOnsiteDays.includes(d))
-      : [];
-
-  const overrideModeNormalized = todayOverrideResult.data?.override_mode
-    ?.trim()
-    .toLowerCase();
-  const validTodayOverride =
-    overrideModeNormalized === "onsite" || overrideModeNormalized === "wfh"
-      ? (overrideModeNormalized as "onsite" | "wfh")
-      : null;
-
-  const todayWorkModel =
-    validTodayOverride ??
-    resolveDailyWorkModel({
-      contractWorkSetup: sourceOfTruth.workSetup,
-      schedule: {
-        mon: publishedSchedule?.mon ?? null,
-        tue: publishedSchedule?.tue ?? null,
-        wed: publishedSchedule?.wed ?? null,
-        thu: publishedSchedule?.thu ?? null,
-        fri: publishedSchedule?.fri ?? null,
-        sat: publishedSchedule?.sat ?? null,
-        sun: publishedSchedule?.sun ?? null,
-        notes: publishedSchedule?.notes ?? null,
-        onsite_days: hybridOnsiteDays,
-        wfh_days: hybridWfhDays,
-        work_days:
-          Array.isArray(publishedSchedule?.work_days) &&
-          publishedSchedule.work_days.length > 0
-            ? publishedSchedule.work_days
-            : Array.isArray(employee.work_days)
-              ? (employee.work_days as string[])
-              : null,
-        daily_work_modes:
-          (employee.daily_work_modes as Record<string, string> | null) ?? null,
-      },
-      date: new Date(`${todayPhtStr}T12:00:00+08:00`),
-    });
 
   const onboardingProgress = onboardingResult.success ? onboardingResult.data ?? null : null;
 
@@ -424,11 +316,6 @@ export default async function EmployeeDashboardPage({
           eyebrow="Welcome back,"
           title={`Hello, ${firstName}`}
           subtitle={todayLabel}
-          badge={
-            <span className="inline-flex w-fit items-center rounded-full border border-white/20 bg-white/15 px-3.5 py-1 text-xs font-semibold text-white">
-              {sourceOfTruth.position} · {sourceOfTruth.department} · Work Setup: {sourceOfTruth.workSetupLabel} · Today&apos;s Work Model: {formatDailyWorkModelLabel(todayWorkModel)}
-            </span>
-          }
         >
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
             <PortalHeroStatTile label="Leave Credits" value={`${totalLeaveRemaining}d`} />

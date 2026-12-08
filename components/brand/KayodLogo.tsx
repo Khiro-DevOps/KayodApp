@@ -55,6 +55,7 @@ export function KayodLogo({
 
   return (
     <span
+      aria-label={!showWordmark ? "Kayod" : undefined}
       className={`inline-flex shrink-0 items-center ${s.gap} font-[family-name:var(--font-poppins)] font-bold tracking-tight ${className}`}
     >
       <span

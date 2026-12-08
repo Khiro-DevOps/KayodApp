@@ -138,16 +138,15 @@ export default function EmployeeProfileView({
     <div className="w-full min-w-0 space-y-6">
       <PortalHeroBanner
         title={`${profile?.first_name ?? ""} ${profile?.last_name ?? ""}`.trim() || "Employee Profile"}
-        subtitle={profile?.email ?? ""}
-        keepBadgeRightOnMobile
+        subtitle={<span className="text-slate-300">{profile?.email ?? ""}</span>}
         avatar={
           <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/20 bg-white/15 text-lg font-extrabold text-white sm:h-14 sm:w-14 sm:text-xl">
             {profile?.first_name ? profile.first_name.charAt(0).toUpperCase() : "E"}
           </div>
         }
         badge={
-          <div className="flex flex-col items-end gap-2">
-            <span className="inline-flex max-w-[170px] sm:max-w-none truncate w-fit items-center rounded-full border border-white/20 bg-white/15 px-3 py-1 text-[11px] font-semibold text-white sm:px-3.5 sm:text-xs">
+          <div className="flex w-full sm:w-auto min-w-0 flex-col items-start sm:items-end gap-2">
+            <span className="inline-block max-w-full truncate rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-indigo-100">
               {resolvedPosition} · {resolvedDepartment}
             </span>
             <PwaSignOutButton variant="banner" className="whitespace-nowrap" />

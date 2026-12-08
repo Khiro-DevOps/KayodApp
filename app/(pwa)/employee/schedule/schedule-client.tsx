@@ -59,65 +59,6 @@ export interface EffectiveHoliday {
   doleMultiplier: string;
 }
 
-function getHolidayBadgeMeta(holiday: EffectiveHoliday): {
-  typeLabel: string;
-  classificationLabel: string;
-  shortLabel: string;
-  pillClass: string;
-  tileClass: string;
-} {
-  const typeLabel =
-    holiday.holidayType === "DOUBLE_HOLIDAY"
-      ? "Double Holiday"
-      : holiday.holidayType === "REGULAR_HOLIDAY"
-        ? "Regular Holiday"
-        : holiday.holidayType === "SPECIAL_NON_WORKING"
-          ? "Special Non-Working"
-          : "Special Working";
-
-  const classificationLabel =
-    holiday.source === "custom"
-      ? "Company Holiday"
-      : holiday.source === "stacked"
-        ? "Statutory + Company"
-        : "Statutory";
-
-  if (holiday.holidayType === "DOUBLE_HOLIDAY") {
-    return {
-      typeLabel,
-      classificationLabel,
-      shortLabel: "2× Hol",
-      pillClass: "border-rose-200 bg-rose-50 text-rose-800",
-      tileClass: "bg-rose-100 text-rose-800",
-    };
-  }
-  if (holiday.source === "custom") {
-    return {
-      typeLabel,
-      classificationLabel,
-      shortLabel: "Co. Hol",
-      pillClass: "border-emerald-200 bg-emerald-50 text-emerald-800",
-      tileClass: "bg-emerald-100 text-emerald-800",
-    };
-  }
-  if (holiday.holidayType === "REGULAR_HOLIDAY") {
-    return {
-      typeLabel,
-      classificationLabel,
-      shortLabel: "Reg Hol",
-      pillClass: "border-indigo-200 bg-indigo-50 text-[#1E1B4B]",
-      tileClass: "bg-indigo-100 text-[#1E1B4B]",
-    };
-  }
-  return {
-    typeLabel,
-    classificationLabel,
-    shortLabel: holiday.holidayType === "SPECIAL_WORKING" ? "Sp. Work" : "Sp. Hol",
-    pillClass: "border-amber-200 bg-amber-50 text-amber-800",
-    tileClass: "bg-amber-100 text-amber-800",
-  };
-}
-
 export interface WeeklyShiftRow {
   dateStr: string;
   dayShort: string;
@@ -356,7 +297,6 @@ export default function ScheduleClient({
   const router = useRouter();
   const searchParams = useSearchParams();
   const todayHoliday = todayDateStr ? holidaysByDate[todayDateStr] : undefined;
-  const todayHolidayMeta = todayHoliday ? getHolidayBadgeMeta(todayHoliday) : null;
   const attendanceCardRef = useRef<HTMLDivElement>(null);
   const [activeLog, setActiveLog] = useState<AttendanceLog | null>(initialActiveLog);
   const [todayCompletedLog, setTodayCompletedLog] = useState<RecentAttendanceLog | null>(
@@ -1491,11 +1431,17 @@ export default function ScheduleClient({
             value={`${formatTime12h(shiftStart)} – ${formatTime12h(shiftEnd)}`}
             sublabel="8h paid"
           />
-          <PortalHeroStatTile
-            label="Assigned Zone"
-            value={locationName}
-            sublabel={`${allowedRadiusMeters}m radius`}
-          />
+          <div className="min-w-0 rounded-2xl bg-[#27245E] border border-[#3B377C] p-4 text-white flex flex-col justify-between gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-medium text-indigo-200">Assigned Zone</p>
+              <span className="inline-flex shrink-0 items-center rounded-full border border-white/15 bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-indigo-100 whitespace-nowrap">
+                {allowedRadiusMeters}m radius
+              </span>
+            </div>
+            <p className="text-base sm:text-lg font-bold leading-snug tracking-tight text-white break-words">
+              {locationName}
+            </p>
+          </div>
         </div>
       </PortalHeroBanner>
 
@@ -1518,15 +1464,13 @@ export default function ScheduleClient({
                     <span className="h-2 w-2 shrink-0 rounded-full bg-current animate-pulse" />
                     <span>{modeBadgeText}</span>
                   </span>
-                  {todayHoliday && todayHolidayMeta && (
+                  {todayHoliday && (
                     <span
-                      className={`flex w-full sm:w-auto max-w-full flex-wrap items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold leading-snug ${todayHolidayMeta.pillClass}`}
+                      className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-1 text-xs font-semibold text-amber-900"
                       title={todayHoliday.proclamationRef ?? undefined}
                     >
                       <span className="material-symbols-outlined text-[14px] shrink-0">celebration</span>
-                      <span className="min-w-0 break-words">
-                        {todayHoliday.name} · {todayHolidayMeta.typeLabel} ({todayHoliday.doleMultiplier})
-                      </span>
+                      <span className="truncate">{todayHoliday.name}</span>
                     </span>
                   )}
                   {getPunctualityBadge()}
@@ -1764,15 +1708,13 @@ export default function ScheduleClient({
                 <span className="h-2 w-2 shrink-0 rounded-full bg-current animate-pulse" />
                 <span>{modeBadgeText}</span>
               </span>
-              {todayHoliday && todayHolidayMeta && (
+              {todayHoliday && (
                 <span
-                  className={`flex w-full sm:w-auto max-w-full flex-wrap items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold leading-snug ${todayHolidayMeta.pillClass}`}
+                  className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-1 text-xs font-semibold text-amber-900"
                   title={todayHoliday.proclamationRef ?? undefined}
                 >
                   <span className="material-symbols-outlined text-[14px] shrink-0">celebration</span>
-                  <span className="min-w-0 break-words">
-                    {todayHoliday.name} · {todayHolidayMeta.typeLabel} ({todayHoliday.doleMultiplier})
-                  </span>
+                  <span className="truncate">{todayHoliday.name}</span>
                 </span>
               )}
             </div>
@@ -2053,12 +1995,12 @@ export default function ScheduleClient({
           )}
 
           {gateCountdown && gateCountdownSeconds > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/80 p-3 text-xs text-[#1E1B4B]">
-              <div className="flex items-center gap-2 font-semibold">
-                <span className="material-symbols-outlined text-[18px]">timer</span>
+            <div className="mx-auto flex flex-col items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/80 p-3.5 text-center text-xs text-[#1E1B4B]">
+              <div className="flex flex-col items-center justify-center gap-1 font-semibold">
+                <span className="material-symbols-outlined text-[20px]">timer</span>
                 <span>{gateCountdown.label}</span>
               </div>
-              <span className="rounded-lg bg-[#1E1B4B] px-2.5 py-1 font-mono text-xs font-bold text-white">
+              <span className="inline-flex items-center justify-center rounded-full bg-[#1E1B4B] px-3 py-1 font-mono text-xs font-bold text-white">
                 Opens in {formatCountdownHms(gateCountdownSeconds)}
               </span>
             </div>
@@ -2312,7 +2254,6 @@ export default function ScheduleClient({
                   const isToday = isTodayPht(day.dateStr) || day.isToday;
                   const isSelected = !showFullWeek && day.dateStr === selectedShiftDate;
                   const dayHoliday = holidaysByDate[day.dateStr];
-                  const dayHolidayMeta = dayHoliday ? getHolidayBadgeMeta(dayHoliday) : null;
                   return (
                     <button
                       key={day.dateStr}
@@ -2321,11 +2262,7 @@ export default function ScheduleClient({
                         setSelectedShiftDate(day.dateStr);
                         if (showFullWeek) setShowFullWeek(false);
                       }}
-                      title={
-                        dayHoliday && dayHolidayMeta
-                          ? `${dayHoliday.name} · ${dayHolidayMeta.typeLabel} (${dayHoliday.doleMultiplier})`
-                          : undefined
-                      }
+                      title={dayHoliday ? dayHoliday.name : undefined}
                       className={`min-w-0 flex flex-col items-center rounded-xl border py-2 px-0.5 text-center text-[11px] sm:text-xs transition-all cursor-pointer ${isSelected
                           ? "bg-[#1E1B4B] text-white border-[#1E1B4B] ring-2 ring-[#1E1B4B]/20 shadow-sm"
                           : isToday
@@ -2343,7 +2280,7 @@ export default function ScheduleClient({
                         {day.dayNumber}
                       </span>
                       <span
-                        className={`mt-1 rounded-full px-1.5 py-0.5 text-[9px] sm:text-[10px] font-bold whitespace-nowrap truncate max-w-full ${isSelected
+                        className={`mt-1 rounded-full px-1 sm:px-1.5 py-0.5 text-[9px] sm:text-[10px] font-bold tracking-tight whitespace-nowrap ${isSelected
                             ? "bg-white/15 text-white"
                             : day.leaveType
                               ? "bg-amber-100 text-amber-800"
@@ -2355,21 +2292,20 @@ export default function ScheduleClient({
                           }`}
                       >
                         {day.leaveType
-                          ? "Leave"
+                          ? "LVE"
                           : day.isOff
-                            ? "Off"
+                            ? "OFF"
                             : day.isOnsite
-                              ? "Onsite"
+                              ? "ONS"
                               : "WFH"}
                       </span>
-                      {dayHoliday && dayHolidayMeta && (
+                      {dayHoliday && (
                         <span
-                          className={`mt-1 rounded-full px-1.5 py-0.5 text-[8px] sm:text-[9px] font-bold whitespace-nowrap truncate max-w-full ${
-                            isSelected ? "bg-white/20 text-white" : dayHolidayMeta.tileClass
+                          aria-label={dayHoliday.name}
+                          className={`mt-1 h-1.5 w-1.5 rounded-full ${
+                            isSelected ? "bg-amber-300" : "bg-amber-500"
                           }`}
-                        >
-                          {dayHolidayMeta.shortLabel}
-                        </span>
+                        />
                       )}
                     </button>
                   );
@@ -2428,7 +2364,6 @@ export default function ScheduleClient({
                     ? locationName || "Registered Onsite Branch"
                     : "Registered Remote Residence";
                   const dayHoliday = holidaysByDate[day.dateStr];
-                  const dayHolidayMeta = dayHoliday ? getHolidayBadgeMeta(dayHoliday) : null;
 
                   return (
                     <div
@@ -2469,15 +2404,13 @@ export default function ScheduleClient({
                                   {day.isOff ? "Off" : day.isOnsite ? "Onsite" : "WFH"}
                                 </span>
                               )}
-                              {dayHoliday && dayHolidayMeta && (
+                              {dayHoliday && (
                                 <span
-                                  className={`flex w-full sm:w-auto max-w-full flex-wrap items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold leading-snug ${dayHolidayMeta.pillClass}`}
+                                  className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-1 text-xs font-semibold text-amber-900"
                                   title={dayHoliday.proclamationRef ?? undefined}
                                 >
-                                  <span className="material-symbols-outlined text-[13px] shrink-0">celebration</span>
-                                  <span className="min-w-0 break-words">
-                                    {dayHoliday.name} · {dayHolidayMeta.classificationLabel} · {dayHoliday.doleMultiplier}
-                                  </span>
+                                  <span className="material-symbols-outlined text-[14px] shrink-0">celebration</span>
+                                  <span className="truncate">{dayHoliday.name}</span>
                                 </span>
                               )}
                               {utBadge && utReq?.status !== "cancelled" && (
