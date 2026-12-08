@@ -304,7 +304,9 @@ export default function ApplicantDetailDrawer({
         const pdfUrl = resume?.pdf_url;
 
         if (!pdfUrl) {
-          console.warn("resume.pdf_url is missing. Full resume object:", resume);
+          if (process.env.NODE_ENV === "development") {
+            console.warn("resume.pdf_url is missing for resumeId:", resume?.id);
+          }
           setResumeError("No PDF URL found for this resume.");
           return;
         }

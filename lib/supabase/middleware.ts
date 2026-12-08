@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { normalizeRole } from "@/lib/roles";
 
 // Routes that don't require authentication
 const publicRoutes = [
@@ -17,15 +18,42 @@ const publicRoutes = [
 // Route prefixes that don't require authentication
 // Include `/register` so subroutes like `/register/applicant` are public
 // Also allow `/api/register` so client-side registration POSTs are not redirected to /login
-const publicPrefixes = ["/api/webhooks", "/register", "/api/register", "/jobs"];
+const publicPrefixes = ["/api/webhooks", "/register", "/api/register", "/jobs", "/offers"];
 
-// In development, also allow dev routes to bypass auth
+// In development with explicit opt-in, allow dev routes to bypass middleware auth
+// (individual dev routes still enforce `devRouteGuard()` auth + allowlist)
 const devPrefixes =
-  process.env.NODE_ENV === "development"  ? ["/api/dev", "/dev", "/dev-tools"] : [];
+  process.env.NODE_ENV === "development" && process.env.ENABLE_DEV_TOOLS === "true"
+    ? ["/api/dev", "/dev", "/dev-tools"]
+    : [];
+
+function isPublicPath(pathname: string): boolean {
+  return (
+    publicRoutes.includes(pathname) ||
+    publicPrefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)) ||
+    devPrefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))
+  );
+}
+
+function failClosedResponse(request: NextRequest, pathname: string, status = 503): NextResponse {
+  if (pathname.startsWith("/api/")) {
+    return NextResponse.json(
+      { error: status === 401 ? "Unauthorized" : "Authentication service unavailable" },
+      { status }
+    );
+  }
+  const url = request.nextUrl.clone();
+  url.pathname = "/login";
+  return NextResponse.redirect(url);
+}
+
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
     request,
   });
+
+  const pathname = request.nextUrl.pathname;
+  const publicPath = isPublicPath(pathname);
 
   try {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -33,7 +61,7 @@ export async function updateSession(request: NextRequest) {
 
     if (!supabaseUrl || !supabaseAnonKey) {
       console.error("[Middleware] Missing Supabase credentials");
-      return supabaseResponse;
+      return publicPath ? supabaseResponse : failClosedResponse(request, pathname, 503);
     }
 
     const supabase = createServerClient(
@@ -64,43 +92,84 @@ export async function updateSession(request: NextRequest) {
       error: authError,
     } = await supabase.auth.getUser();
 
-    if (authError) {
-      if (process.env.NODE_ENV === "development") {
-        console.error("[Middleware] Auth error:", authError.message);
-      }
+    if (authError && process.env.NODE_ENV === "development") {
+      console.error("[Middleware] Auth error:", authError.message);
     }
 
-    const pathname = request.nextUrl.pathname;
-    const isPublicRoute = publicRoutes.includes(pathname);
-    const isPublicPrefix = publicPrefixes.some((prefix) =>
-      pathname.startsWith(prefix)
-    );
-    const isDevPrefix = devPrefixes.some((prefix) =>
-      pathname.startsWith(prefix)
-    );
-
     // If user is not authenticated and trying to access protected route
-    if (!user && !isPublicRoute && !isPublicPrefix && !isDevPrefix) {
-      const url = request.nextUrl.clone();
-      url.pathname = "/login";
-      return NextResponse.redirect(url);
+    if (!user && !publicPath) {
+      return failClosedResponse(request, pathname, 401);
     }
 
     // If user is authenticated and trying to access auth pages, redirect to dashboard
     // Note: keep `/` public so the landing page remains visible even for authenticated users.
     // Allow `/register` and `/register/hr` when `?invite=` is present so invited HR users can view/accept an invite link.
     const hasInviteToken = request.nextUrl.searchParams.has("invite");
-    if (user && (pathname === "/login" || ((pathname === "/register" || pathname === "/register/hr") && !hasInviteToken))) {
+    if (
+      user &&
+      (pathname === "/login" ||
+        ((pathname === "/register" || pathname === "/register/hr") && !hasInviteToken))
+    ) {
       const url = new URL("/dashboard", request.url);
       url.search = "";
       return NextResponse.redirect(url);
     }
 
+    // Edge role-based portal enforcement before RSC rendering
+    if (user) {
+      const isHrPortal = pathname === "/hr" || pathname.startsWith("/hr/");
+      const isEmployeePortal =
+        pathname === "/employee" ||
+        pathname.startsWith("/employee/") ||
+        pathname === "/employees" ||
+        pathname.startsWith("/employees/");
+      const isApplicantPortal = pathname === "/applicant" || pathname.startsWith("/applicant/");
+
+      if (isHrPortal || isEmployeePortal || isApplicantPortal) {
+        const { data: profile } = await supabase
+          .from("profiles")
+          .select("role")
+          .eq("id", user.id)
+          .maybeSingle<{ role?: string | null }>();
+
+        const role = normalizeRole(profile?.role) ?? "candidate";
+        const isHr = role === "hr_manager" || role === "admin";
+
+        if (isHrPortal && !isHr) {
+          const dest = role === "employee" ? "/employee/dashboard" : "/applicant/dashboard";
+          return NextResponse.redirect(new URL(dest, request.url));
+        }
+
+        if (isApplicantPortal && role !== "candidate") {
+          const dest = isHr ? "/hr" : "/employee/dashboard";
+          return NextResponse.redirect(new URL(dest, request.url));
+        }
+
+        if (isEmployeePortal) {
+          if (isHr) {
+            return NextResponse.redirect(new URL("/hr", request.url));
+          }
+          if (role !== "employee") {
+            // Allow candidates only if they have an active/separated employee record
+            // (EmployeeLayout handles activation & separated read-only mode)
+            const { data: empRow } = await supabase
+              .from("employees")
+              .select("id")
+              .eq("profile_id", user.id)
+              .limit(1)
+              .maybeSingle();
+
+            if (!empRow) {
+              return NextResponse.redirect(new URL("/applicant/dashboard", request.url));
+            }
+          }
+        }
+      }
+    }
+
     return supabaseResponse;
   } catch (error) {
     console.error("[Middleware] Unexpected error:", error);
-    // Allow the request to proceed even if there's an error
-    // The browser client will handle authentication
-    return supabaseResponse;
+    return publicPath ? supabaseResponse : failClosedResponse(request, pathname, 503);
   }
 }

@@ -52,18 +52,25 @@ export async function createBranchAction(formData: FormData) {
   const tenantId = ctx.tenant_id;
   if (!tenantId) throw new Error("Tenant not found");
 
-  const name = formData.get("name") as string;
-  const address = formData.get("address") as string;
-  const latitude = parseFloat(formData.get("latitude") as string);
-  const longitude = parseFloat(formData.get("longitude") as string);
-  const radius = parseFloat(formData.get("radius_meters") as string) || 200;
+  const { branchSchema } = await import("@/lib/validation/schemas");
+  const parsed = branchSchema.safeParse({
+    name: formData.get("name"),
+    address: formData.get("address") ?? "",
+    latitude: formData.get("latitude"),
+    longitude: formData.get("longitude"),
+    radius_meters: formData.get("radius_meters") || 200,
+  });
+  if (!parsed.success) {
+    throw new Error(parsed.error.issues[0]?.message ?? "Invalid branch coordinates or fields");
+  }
+  const { name, address, latitude, longitude, radius_meters: radius } = parsed.data;
 
   const { data: inserted, error } = await supabase
     .from("office_branches")
     .insert({
       tenant_id: tenantId,
       name,
-      address,
+      address: address ?? "",
       latitude,
       longitude,
       radius_meters: radius,
@@ -83,26 +90,36 @@ export async function createBranchAction(formData: FormData) {
 }
 
 export async function updateBranchAction(formData: FormData) {
-  await requireBranchSettingsPermission();
+  const ctx = await requireBranchSettingsPermission();
+  const tenantId = ctx.tenant_id;
+  if (!tenantId) throw new Error("Tenant not found");
   const supabase = await createClient();
 
-  const id = formData.get("id") as string;
-  const name = formData.get("name") as string;
-  const address = formData.get("address") as string;
-  const latitude = parseFloat(formData.get("latitude") as string);
-  const longitude = parseFloat(formData.get("longitude") as string);
-  const radius = parseFloat(formData.get("radius_meters") as string) || 200;
+  const id = String(formData.get("id") ?? "").trim();
+  const { branchSchema } = await import("@/lib/validation/schemas");
+  const parsed = branchSchema.safeParse({
+    name: formData.get("name"),
+    address: formData.get("address") ?? "",
+    latitude: formData.get("latitude"),
+    longitude: formData.get("longitude"),
+    radius_meters: formData.get("radius_meters") || 200,
+  });
+  if (!id || !parsed.success) {
+    throw new Error(parsed.error?.issues[0]?.message ?? "Invalid branch update fields");
+  }
+  const { name, address, latitude, longitude, radius_meters: radius } = parsed.data;
 
   const { data: updated, error } = await supabase
     .from("office_branches")
     .update({
       name,
-      address,
+      address: address ?? "",
       latitude,
       longitude,
       radius_meters: radius,
     })
     .eq("id", id)
+    .eq("tenant_id", tenantId)
     .select("id, tenant_id, name, address, latitude, longitude, radius_meters, is_primary")
     .single<MirrorBranchRow>();
 

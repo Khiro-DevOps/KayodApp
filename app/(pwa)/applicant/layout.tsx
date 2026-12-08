@@ -17,7 +17,7 @@ export default async function ApplicantLayout({
   } = await supabase.auth.getUser();
 
   if (!user) {
-    return <>{children}</>;
+    redirect("/login");
   }
 
   const rawMetadata = ((user as { raw_user_meta_data?: Record<string, unknown> }).raw_user_meta_data ?? {}) as Record<string, unknown>;

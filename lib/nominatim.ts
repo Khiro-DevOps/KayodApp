@@ -1,3 +1,4 @@
+const MAX_CACHE_ENTRIES = 500;
 const cache = new Map<string, unknown>();
 let lastRequestAt = 0;
 
@@ -16,6 +17,10 @@ async function nominatim(path: string, key: string) {
   });
   if (!response.ok) throw new Error(`Geocoding provider returned ${response.status}`);
   const data: unknown = await response.json();
+  if (cache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey !== undefined) cache.delete(oldestKey);
+  }
   cache.set(key, data);
   return data;
 }

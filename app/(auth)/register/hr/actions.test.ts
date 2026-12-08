@@ -173,7 +173,7 @@ describe("HR invite registration & /dev-tools profile resolution", () => {
   });
 
   it("finds invited HR users case-insensitively in /dev-tools and backfills missing tenant_id", async () => {
-    const { findAndSyncDevProfile } = await import("@/app/actions/dev-role-toggle");
+    const { findAndSyncDevProfile } = await import("@/lib/dev-profile-sync");
     const { getAdminClient } = await import("@/lib/supabase/admin");
     const admin = getAdminClient();
 

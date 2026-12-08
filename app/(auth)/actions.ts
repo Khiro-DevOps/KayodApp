@@ -11,6 +11,8 @@ import { getDefaultHrLandingPath } from "@/lib/rbac/permissions";
 import { resolveUserRoutingContext } from "@/lib/offboarding-server";
 import { safeNext } from "@/lib/safe-redirect";
 import { acceptHrInviteAtomic, registerHrWorkspaceAtomic } from "@/app/(auth)/register/hr/actions";
+import { emailSchema, loginFormSchema, signupPasswordSchema } from "@/lib/validation/schemas";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 function mapLoginErrorMessage(message: string): string {
   const normalized = message.trim().toLowerCase();
@@ -24,11 +26,34 @@ export async function login(
   _prevState: { error: string | null; success: boolean },
   formData: FormData
 ): Promise<{ error: string | null; success: boolean }> {
-  const supabase = await createClient();
-  const email = (formData.get("email") as string) ?? "";
-  const password = (formData.get("password") as string) ?? "";
+  const rawEmail = typeof formData.get("email") === "string" ? (formData.get("email") as string) : "";
+  const rawPassword = typeof formData.get("password") === "string" ? (formData.get("password") as string) : "";
   const next = (formData.get("next") as string | null) ?? null;
 
+  const parsed = loginFormSchema.safeParse({ email: rawEmail, password: rawPassword });
+  if (!parsed.success) {
+    return {
+      error: parsed.error.issues[0]?.message ?? "Please enter a valid email and password.",
+      success: false,
+    };
+  }
+
+  const { email, password } = parsed.data;
+  const ip = await getClientIp();
+  const rl = await checkRateLimit({
+    scope: "auth:login",
+    identifier: `${ip}:${email}`,
+    limit: 10,
+    windowSeconds: 900,
+  });
+  if (!rl.allowed) {
+    return {
+      error: `Too many login attempts. Please try again in ${Math.ceil(rl.retryAfterSeconds / 60)} minute(s).`,
+      success: false,
+    };
+  }
+
+  const supabase = await createClient();
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
   if (error || !data.user) {
     return {
@@ -58,18 +83,34 @@ async function saveOptionalRegistrationResume(
   fullName: string,
   resumeFile: File
 ): Promise<void> {
+  const MAX_RESUME_BYTES = 5 * 1024 * 1024;
+  if (resumeFile.size <= 0 || resumeFile.size > MAX_RESUME_BYTES) {
+    return;
+  }
+  const lowerName = resumeFile.name.toLowerCase();
+  const isPdf = resumeFile.type === "application/pdf" || lowerName.endsWith(".pdf");
+  const isTxt = resumeFile.type === "text/plain" || lowerName.endsWith(".txt");
+  if (!isPdf && !isTxt) {
+    return;
+  }
+
   const adminClient = getAdminClient();
   const bucket = getResumeBucketName();
-  const safeName = resumeFile.name.replace(/[^a-zA-Z0-9._-]/g, "_") || "resume.pdf";
+  const safeName = resumeFile.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120) || "resume.pdf";
   const storagePath = `${userId}/${Date.now()}_${safeName}`;
   const arrayBuffer = await resumeFile.arrayBuffer();
+  const bytes = new Uint8Array(arrayBuffer);
+
+  if (isPdf && (bytes.length < 4 || Buffer.from(bytes.subarray(0, 4)).toString("ascii") !== "%PDF")) {
+    return;
+  }
 
   let extractedText = "";
   try {
-    if (resumeFile.type === "application/pdf" || safeName.toLowerCase().endsWith(".pdf")) {
-      const { text } = await extractText(new Uint8Array(arrayBuffer), { mergePages: true });
+    if (isPdf) {
+      const { text } = await extractText(bytes, { mergePages: true });
       extractedText = text ?? "";
-    } else if (resumeFile.type.startsWith("text/") || safeName.toLowerCase().endsWith(".txt")) {
+    } else if (isTxt) {
       extractedText = new TextDecoder().decode(arrayBuffer);
     }
   } catch (extractErr) {
@@ -81,7 +122,7 @@ async function saveOptionalRegistrationResume(
     const { error: uploadError } = await adminClient.storage
       .from(bucket)
       .upload(storagePath, Buffer.from(arrayBuffer), {
-        contentType: resumeFile.type || "application/pdf",
+        contentType: isPdf ? "application/pdf" : "text/plain",
         upsert: false,
       });
 
@@ -119,43 +160,59 @@ export async function register(
 ): Promise<{ error: string | null; success: boolean }> {
   const supabase = await createClient();
 
-  const email = getStringField(formData, "email");
-  const password = getStringField(formData, "password");
-  const role = getStringField(formData, "role") || "candidate";
-  const firstName = getStringField(formData, "first_name");
-  const lastName = getStringField(formData, "last_name");
-  const phone = getStringField(formData, "phone");
-  const dob = getStringField(formData, "date_of_birth");
-  const age = getStringField(formData, "age");
-  const gender = getStringField(formData, "gender") || null;
-  const civilStatus = getStringField(formData, "civil_status") || null;
-  const address = getStringField(formData, "address");
-  const city = getStringField(formData, "city");
-  const country = getStringField(formData, "country") || "Philippines";
-  const provinceId = getStringField(formData, "province_id") || null;
-  const cityId = getStringField(formData, "city_id") || null;
-  const workSetup = getStringField(formData, "work_setup") || null;
+  const ip = await getClientIp();
+  const rl = await checkRateLimit({
+    scope: "auth:register",
+    identifier: ip,
+    limit: 10,
+    windowSeconds: 3600,
+  });
+  if (!rl.allowed) {
+    return { error: "Too many registration attempts. Please try again later.", success: false };
+  }
+
+  const emailParsed = emailSchema.safeParse(getStringField(formData, "email"));
+  if (!emailParsed.success) {
+    return { error: emailParsed.error.issues[0]?.message ?? "Please enter a valid email address.", success: false };
+  }
+  const email = emailParsed.data;
+
+  const rawPassword = typeof formData.get("password") === "string" ? (formData.get("password") as string) : "";
+  const passwordParsed = signupPasswordSchema.safeParse(rawPassword);
+  if (!passwordParsed.success) {
+    return { error: passwordParsed.error.issues[0]?.message ?? "Password must be 8 to 72 characters.", success: false };
+  }
+  const password = passwordParsed.data;
+
+  // Explicitly whitelist self-registration role — never allow arbitrary role injection
+  const rawRole = getStringField(formData, "role").toLowerCase();
+  const role = rawRole === "hr_manager" ? "hr_manager" : "candidate";
+
+  const firstName = getStringField(formData, "first_name").slice(0, 100);
+  const lastName = getStringField(formData, "last_name").slice(0, 100);
+  const phone = getStringField(formData, "phone").slice(0, 30);
+  const dob = getStringField(formData, "date_of_birth").slice(0, 20);
+  const age = getStringField(formData, "age").slice(0, 5);
+  const gender = getStringField(formData, "gender").slice(0, 40) || null;
+  const civilStatus = getStringField(formData, "civil_status").slice(0, 40) || null;
+  const address = getStringField(formData, "address").slice(0, 300);
+  const city = getStringField(formData, "city").slice(0, 120);
+  const country = getStringField(formData, "country").slice(0, 100) || "Philippines";
+  const provinceId = getStringField(formData, "province_id").slice(0, 64) || null;
+  const cityId = getStringField(formData, "city_id").slice(0, 64) || null;
+  const workSetup = getStringField(formData, "work_setup").slice(0, 40) || null;
   const privacyConsent = getStringField(formData, "privacy_consent");
-  const privacyConsentVersion = getStringField(formData, "privacy_consent_version") || "v1.0";
+  const privacyConsentVersion = getStringField(formData, "privacy_consent_version").slice(0, 32) || "v1.0";
   const privacyConsentedAt =
-    getStringField(formData, "privacy_consented_at") || new Date().toISOString();
-  const tenantName = getStringField(formData, "tenant_name") || getStringField(formData, "companyName");
-  const industry = getStringField(formData, "industry") || null;
-  const companySize = getStringField(formData, "company_size") || getStringField(formData, "companySize") || null;
-  const rawPlan = formData.get("plan") as string | null;
+    getStringField(formData, "privacy_consented_at").slice(0, 40) || new Date().toISOString();
+  const tenantName = (getStringField(formData, "tenant_name") || getStringField(formData, "companyName")).slice(0, 150);
+  const industry = getStringField(formData, "industry").slice(0, 120) || null;
+  const companySize = (getStringField(formData, "company_size") || getStringField(formData, "companySize")).slice(0, 60) || null;
   const next = getStringField(formData, "next") || null;
   const resumeFile = formData.get("resume_file");
 
   if (!firstName || !lastName) {
     return { error: "First name and last name are required.", success: false };
-  }
-
-  if (!email || !password) {
-    return { error: "Email and password are required.", success: false };
-  }
-
-  if (password.length < 8) {
-    return { error: "Password must be at least 8 characters.", success: false };
   }
 
   if (role === "candidate" && dob) {
@@ -177,7 +234,8 @@ export async function register(
     return { error: "Please accept the Privacy Notice to create an account.", success: false };
   }
 
-  const plan: SubscriptionPlan = isSubscriptionPlan(rawPlan) ? rawPlan : "starter";
+  // Always provision self-serve signups on starter tier; paid upgrades require verified billing
+  const plan: SubscriptionPlan = "starter";
   const inviteToken = getStringField(formData, "invite_token") || getStringField(formData, "invite");
   const safeRedirectTarget = safeNext(next, role);
 

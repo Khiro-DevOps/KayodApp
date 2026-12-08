@@ -11,7 +11,7 @@ async function authorized() {
 
 export async function GET(request: Request) {
   if (!await authorized()) return Response.json({ error: "Unauthorized" }, { status: 401 });
-  const query = new URL(request.url).searchParams.get("q")?.trim() ?? "";
+  const query = new URL(request.url).searchParams.get("q")?.trim().slice(0, 200) ?? "";
   if (query.length < 3) return Response.json({ data: [] });
-  try { return Response.json({ data: await searchNominatim(query) }); } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "Geocoding failed" }, { status: 502 }); }
+  try { return Response.json({ data: await searchNominatim(query) }); } catch { return Response.json({ error: "Geocoding failed" }, { status: 502 }); }
 }

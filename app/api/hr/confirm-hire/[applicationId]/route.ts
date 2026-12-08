@@ -228,10 +228,11 @@ export async function POST(_request: NextRequest, ctx: unknown) {
     const canConfirmHire = hrSession
       ? canHr(hrSession.hr_role, "hires:confirm", hrSession.is_tenant_owner)
       : false;
-    const sameTenant =
-      !actorProfile?.tenant_id ||
-      !jobPosting?.tenant_id ||
-      actorProfile.tenant_id === jobPosting.tenant_id;
+    const sameTenant = Boolean(
+      actorProfile?.tenant_id &&
+        jobPosting?.tenant_id &&
+        actorProfile.tenant_id === jobPosting.tenant_id
+    );
 
     if (!isHrRole || !canConfirmHire || !sameTenant) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });

@@ -118,12 +118,12 @@ export async function fileLeaveRequest(formData: FormData) {
     }
   }
 
-  const leaveType = String(formData.get("leave_type") ?? "").trim();
+  const leaveType = String(formData.get("leave_type") ?? "").trim().slice(0, 60);
   const startDate = String(formData.get("start_date") ?? "").trim();
   const endDate = String(formData.get("end_date") ?? "").trim();
-  const reason = (formData.get("reason") as string | null)?.trim() || null;
+  const reason = (formData.get("reason") as string | null)?.trim().slice(0, 1000) || null;
 
-  if (!leaveType || !startDate || !endDate) {
+  if (!leaveType || !/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
     redirect("/employee/leaves/new?error=All+fields+are+required");
   }
 
@@ -132,7 +132,7 @@ export async function fileLeaveRequest(formData: FormData) {
   }
 
   const requestedDays = diffCalendarDaysInclusive(startDate, endDate);
-  if (requestedDays <= 0 || Number.isNaN(requestedDays)) {
+  if (requestedDays <= 0 || requestedDays > 365 || Number.isNaN(requestedDays)) {
     redirect("/employee/leaves/new?error=Invalid+date+range");
   }
 

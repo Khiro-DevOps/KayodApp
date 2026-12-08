@@ -15,13 +15,17 @@ export async function updateEmployeeLocationAction(formData: FormData) {
     throw new Error("Forbidden: insufficient HR permissions");
   }
 
+  if (!ctx.tenant_id) {
+    throw new Error("Forbidden: missing tenant scope");
+  }
+
   const admin = getAdminClient();
 
-  const employeeId = formData.get("employee_id") as string;
+  const employeeId = String(formData.get("employee_id") ?? "").trim();
   const workMode = formData.get("work_mode") as WorkSetup;
   const workLocationId = (formData.get("work_location_id") as string) || null;
   const rawDepartmentId = ((formData.get("department_id") as string) || "").trim();
-  const newDepartmentName = ((formData.get("new_department_name") as string) || "").trim();
+  const newDepartmentName = ((formData.get("new_department_name") as string) || "").trim().slice(0, 120);
 
   let resolvedDepartmentId: string | null =
     rawDepartmentId && rawDepartmentId !== "__new__" ? rawDepartmentId : null;
@@ -70,6 +74,7 @@ export async function updateEmployeeLocationAction(formData: FormData) {
       updated_at: new Date().toISOString(),
     })
     .eq("id", employeeId)
+    .eq("tenant_id", ctx.tenant_id)
     .select("profile_id")
     .maybeSingle<{ profile_id: string | null }>();
 

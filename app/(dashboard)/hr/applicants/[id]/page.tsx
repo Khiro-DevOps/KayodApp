@@ -72,12 +72,12 @@ export default async function HRApplicantDetailPage({
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const authRole = (user.user_metadata?.role) as string | undefined;
-  const { data: profile } = await supabase
-    .from("profiles").select("role").eq("id", user.id).single<Pick<Profile, "role">>();
-
-  const role = effectiveRole(profile?.role, authRole);
-  if (!isHRRole(role)) redirect("/dashboard");
+  const { getHrSessionContext } = await import("@/lib/rbac/server");
+  const { canHr } = await import("@/lib/rbac/permissions");
+  const hrCtx = await getHrSessionContext();
+  if (!hrCtx || !canHr(hrCtx.hr_role, "ats:view", hrCtx.is_tenant_owner)) {
+    redirect("/hr");
+  }
 
   // Note: We are using the Job Split View here as requested by the user for the detail route.
   

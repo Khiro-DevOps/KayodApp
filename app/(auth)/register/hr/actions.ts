@@ -121,18 +121,17 @@ export async function registerHrWorkspaceAtomic(input: {
   plan?: string | null;
   logoUrl?: string | null;
 }): Promise<HrOnboardingActionResult> {
-  const companyName = input.companyName.trim();
-  const firstName = input.firstName.trim();
-  const lastName = input.lastName.trim();
+  const companyName = input.companyName.trim().slice(0, 150);
+  const firstName = input.firstName.trim().slice(0, 100);
+  const lastName = input.lastName.trim().slice(0, 100);
   const email = input.email.trim().toLowerCase();
   const password = input.password;
-  const phone = (input.phone ?? "").trim();
-  const industry = (input.industry ?? "").trim() || null;
-  const companySize = (input.companySize ?? "").trim() || null;
-  const address = (input.address ?? "").trim() || null;
-  const plan: SubscriptionPlan = isSubscriptionPlan(input.plan ?? null)
-    ? (input.plan as SubscriptionPlan)
-    : "starter";
+  const phone = (input.phone ?? "").trim().slice(0, 30);
+  const industry = (input.industry ?? "").trim().slice(0, 120) || null;
+  const companySize = (input.companySize ?? "").trim().slice(0, 60) || null;
+  const address = (input.address ?? "").trim().slice(0, 300) || null;
+  // Always start self-serve workspaces on starter tier; paid plans require billing verification
+  const plan: SubscriptionPlan = "starter";
 
   if (!companyName) {
     return { success: false, error: "Company name is required." };
@@ -140,11 +139,11 @@ export async function registerHrWorkspaceAtomic(input: {
   if (!firstName || !lastName) {
     return { success: false, error: "First name and last name are required." };
   }
-  if (!email) {
-    return { success: false, error: "Work email is required." };
+  if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { success: false, error: "A valid work email is required." };
   }
-  if (!password || password.length < 8) {
-    return { success: false, error: "Password must be at least 8 characters." };
+  if (!password || password.length < 8 || password.length > 72) {
+    return { success: false, error: "Password must be between 8 and 72 characters." };
   }
 
   const admin = getAdminClient();

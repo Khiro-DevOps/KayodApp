@@ -99,11 +99,11 @@ const updateClearanceSchema = z.object({
 
 const computeFinalPaySchema = z.object({
   caseId: z.string().uuid("Invalid offboarding case ID."),
-  monthlyBasicSalary: z.number().min(0),
-  unpaidDaysWorked: z.number().min(0).max(366),
-  ytdBasicSalaryEarned: z.number().min(0),
-  unusedSilDays: z.number().min(0).max(60),
-  deductionsAmount: z.number().min(0).default(0),
+  monthlyBasicSalary: z.number().finite().min(0).max(100_000_000),
+  unpaidDaysWorked: z.number().finite().min(0).max(366),
+  ytdBasicSalaryEarned: z.number().finite().min(0).max(100_000_000),
+  unusedSilDays: z.number().finite().min(0).max(60),
+  deductionsAmount: z.number().finite().min(0).max(100_000_000).default(0),
   deductionNotes: z.string().trim().max(1000).optional(),
   coeIncludeCompensation: z.boolean().default(false),
 });

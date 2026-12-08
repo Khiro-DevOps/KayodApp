@@ -15,7 +15,7 @@ export const SUBSCRIPTION_TIERS: SubscriptionTier[] = [
     name: "Starter",
     price: "PHP 999/mo",
     limits: "5 listings, 50 applicants/mo",
-    features: ["Pipeline", "DocuSeal", "Applicant portal"],
+    features: ["Pipeline", "Native PDF E-Signing", "Applicant portal"],
   },
   {
     plan: "growth",

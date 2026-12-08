@@ -83,37 +83,58 @@ export async function POST(request: Request) {
       );
     }
 
-    const preQuota = await getAiResumeQuota(user.id);
-    if (preQuota.exhausted) {
+    const { checkRateLimit } = await import("@/lib/rate-limit");
+    const rl = await checkRateLimit({
+      scope: "ai:resume",
+      identifier: user.id,
+      limit: 6,
+      windowSeconds: 300,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "Too many AI resume requests. Please wait a moment and try again." },
+        { status: 429, headers: { "Retry-After": String(rl.retryAfterSeconds) } }
+      );
+    }
+
+    const { refundAiResumeGeneration } = await import("@/lib/resume-quota");
+    const reservation = await consumeAiResumeGeneration(user.id);
+    if (!reservation.allowed) {
       return NextResponse.json(
         {
           error:
             "You have reached your 3 AI-assisted resume generations limit. You can still upload your own static PDF resume directly anytime.",
           code: "AI_QUOTA_EXCEEDED",
-          aiQuota: preQuota,
+          aiQuota: reservation.quota,
         },
         { status: 429 }
       );
     }
 
-    const { sections: draftSections, model, usedFallback } =
-      await generateResumeSectionsWithFallback({
-        fullName: (body.fullName ?? "").trim() || "Candidate",
-        credentialTitle: body.credentialTitle?.trim(),
-        email: (body.email ?? "").trim() || user.email || "",
-        phone: (body.phone ?? "").trim(),
-        location: (body.location ?? "").trim(),
-        summary: summary || "Dedicated professional seeking to contribute skills and experience.",
-        experience,
-        experienceEntries: body.experienceEntries,
-        isFreshGraduate: body.isFreshGraduate,
-        academicAchievements: academicAchievements || undefined,
-        capstone: body.capstone,
-        ojt: body.ojt,
-        education,
-        skills,
-        certifications: certifications || undefined,
-      });
+    let draftSections, model, usedFallback;
+    try {
+      ({ sections: draftSections, model, usedFallback } =
+        await generateResumeSectionsWithFallback({
+          fullName: (body.fullName ?? "").trim().slice(0, 120) || "Candidate",
+          credentialTitle: body.credentialTitle?.trim().slice(0, 150),
+          email: (body.email ?? "").trim().slice(0, 254) || user.email || "",
+          phone: (body.phone ?? "").trim().slice(0, 30),
+          location: (body.location ?? "").trim().slice(0, 150),
+          summary: (summary || "Dedicated professional seeking to contribute skills and experience.").slice(0, 4000),
+          experience: experience.slice(0, 12000),
+          experienceEntries: Array.isArray(body.experienceEntries) ? body.experienceEntries.slice(0, 20) : undefined,
+          isFreshGraduate: body.isFreshGraduate,
+          academicAchievements: academicAchievements?.slice(0, 4000) || undefined,
+          capstone: body.capstone,
+          ojt: body.ojt,
+          education: education.slice(0, 4000),
+          skills: skills.slice(0, 3000),
+          certifications: certifications?.slice(0, 3000) || undefined,
+        }));
+    } catch (genErr) {
+      await refundAiResumeGeneration(user.id);
+      throw genErr;
+    }
 
     // Anti-fabrication cross-check & single internal auto-repair pass (does NOT consume extra quota)
     const { resume: sections, verification } = await verifyAndRepairGeneratedResume({
@@ -123,21 +144,10 @@ export async function POST(request: Request) {
       allowAiRepair: !usedFallback,
     });
 
-    let updatedQuota = preQuota;
-    if (!usedFallback) {
-      const consumed = await consumeAiResumeGeneration(user.id);
-      if (!consumed.allowed) {
-        return NextResponse.json(
-          {
-            error:
-              "You have reached your 3 AI-assisted resume generations limit. You can still upload your own static PDF resume directly anytime.",
-            code: "AI_QUOTA_EXCEEDED",
-            aiQuota: consumed.quota,
-          },
-          { status: 429 }
-        );
-      }
-      updatedQuota = consumed.quota;
+    let updatedQuota = reservation.quota;
+    if (usedFallback) {
+      await refundAiResumeGeneration(user.id);
+      updatedQuota = await getAiResumeQuota(user.id);
     }
 
     const formatted = formatResumeSectionsToFields(sections);

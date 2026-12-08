@@ -119,6 +119,7 @@ export default function ResumePreviewModal({
             <div className="bg-white">
               <iframe
                 srcDoc={cleanHtml}
+                sandbox=""
                 className="h-[65dvh] w-full border-0 sm:h-[68vh]"
                 title={`Resume preview: ${resume.title}`}
               />

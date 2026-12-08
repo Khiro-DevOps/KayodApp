@@ -12,6 +12,8 @@ export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const lat = Number(params.get("lat"));
   const lon = Number(params.get("lon"));
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return Response.json({ error: "Invalid coordinates" }, { status: 400 });
-  try { return Response.json(await reverseNominatim(lat, lon)); } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "Geocoding failed" }, { status: 502 }); }
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+    return Response.json({ error: "Invalid coordinates" }, { status: 400 });
+  }
+  try { return Response.json(await reverseNominatim(lat, lon)); } catch { return Response.json({ error: "Geocoding failed" }, { status: 502 }); }
 }

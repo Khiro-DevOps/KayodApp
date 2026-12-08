@@ -1,26 +1,68 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { notifyTenantOfferDecisionMakers, sendNotification } from "@/lib/notifications";
 import type { NegotiationPayload } from "@/lib/types";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_NOTE_LENGTH = 2_000;
+const MAX_SALARY = 100_000_000;
 
 function normalizeIntent(intent: string | undefined) {
   return intent === "counter" || intent === "question" ? intent : null;
 }
 
-export async function POST(req: NextRequest, ctx: any) {
+export async function POST(req: NextRequest, ctx: unknown) {
   try {
-    const body = (await req.json()) as Partial<NegotiationPayload>;
-    const intent = normalizeIntent(body.intent);
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
 
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const body = (await req.json().catch(() => null)) as Partial<NegotiationPayload> | null;
+    if (!body) {
+      return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    }
+
+    const intent = normalizeIntent(body.intent);
     if (!intent) {
       return NextResponse.json({ error: "Invalid negotiation intent" }, { status: 400 });
     }
 
+    const sanitizedNote = typeof body.note === "string" ? body.note.trim() : null;
+    if (sanitizedNote && sanitizedNote.length > MAX_NOTE_LENGTH) {
+      return NextResponse.json(
+        { error: `Note must be at most ${MAX_NOTE_LENGTH} characters` },
+        { status: 400 }
+      );
+    }
+
+    let validatedCounterSalary: number | null = null;
+    if (intent === "counter" && body.counterSalary !== undefined && body.counterSalary !== null) {
+      const parsed = Number(body.counterSalary);
+      if (!Number.isFinite(parsed) || parsed < 0 || parsed > MAX_SALARY) {
+        return NextResponse.json({ error: "Invalid counter salary amount" }, { status: 400 });
+      }
+      validatedCounterSalary = parsed;
+    }
+
     // Next's route context may provide `params` directly or as a Promise.
-    const rawParams = ctx?.params;
-    const params = rawParams && typeof rawParams.then === "function" ? await rawParams : rawParams ?? {};
-    const token = params?.token as string | undefined;
+    const rawParams = (ctx as { params?: unknown })?.params;
+    const params =
+      rawParams && typeof (rawParams as Promise<unknown>).then === "function"
+        ? await (rawParams as Promise<Record<string, string | undefined>>)
+        : ((rawParams as Record<string, string | undefined> | undefined) ?? {});
+    const token = typeof params?.token === "string" ? params.token.trim() : "";
+
+    if (!UUID_RE.test(token)) {
+      return NextResponse.json({ error: "Invalid offer token" }, { status: 400 });
+    }
+
     const admin = getAdminClient();
 
     const { data: offer, error: offerError } = await admin
@@ -30,7 +72,8 @@ export async function POST(req: NextRequest, ctx: any) {
       .maybeSingle();
 
     if (offerError) {
-      return NextResponse.json({ error: offerError.message }, { status: 500 });
+      console.error("[Offer Negotiation] Offer lookup failed:", offerError.message);
+      return NextResponse.json({ error: "Failed to load offer" }, { status: 500 });
     }
 
     if (!offer) {
@@ -59,6 +102,11 @@ export async function POST(req: NextRequest, ctx: any) {
       return NextResponse.json({ error: "Application not found" }, { status: 404 });
     }
 
+    // Strictly enforce that only the offer's candidate may submit a negotiation
+    if (application.candidate_id !== user.id) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     let hrRecipientId: string | null = offer.hr_id ?? null;
 
     if (!hrRecipientId) {
@@ -68,26 +116,29 @@ export async function POST(req: NextRequest, ctx: any) {
         .eq("id", offer.application_id)
         .maybeSingle();
 
-      const createdBy = (jobPosting as any)?.job_postings?.created_by ?? null;
-      hrRecipientId = createdBy;
+      const jpRel = (jobPosting as { job_postings?: { created_by?: string | null } | null } | null)?.job_postings;
+      hrRecipientId = jpRel?.created_by ?? null;
     }
 
     const [candidateResult, existingNegotiationResult] = await Promise.all([
       admin
         .from("profiles")
         .select("first_name, last_name")
-        .eq("id", application.candidate_id)
+        .eq("id", user.id)
         .maybeSingle(),
       admin
         .from("job_offer_negotiations")
         .insert({
           offer_id: offer.id,
           application_id: offer.application_id,
-          initiator_id: application.candidate_id,
+          initiator_id: user.id,
           initiator_role: "applicant",
           target_field: intent === "counter" ? "salary" : "question",
-          requested_value: intent === "counter" ? { counterSalary: body.counterSalary ?? null } : { question: body.note ?? null },
-          comments: body.note ?? null,
+          requested_value:
+            intent === "counter"
+              ? { counterSalary: validatedCounterSalary }
+              : { question: sanitizedNote },
+          comments: sanitizedNote,
           status: "pending",
         })
         .select("id")
@@ -95,7 +146,8 @@ export async function POST(req: NextRequest, ctx: any) {
     ]);
 
     if (existingNegotiationResult.error) {
-      return NextResponse.json({ error: existingNegotiationResult.error.message }, { status: 500 });
+      console.error("[Offer Negotiation] Insert failed:", existingNegotiationResult.error.message);
+      return NextResponse.json({ error: "Failed to submit negotiation" }, { status: 500 });
     }
 
     const { error: updateError } = await admin
@@ -107,7 +159,8 @@ export async function POST(req: NextRequest, ctx: any) {
       .eq("id", offer.id);
 
     if (updateError) {
-      return NextResponse.json({ error: updateError.message }, { status: 500 });
+      console.error("[Offer Negotiation] Status update failed:", updateError.message);
+      return NextResponse.json({ error: "Failed to update offer status" }, { status: 500 });
     }
 
     const candidateName = [candidateResult.data?.first_name, candidateResult.data?.last_name].filter(Boolean).join(" ") || "The candidate";

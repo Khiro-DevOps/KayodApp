@@ -3040,15 +3040,41 @@ export async function getJobOfferContractUrlAction(params: {
       admin
         .from("job_applications")
         .select(
-          "id, applicant_id, job_id, profiles!job_applications_applicant_id_fkey(first_name, last_name, email, address, city)"
+          "id, applicant_id, job_id, tenant_id, profiles!job_applications_applicant_id_fkey(first_name, last_name, email, address, city)"
         )
         .eq("id", applicationId)
         .maybeSingle(),
     ]);
 
-    const isHrViewer = ["hr", "hr_manager", "admin"].includes(
-      String(viewerProfile?.role ?? "")
-    );
+    let offerTenantId: string | null =
+      (typeof offerRow.tenant_id === "string" && offerRow.tenant_id.trim()) ||
+      (typeof (application as { tenant_id?: unknown } | null)?.tenant_id === "string" &&
+        String((application as { tenant_id?: unknown }).tenant_id).trim()) ||
+      null;
+
+    if (!offerTenantId) {
+      const resolvedJobId =
+        (typeof offerRow.job_id === "string" && offerRow.job_id.trim()) ||
+        (typeof offerRow.job_posting_id === "string" && offerRow.job_posting_id.trim()) ||
+        (typeof application?.job_id === "string" && application.job_id.trim()) ||
+        null;
+      if (resolvedJobId) {
+        const { data: jobRow } = await admin
+          .from("job_postings")
+          .select("tenant_id")
+          .eq("id", resolvedJobId)
+          .maybeSingle<{ tenant_id?: string | null }>();
+        offerTenantId = jobRow?.tenant_id?.trim() || null;
+      }
+    }
+
+    const isHrViewer =
+      ["hr", "hr_manager", "admin"].includes(String(viewerProfile?.role ?? "")) &&
+      Boolean(
+        viewerProfile?.tenant_id &&
+          offerTenantId &&
+          viewerProfile.tenant_id === offerTenantId
+      );
     const isCandidateViewer =
       Boolean(application?.applicant_id) &&
       application?.applicant_id === user.id;

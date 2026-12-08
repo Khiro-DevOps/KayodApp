@@ -1,10 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { acceptAndSignJobOfferAction } from "@/app/actions/offers";
-import { markOfferSigned } from "@/lib/offer-lifecycle";
-import { getAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-
-const HR_ROLES = new Set(["hr_manager", "admin", "hr"]);
 
 export async function POST(req: NextRequest, ctx: unknown) {
   try {
@@ -22,7 +18,7 @@ export async function POST(req: NextRequest, ctx: unknown) {
       rawParams && typeof (rawParams as Promise<unknown>).then === "function"
         ? await (rawParams as Promise<Record<string, string | undefined>>)
         : ((rawParams as Record<string, string | undefined> | undefined) ?? {});
-    const jobOfferId = params?.jobOfferId;
+    const jobOfferId = params?.jobOfferId?.trim();
 
     if (!jobOfferId) {
       return NextResponse.json({ error: "Missing jobOfferId" }, { status: 400 });
@@ -33,78 +29,39 @@ export async function POST(req: NextRequest, ctx: unknown) {
       ra8792Attested?: boolean;
     } | null;
 
-    if (body?.signatureDataUrl) {
-      const signRes = await acceptAndSignJobOfferAction({
-        offerIdOrApplicationId: jobOfferId,
-        signatureDataUrl: body.signatureDataUrl,
-        ra8792Attested: body.ra8792Attested !== false,
-      });
-
-      if (!signRes.success) {
-        return NextResponse.json(
-          { error: signRes.error || "Failed to e-sign contract" },
-          { status: 400 }
-        );
-      }
-
-      return NextResponse.json({
-        success: true,
-        changed: true,
-        signedContractPdfPath: signRes.signedContractPdfPath,
-        signedContractSha256: signRes.signedContractSha256,
-      });
+    if (!body?.signatureDataUrl || typeof body.signatureDataUrl !== "string") {
+      return NextResponse.json(
+        { error: "Electronic signature is required to sign this offer" },
+        { status: 400 }
+      );
     }
 
-    const admin = getAdminClient();
-    const { data: offer, error: offerError } = await admin
-      .from("job_offers")
-      .select("id, application_id, status")
-      .eq("id", jobOfferId)
-      .maybeSingle();
-
-    if (offerError) {
-      return NextResponse.json({ error: offerError.message }, { status: 500 });
-    }
-    if (!offer) {
-      return NextResponse.json({ error: "Job offer not found" }, { status: 404 });
+    if (body.ra8792Attested !== true) {
+      return NextResponse.json(
+        { error: "RA 8792 electronic signature attestation is required" },
+        { status: 400 }
+      );
     }
 
-    const [{ data: profile }, { data: application }] = await Promise.all([
-      admin.from("profiles").select("role").eq("id", user.id).maybeSingle(),
-      offer.application_id
-        ? admin
-            .from("job_applications")
-            .select("id, applicant_id")
-            .eq("id", offer.application_id)
-            .maybeSingle()
-        : Promise.resolve({ data: null }),
-    ]);
-
-    const isHr = HR_ROLES.has(String(profile?.role ?? ""));
-    const isApplicant = Boolean(
-      application?.applicant_id && application.applicant_id === user.id
-    );
-
-    if (!isHr && !isApplicant) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-
-    const normalizedStatus = String(offer.status ?? "").toUpperCase();
-    if (["SIGNED", "HIRED", "HIRE_CONFIRMED"].includes(normalizedStatus)) {
-      return NextResponse.json({ success: true, alreadySigned: true });
-    }
-
-    const result = await markOfferSigned({
-      applicationId: offer.application_id,
-      offerId: offer.id,
-      source: "sign_route",
+    const signRes = await acceptAndSignJobOfferAction({
+      offerIdOrApplicationId: jobOfferId,
+      signatureDataUrl: body.signatureDataUrl,
+      ra8792Attested: true,
     });
 
-    if (result.error) {
-      return NextResponse.json({ error: result.error }, { status: 500 });
+    if (!signRes.success) {
+      return NextResponse.json(
+        { error: signRes.error || "Failed to e-sign contract" },
+        { status: 400 }
+      );
     }
 
-    return NextResponse.json({ success: true, changed: result.changed });
+    return NextResponse.json({
+      success: true,
+      changed: true,
+      signedContractPdfPath: signRes.signedContractPdfPath,
+      signedContractSha256: signRes.signedContractSha256,
+    });
   } catch (error) {
     console.error("[Job Offer Sign] Failed to update signing status:", error);
     return NextResponse.json(

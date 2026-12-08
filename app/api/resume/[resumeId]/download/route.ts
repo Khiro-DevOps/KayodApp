@@ -31,17 +31,38 @@ export async function GET(
       return NextResponse.json({ error: "Resume not found" }, { status: 404 });
     }
 
-    // Verify access: candidate owner or HR role
+    // Verify access: candidate owner or same-tenant HR role
     if (resume.candidate_id !== user.id) {
       const { data: profile } = await admin
         .from("profiles")
-        .select("role")
+        .select("role, tenant_id")
         .eq("id", user.id)
-        .maybeSingle<{ role: string | null }>();
-      const rawMeta = (user.user_metadata ?? {}) as Record<string, unknown>;
-      const role = effectiveRole(profile?.role, rawMeta.role as string | undefined);
-      if (!isHRRole(role)) {
+        .maybeSingle<{ role: string | null; tenant_id: string | null }>();
+
+      if (!isHRRole(profile?.role) || !profile?.tenant_id) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+
+      const { data: tenantApp } = await admin
+        .from("job_applications")
+        .select("id")
+        .eq("applicant_id", resume.candidate_id)
+        .eq("tenant_id", profile.tenant_id)
+        .limit(1)
+        .maybeSingle();
+
+      if (!tenantApp) {
+        const { data: legacyApp } = await admin
+          .from("applications")
+          .select("id, job_postings!inner(tenant_id)")
+          .eq("candidate_id", resume.candidate_id)
+          .eq("job_postings.tenant_id", profile.tenant_id)
+          .limit(1)
+          .maybeSingle();
+
+        if (!legacyApp) {
+          return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+        }
       }
     }
 

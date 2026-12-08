@@ -300,7 +300,7 @@ export interface Interview {
   // In-person
   location_address: string | null;
   location_notes: string | null;
-  // Online — Jitsi Meet
+  // Online — Native WebRTC
   video_room_url: string | null;
   video_room_name: string | null;
   video_provider: string | null;

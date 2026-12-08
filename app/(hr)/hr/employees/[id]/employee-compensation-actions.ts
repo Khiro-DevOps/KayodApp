@@ -23,6 +23,10 @@ export async function updateEmployeeCompensationAction(formData: FormData): Prom
     return { ok: false, success: false, error: "Forbidden: insufficient HR permissions" };
   }
 
+  if (!ctx.tenant_id) {
+    return { ok: false, success: false, error: "Forbidden: missing tenant scope" };
+  }
+
   const admin = getAdminClient();
 
   const employeeId = String(formData.get("employee_id") ?? "").trim();
@@ -35,16 +39,18 @@ export async function updateEmployeeCompensationAction(formData: FormData): Prom
       ? rawFreq
       : "monthly";
 
+  const MAX_COMPENSATION = 100_000_000;
+
   if (!employeeId) {
     return { ok: false, success: false, error: "Missing employee ID" };
   }
-  if (!Number.isFinite(rawSalary) || rawSalary < 0) {
+  if (!Number.isFinite(rawSalary) || rawSalary < 0 || rawSalary > MAX_COMPENSATION) {
     return { ok: false, success: false, error: "Base salary must be a valid non-negative number" };
   }
-  if (!Number.isFinite(rawAllowance) || rawAllowance < 0) {
+  if (!Number.isFinite(rawAllowance) || rawAllowance < 0 || rawAllowance > MAX_COMPENSATION) {
     return { ok: false, success: false, error: "Monthly allowance must be a valid non-negative number" };
   }
-  if (!Number.isFinite(rawIncentive) || rawIncentive < 0) {
+  if (!Number.isFinite(rawIncentive) || rawIncentive < 0 || rawIncentive > MAX_COMPENSATION) {
     return { ok: false, success: false, error: "Attendance incentive must be a valid non-negative number" };
   }
 
@@ -52,10 +58,11 @@ export async function updateEmployeeCompensationAction(formData: FormData): Prom
     .from("employees")
     .select("id")
     .eq("id", employeeId)
+    .eq("tenant_id", ctx.tenant_id)
     .maybeSingle();
 
   if (fetchErr) {
-    return { ok: false, success: false, error: fetchErr.message };
+    return { ok: false, success: false, error: "Failed to load employee" };
   }
   if (!targetEmp) {
     return { ok: false, success: false, error: "Employee not found" };
@@ -70,7 +77,8 @@ export async function updateEmployeeCompensationAction(formData: FormData): Prom
       attendance_incentive: rawIncentive,
       updated_at: new Date().toISOString(),
     })
-    .eq("id", employeeId);
+    .eq("id", employeeId)
+    .eq("tenant_id", ctx.tenant_id);
 
   let warning: string | undefined;
 
@@ -92,23 +100,25 @@ export async function updateEmployeeCompensationAction(formData: FormData): Prom
           pay_frequency: payFrequency,
           updated_at: new Date().toISOString(),
         })
-        .eq("id", employeeId);
+        .eq("id", employeeId)
+        .eq("tenant_id", ctx.tenant_id);
 
       if (!fallbackFreqErr) {
-        warning = `Saved base_salary & pay_frequency (allowance/incentive columns skipped: ${updateErr.message})`;
+        warning = "Saved base salary & pay frequency (optional compensation columns skipped)";
       } else {
         const { error: retryErr } = await admin
           .from("employees")
           .update({ base_salary: rawSalary })
-          .eq("id", employeeId);
+          .eq("id", employeeId)
+          .eq("tenant_id", ctx.tenant_id);
 
         if (retryErr) {
-          return { ok: false, success: false, error: retryErr.message };
+          return { ok: false, success: false, error: "Failed to save compensation" };
         }
-        warning = `Saved base_salary (extra compensation fields skipped: ${updateErr.message})`;
+        warning = "Saved base salary (optional compensation fields skipped)";
       }
     } else {
-      return { ok: false, success: false, error: updateErr.message };
+      return { ok: false, success: false, error: "Failed to save compensation" };
     }
   }
 

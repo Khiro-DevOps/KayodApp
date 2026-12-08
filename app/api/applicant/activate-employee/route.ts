@@ -16,18 +16,13 @@ export async function GET(req: NextRequest) {
 
   const admin = getAdminClient();
 
-  const [{ data: employeeRow }, { data: hiredAppRow }, { data: profileRow }] =
+  const [{ data: employeeRow }, { data: profileRow }] =
     await Promise.all([
       admin
         .from("employees")
-        .select("id, tenant_id")
+        .select("id, tenant_id, employment_status")
         .eq("profile_id", user.id)
-        .maybeSingle(),
-      admin
-        .from("job_applications")
-        .select("id")
-        .eq("applicant_id", user.id)
-        .eq("status", "hired")
+        .in("employment_status", ["active", "probationary", "offboarding"])
         .limit(1)
         .maybeSingle(),
       admin
@@ -37,7 +32,7 @@ export async function GET(req: NextRequest) {
         .maybeSingle(),
     ]);
 
-  if (!employeeRow && !hiredAppRow) {
+  if (!employeeRow) {
     return NextResponse.redirect(new URL("/applicant/applications", req.url));
   }
 

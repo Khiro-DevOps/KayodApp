@@ -68,8 +68,7 @@ export async function reviewAttendanceCorrectionAction(
     .eq("id", user.id)
     .maybeSingle<{ role: string | null; tenant_id: string | null }>();
 
-  const role = effectiveRole(actorProfile?.role, authRole);
-  if (!isHRRole(role)) {
+  if (!isHRRole(actorProfile?.role) || !actorProfile?.tenant_id) {
     return { success: false, error: "HR authorization required." };
   }
 
@@ -98,6 +97,10 @@ export async function reviewAttendanceCorrectionAction(
       shift_start: string | null;
       work_mode: string | null;
     }>();
+
+  if (!emp?.tenant_id || emp.tenant_id !== actorProfile.tenant_id) {
+    return { success: false, error: "Forbidden: cross-tenant access denied." };
+  }
 
   if (!emp) {
     return { success: false, error: "Employee record not found." };
@@ -307,12 +310,11 @@ export async function reviewOvertimeRequestAction(
 
   const { data: actorProfile } = await admin
     .from("profiles")
-    .select("role")
+    .select("role, tenant_id")
     .eq("id", user.id)
-    .maybeSingle<{ role: string | null }>();
+    .maybeSingle<{ role: string | null; tenant_id: string | null }>();
 
-  const role = effectiveRole(actorProfile?.role, authRole);
-  if (!isHRRole(role)) {
+  if (!isHRRole(actorProfile?.role) || !actorProfile?.tenant_id) {
     return { success: false, error: "HR authorization required." };
   }
 
@@ -332,6 +334,16 @@ export async function reviewOvertimeRequestAction(
 
   if (!otRow) {
     return { success: false, error: "Overtime request not found." };
+  }
+
+  const { data: otEmp } = await admin
+    .from("employees")
+    .select("tenant_id")
+    .eq("id", otRow.employee_id)
+    .maybeSingle<{ tenant_id: string | null }>();
+
+  if (!otEmp?.tenant_id || otEmp.tenant_id !== actorProfile.tenant_id) {
+    return { success: false, error: "Forbidden: cross-tenant access denied." };
   }
   if (!["pending", "pending_hr", "pending_supervisor"].includes(otRow.status)) {
     return { success: false, error: `Overtime request is already ${otRow.status}.` };
@@ -529,12 +541,11 @@ export async function createPreApprovedOvertimeAction(
 
   const { data: actorProfile } = await admin
     .from("profiles")
-    .select("role")
+    .select("role, tenant_id")
     .eq("id", user.id)
-    .maybeSingle<{ role: string | null }>();
+    .maybeSingle<{ role: string | null; tenant_id: string | null }>();
 
-  const role = effectiveRole(actorProfile?.role, authRole);
-  if (!isHRRole(role)) {
+  if (!isHRRole(actorProfile?.role) || !actorProfile?.tenant_id) {
     return { success: false, error: "HR authorization required." };
   }
 
@@ -549,17 +560,24 @@ export async function createPreApprovedOvertimeAction(
   if (!workDate || !/^\d{4}-\d{2}-\d{2}$/.test(workDate)) {
     return { success: false, error: "Please select a valid work date." };
   }
-  if (!startTime || !endTime || endTime <= startTime) {
-    return { success: false, error: "End time must be after start time." };
+  if (
+    !startTime ||
+    !endTime ||
+    !/^\d{2}:\d{2}(:\d{2})?$/.test(startTime) ||
+    !/^\d{2}:\d{2}(:\d{2})?$/.test(endTime) ||
+    endTime <= startTime
+  ) {
+    return { success: false, error: "End time must be after start time (HH:MM)." };
   }
-  if (!reason || reason.length < 5) {
-    return { success: false, error: "Please provide a reason (at least 5 characters)." };
+  if (!reason || reason.length < 5 || reason.length > 1000) {
+    return { success: false, error: "Please provide a reason (5 to 1000 characters)." };
   }
 
   const { data: emp } = await admin
     .from("employees")
     .select("id, tenant_id, profile_id")
     .eq("id", payload.employeeId)
+    .eq("tenant_id", actorProfile.tenant_id)
     .maybeSingle<{ id: string; tenant_id: string | null; profile_id: string | null }>();
 
   if (!emp) {
@@ -632,8 +650,7 @@ export async function reviewWorkModeRequestAction(payload: {
     .eq("id", user.id)
     .maybeSingle<{ role: string | null; tenant_id: string | null }>();
 
-  const role = effectiveRole(actorProfile?.role, authRole);
-  if (!isHRRole(role)) {
+  if (!isHRRole(actorProfile?.role) || !actorProfile?.tenant_id) {
     return { success: false, error: "HR authorization required." };
   }
 
@@ -654,7 +671,7 @@ export async function reviewWorkModeRequestAction(payload: {
   if (!reqRow) {
     return { success: false, error: "Work mode request not found." };
   }
-  if (actorProfile?.tenant_id && reqRow.tenant_id !== actorProfile.tenant_id) {
+  if (!reqRow.tenant_id || reqRow.tenant_id !== actorProfile.tenant_id) {
     return { success: false, error: "Forbidden: cross-tenant access denied." };
   }
   if (!["pending_hr", "pending_supervisor"].includes(reqRow.status)) {
@@ -662,7 +679,7 @@ export async function reviewWorkModeRequestAction(payload: {
   }
 
   const nowIso = new Date().toISOString();
-  const cleanNotes = payload.reviewerRemarks?.trim() || null;
+  const cleanNotes = payload.reviewerRemarks?.trim().slice(0, 1000) || null;
 
   const { error: updateErr } = await admin
     .from("work_mode_requests")
@@ -754,13 +771,7 @@ export async function resolveShortLunchAction(
     .eq("id", user.id)
     .maybeSingle<{ role?: string | null; tenant_id?: string | null }>();
 
-  const authRole =
-    (user.app_metadata?.role as string | undefined) ??
-    (user.user_metadata?.role as string | undefined) ??
-    null;
-
-  const role = effectiveRole(actorProfile?.role, authRole);
-  if (!isHRRole(role)) {
+  if (!isHRRole(actorProfile?.role) || !actorProfile?.tenant_id) {
     return { success: false, error: "HR authorization required." };
   }
 
@@ -777,11 +788,7 @@ export async function resolveShortLunchAction(
   if (!logRow) {
     return { success: false, error: "Attendance log not found." };
   }
-  if (
-    actorProfile?.tenant_id &&
-    logRow.tenant_id &&
-    actorProfile.tenant_id !== logRow.tenant_id
-  ) {
+  if (!logRow.tenant_id || actorProfile.tenant_id !== logRow.tenant_id) {
     return { success: false, error: "Cross-tenant access denied." };
   }
 

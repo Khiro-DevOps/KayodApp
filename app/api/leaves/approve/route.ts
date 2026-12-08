@@ -1,5 +1,6 @@
-import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
+import { getHrSessionContext } from "@/lib/rbac/server";
+import { canHr } from "@/lib/rbac/permissions";
 import { syncApprovedLeaveToSchedules } from "@/lib/leave-schedule-sync";
 import {
   POOL_DEDUCTIBLE_LEDGER_TYPES,
@@ -10,38 +11,32 @@ import { sendNotification } from "@/lib/notifications";
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 
-const HR_ALLOWED_ROLES = ["hr", "hr_manager", "admin"];
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function POST(request: Request) {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
+  const hrCtx = await getHrSessionContext();
+  if (!hrCtx) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  // Verify user is HR
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .single();
-
-  if (!profile || !HR_ALLOWED_ROLES.includes(profile.role)) {
+  if (!canHr(hrCtx.hr_role, "leaves:final_approve", hrCtx.is_tenant_owner)) {
     return NextResponse.json(
-      { error: "Only HR can approve/reject leave requests" },
+      { error: "Insufficient permissions to approve/reject leave requests" },
       { status: 403 }
     );
   }
+
+  if (!hrCtx.tenant_id) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const user = { id: hrCtx.id };
 
   const formData = await request.formData();
   const leaveId = String(formData.get("leave_id") ?? "").trim();
   const action = String(formData.get("action") ?? "").trim();
 
-  if (!leaveId || !["approved", "rejected"].includes(action)) {
+  if (!UUID_RE.test(leaveId) || !["approved", "rejected"].includes(action)) {
     return NextResponse.json(
       { error: "Invalid leave_id or action" },
       { status: 400 }
@@ -54,6 +49,21 @@ export async function POST(request: Request) {
     .select("id, employee_id, supervisor_id, total_days, leave_type, start_date, end_date")
     .eq("id", leaveId)
     .maybeSingle();
+
+  if (!leave || !leave.employee_id) {
+    return NextResponse.json({ error: "Leave request not found" }, { status: 404 });
+  }
+
+  // Strictly enforce tenant isolation before mutating leave request
+  const { data: targetEmp } = await admin
+    .from("employees")
+    .select("id, tenant_id")
+    .eq("id", leave.employee_id)
+    .maybeSingle<{ id: string; tenant_id?: string | null }>();
+
+  if (!targetEmp?.tenant_id || targetEmp.tenant_id !== hrCtx.tenant_id) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
 
   // Update leave request status + Phase 2 HR audit columns
   const nowIso = new Date().toISOString();
@@ -70,8 +80,9 @@ export async function POST(request: Request) {
     .eq("id", leaveId);
 
   if (updateError) {
+    console.error("[leaves/approve] Failed to update leave:", updateError.message);
     return NextResponse.json(
-      { error: `Failed to update leave request: ${updateError.message}` },
+      { error: "Failed to update leave request" },
       { status: 500 }
     );
   }

@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { normalizeRole } from "@/lib/roles";
 
 export const metadata: Metadata = {
   title: "Dashboard",
@@ -12,10 +14,13 @@ export default async function EmployeeDashboard() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
 
-  if (!user) return null;
+  if (!user) redirect("/login");
 
   // Fetch real data
   const { data: profile } = await supabase.from("profiles").select("*").eq("id", user.id).single();
+  const role = normalizeRole(profile?.role);
+  if (role === "hr_manager" || role === "admin") redirect("/hr");
+  if (role !== "employee") redirect("/applicant/dashboard");
   const { data: employee } = await supabase.from("employees").select("*, departments(*)").eq("profile_id", user.id).single();
   
   const { data: leaveBalance } = await supabase

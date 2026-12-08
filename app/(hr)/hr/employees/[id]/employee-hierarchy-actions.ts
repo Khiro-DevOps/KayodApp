@@ -71,8 +71,8 @@ export async function updateEmployeeHierarchyAction(
   }
 
   if (
-    ctx.tenant_id &&
-    targetEmployee.tenant_id &&
+    !ctx.tenant_id ||
+    !targetEmployee.tenant_id ||
     ctx.tenant_id !== targetEmployee.tenant_id
   ) {
     return { ok: false, error: "Forbidden: employee belongs to another tenant." };

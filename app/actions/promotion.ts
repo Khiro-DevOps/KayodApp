@@ -82,12 +82,15 @@ export async function getPromoteModalContext(
   ]);
 
   if (posting) {
+    if (!ctx.tenant_id || !posting.tenant_id || posting.tenant_id !== ctx.tenant_id) {
+      throw new Error("Forbidden: application belongs to another tenant.");
+    }
     defaultSupervisorId = posting.default_supervisor_id ?? null;
     targetJobLevel = normalizeJobLevel(
       (posting as { target_job_level?: string | null }).target_job_level
     );
     departmentId = posting.department_id ?? null;
-    tenantId = posting.tenant_id ?? tenantId;
+    tenantId = ctx.tenant_id;
   }
 
   const offerMeta = (latestOffer?.job_metadata ?? null) as Record<string, unknown> | null;
@@ -130,7 +133,10 @@ export async function promoteApplicantToEmployee(
     return { success: false, error: "Not authenticated" };
   }
 
-  const tenantId = ctx.tenant_id || "00000000-0000-0000-0000-000000000001";
+  if (!ctx.tenant_id) {
+    return { success: false, error: "Forbidden: missing tenant scope" };
+  }
+  const tenantId = ctx.tenant_id;
 
   try {
     // Fetch job_applications or applications record
@@ -144,9 +150,11 @@ export async function promoteApplicantToEmployee(
         id,
         applicant_id,
         job_id,
+        tenant_id,
         status
       `)
       .eq("id", applicationId)
+      .eq("tenant_id", tenantId)
       .maybeSingle();
 
     if (jobApp) {

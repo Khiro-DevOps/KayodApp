@@ -60,6 +60,27 @@ export async function getEmployeeOnboardingProgress(
       .select("*, profiles ( first_name, last_name, email )")
       .eq("id", employeeId)
       .maybeSingle();
+
+    if (!emp) {
+      return { success: false, error: "Employee record not found" };
+    }
+
+    if (emp.profile_id !== user.id) {
+      const { data: callerProfile } = await admin
+        .from("profiles")
+        .select("role, tenant_id")
+        .eq("id", user.id)
+        .maybeSingle<{ role?: string | null; tenant_id?: string | null }>();
+
+      const isSameTenantHr =
+        isHRRole(callerProfile?.role) &&
+        Boolean(callerProfile?.tenant_id && emp.tenant_id && callerProfile.tenant_id === emp.tenant_id);
+
+      if (!isSameTenantHr) {
+        return { success: false, error: "Forbidden" };
+      }
+    }
+
     targetEmployee = emp;
   } else {
     // Resolve logged in user's employee record
@@ -197,7 +218,7 @@ export async function uploadOnboardingDocument(
     };
   }
 
-  // 3. Resolve target employee
+  // 3. Resolve target employee with strict ownership / tenant HR check
   let targetEmployee: any = null;
   if (explicitEmployeeId) {
     const { data: emp } = await admin
@@ -205,6 +226,27 @@ export async function uploadOnboardingDocument(
       .select("id, tenant_id, profile_id")
       .eq("id", explicitEmployeeId)
       .maybeSingle();
+
+    if (!emp) {
+      return { success: false, error: "Employee record not found" };
+    }
+
+    if (emp.profile_id !== user.id) {
+      const { data: callerProfile } = await admin
+        .from("profiles")
+        .select("role, tenant_id")
+        .eq("id", user.id)
+        .maybeSingle<{ role?: string | null; tenant_id?: string | null }>();
+
+      const isSameTenantHr =
+        isHRRole(callerProfile?.role) &&
+        Boolean(callerProfile?.tenant_id && emp.tenant_id && callerProfile.tenant_id === emp.tenant_id);
+
+      if (!isSameTenantHr) {
+        return { success: false, error: "Forbidden" };
+      }
+    }
+
     targetEmployee = emp;
   } else {
     const { data: emp } = await admin
@@ -345,25 +387,27 @@ export async function reviewOnboardingDocument(
     return { success: false, error: "Not authenticated" };
   }
 
-  // Check HR role
+  // Check HR role & tenant scope
   const { data: hrProfile } = await supabase
     .from("profiles")
-    .select("role")
+    .select("role, tenant_id")
     .eq("id", user.id)
-    .single();
+    .single<{ role?: string | null; tenant_id?: string | null }>();
 
   const isHR = isHRRole(hrProfile?.role);
-  if (!isHR) {
+  if (!isHR || !hrProfile?.tenant_id) {
     return {
       success: false,
       error: "Forbidden: Only HR personnel can review onboarding documents",
     };
   }
 
+  const sanitizedReason = typeof reason === "string" ? reason.trim().slice(0, 1000) : undefined;
+
   try {
     const reviewData = {
       status,
-      rejection_reason: status === "rejected" ? reason || "Document rejected by HR" : null,
+      rejection_reason: status === "rejected" ? sanitizedReason || "Document rejected by HR" : null,
       reviewed_by: user.id,
       reviewed_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
@@ -373,6 +417,7 @@ export async function reviewOnboardingDocument(
       .from("employee_onboarding_documents")
       .update(reviewData)
       .eq("id", documentId)
+      .eq("tenant_id", hrProfile.tenant_id)
       .select("*")
       .single();
 
@@ -443,22 +488,70 @@ export async function reviewOnboardingDocument(
 export async function getSignedDocumentUrl(
   filePath: string
 ): Promise<ActionResult<string>> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return { success: false, error: "Not authenticated" };
+  }
+
+  const trimmedPath = typeof filePath === "string" ? filePath.trim() : "";
+  if (!trimmedPath || trimmedPath.includes("..") || trimmedPath.startsWith("/")) {
+    return { success: false, error: "Invalid file path" };
+  }
+
   const admin = getAdminClient();
 
-  if (!filePath) {
-    return { success: false, error: "File path is required" };
+  // Verify the filePath corresponds to an onboarding document owned by the caller or their HR tenant
+  const [{ data: callerProfile }, { data: docRow }] = await Promise.all([
+    admin
+      .from("profiles")
+      .select("role, tenant_id")
+      .eq("id", user.id)
+      .maybeSingle<{ role?: string | null; tenant_id?: string | null }>(),
+    admin
+      .from("employee_onboarding_documents")
+      .select("id, tenant_id, employee_id, employees(profile_id, tenant_id)")
+      .eq("file_url", trimmedPath)
+      .limit(1)
+      .maybeSingle<{
+        id: string;
+        tenant_id?: string | null;
+        employee_id?: string | null;
+        employees?:
+          | { profile_id?: string | null; tenant_id?: string | null }
+          | Array<{ profile_id?: string | null; tenant_id?: string | null }>
+          | null;
+      }>(),
+  ]);
+
+  if (!docRow) {
+    return { success: false, error: "Document not found" };
+  }
+
+  const empRel = Array.isArray(docRow.employees) ? docRow.employees[0] : docRow.employees;
+  const docTenantId = docRow.tenant_id ?? empRel?.tenant_id ?? null;
+  const isOwner = Boolean(empRel?.profile_id && empRel.profile_id === user.id);
+  const isSameTenantHr =
+    isHRRole(callerProfile?.role) &&
+    Boolean(callerProfile?.tenant_id && docTenantId && callerProfile.tenant_id === docTenantId);
+
+  if (!isOwner && !isSameTenantHr) {
+    return { success: false, error: "Forbidden" };
   }
 
   try {
     // 15-minute expiry = 900 seconds
     const { data, error } = await admin.storage
       .from("employee-documents")
-      .createSignedUrl(filePath, 900);
+      .createSignedUrl(trimmedPath, 900);
 
     if (error || !data?.signedUrl) {
       return {
         success: false,
-        error: `Failed to generate preview URL: ${error?.message || "Invalid path"}`,
+        error: "Failed to generate preview URL",
       };
     }
 
@@ -470,8 +563,7 @@ export async function getSignedDocumentUrl(
     console.error("Signed URL error:", error);
     return {
       success: false,
-      error:
-        error instanceof Error ? error.message : "Failed to generate signed URL",
+      error: "Failed to generate signed URL",
     };
   }
 }

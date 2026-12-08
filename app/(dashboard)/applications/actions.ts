@@ -21,12 +21,24 @@ export async function submitApplication(formData: FormData) {
     return { success: false, error: "Unauthorized. Please log in." };
   }
 
-  const jobId = formData.get("job_id") as string;
-  const resumeId = formData.get("resume_id") as string;
-  const coverLetter = formData.get("cover_letter") as string;
+  const { checkRateLimit } = await import("@/lib/rate-limit");
+  const rl = await checkRateLimit({
+    scope: "app:submit-application",
+    identifier: user.id,
+    limit: 20,
+    windowSeconds: 3600,
+  });
+  if (!rl.allowed) {
+    return { success: false, error: "Too many application submissions. Please try again later." };
+  }
 
-  if (!jobId || !resumeId) {
-    return { success: false, error: "Missing required fields" };
+  const jobId = String(formData.get("job_id") ?? "").trim();
+  const resumeId = String(formData.get("resume_id") ?? "").trim();
+  const coverLetter = String(formData.get("cover_letter") ?? "").trim().slice(0, 5000);
+
+  const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (!uuidRe.test(jobId) || !uuidRe.test(resumeId)) {
+    return { success: false, error: "Invalid job or resume identifier" };
   }
 
   const [{ data: applicantProfile }, { data: employeeRows }] = await Promise.all([

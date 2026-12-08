@@ -49,7 +49,7 @@ export async function getPreEmploymentChecklist(
     .eq("id", user.id)
     .maybeSingle<{ role: string | null; tenant_id?: string | null }>();
 
-  if (!isHRRole(effectiveRole(profile?.role, (user.user_metadata?.role as string | undefined) ?? null))) {
+  if (!isHRRole(profile?.role) || !profile?.tenant_id) {
     return { success: false, items: [], completed: 0, total: 0, error: "Forbidden" };
   }
 
@@ -77,7 +77,7 @@ export async function getPreEmploymentChecklist(
     : jobApp.job_postings;
   const jobTenantId = jobPosting?.tenant_id ?? null;
 
-  if (!jobPosting || (profile?.tenant_id && jobTenantId && profile.tenant_id !== jobTenantId)) {
+  if (!jobPosting || !jobTenantId || profile.tenant_id !== jobTenantId) {
     return { success: false, items: [], completed: 0, total: 0, error: "Forbidden" };
   }
 
@@ -226,6 +226,10 @@ async function syncJobDocuments(jobPostingId: string, documents: RequiredDocumen
 }
 
 export async function saveJobRequiredDocuments(jobPostingId: string, value: FormDataEntryValue | null) {
+  const authCheck = await verifyHRForJob(jobPostingId);
+  if (!authCheck.ok) {
+    throw new Error(authCheck.error || "Forbidden");
+  }
   const documents = parseRequiredDocuments(value);
   await syncJobDocuments(jobPostingId, documents);
 }
@@ -349,11 +353,43 @@ export async function reviewApplicantDocument(formData: FormData) {
   }
 
   const admin = getAdminClient();
+
+  // Strictly verify caller is HR in the same tenant as the application's job posting
+  const [{ data: reviewerProfile }, { data: targetApp }] = await Promise.all([
+    admin
+      .from("profiles")
+      .select("role, tenant_id")
+      .eq("id", user.id)
+      .maybeSingle<{ role?: string | null; tenant_id?: string | null }>(),
+    admin
+      .from("applications")
+      .select("id, job_postings!inner(tenant_id)")
+      .eq("id", applicationId)
+      .maybeSingle<{
+        id: string;
+        job_postings?: { tenant_id?: string | null } | Array<{ tenant_id?: string | null }> | null;
+      }>(),
+  ]);
+
+  const jp = Array.isArray(targetApp?.job_postings)
+    ? targetApp?.job_postings[0]
+    : targetApp?.job_postings;
+
+  if (
+    !isHRRole(reviewerProfile?.role) ||
+    !reviewerProfile?.tenant_id ||
+    !jp?.tenant_id ||
+    reviewerProfile.tenant_id !== jp.tenant_id
+  ) {
+    return { success: false, error: "Forbidden" };
+  }
+
+  const sanitizedNote = note ? note.slice(0, 1000) : null;
   const now = new Date().toISOString();
 
   const updatePayload: Record<string, unknown> = {
     updated_at: now,
-    notes: note,
+    notes: sanitizedNote,
   };
 
   if (action === "approve") {
@@ -462,7 +498,12 @@ export async function submitApplicantDocument(formData: FormData) {
     return { success: false, error: "Uploads are only allowed during pre-employment" };
   }
 
-  const normalizedName = file.name.replace(/[^a-zA-Z0-9._-]+/g, "_");
+  const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (!uuidRe.test(applicationId) || !uuidRe.test(documentId)) {
+    return { success: false, error: "Invalid application or document identifier" };
+  }
+
+  const normalizedName = file.name.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 120);
   const allowedTypes = new Set(["application/pdf", "image/jpeg", "image/jpg", "image/png"]);
   if (!allowedTypes.has(file.type)) {
     return { success: false, error: "File must be a PDF, JPG, or PNG" };
@@ -472,22 +513,42 @@ export async function submitApplicantDocument(formData: FormData) {
     return { success: false, error: "File must be 10MB or smaller" };
   }
 
+  const uploadBody = Buffer.from(await file.arrayBuffer());
+  const isPdfMagic = uploadBody.length >= 4 && uploadBody.subarray(0, 4).toString("ascii") === "%PDF";
+  const isPngMagic =
+    uploadBody.length >= 4 &&
+    uploadBody[0] === 0x89 &&
+    uploadBody[1] === 0x50 &&
+    uploadBody[2] === 0x4e &&
+    uploadBody[3] === 0x47;
+  const isJpgMagic =
+    uploadBody.length >= 3 &&
+    uploadBody[0] === 0xff &&
+    uploadBody[1] === 0xd8 &&
+    uploadBody[2] === 0xff;
+
+  if (
+    (file.type === "application/pdf" && !isPdfMagic) ||
+    (file.type === "image/png" && !isPngMagic) ||
+    ((file.type === "image/jpeg" || file.type === "image/jpg") && !isJpgMagic)
+  ) {
+    return { success: false, error: "File content does not match declared file type" };
+  }
+
   const bucketName = "pre-employment-docs";
   const storagePath = `${applicationId}/${documentId}/${Date.now()}-${normalizedName}`;
-  const uploadBody = Buffer.from(await file.arrayBuffer());
 
   const { error: uploadError } = await admin.storage
     .from(bucketName)
     .upload(storagePath, uploadBody, {
-      contentType: file.type || "application/octet-stream",
+      contentType: file.type === "image/jpg" ? "image/jpeg" : file.type,
       upsert: true,
     });
 
   if (uploadError) {
-    return { success: false, error: uploadError.message };
+    console.error("[pre-employment upload] Storage error:", uploadError.message);
+    return { success: false, error: "Failed to upload document" };
   }
-
-  const { data: publicUrlData } = admin.storage.from(bucketName).getPublicUrl(storagePath);
 
   const now = new Date().toISOString();
   const { error } = await admin
@@ -497,7 +558,7 @@ export async function submitApplicantDocument(formData: FormData) {
         application_id: applicationId,
         applicant_id: application.candidate_id,
         document_id: documentId,
-        file_url: publicUrlData.publicUrl,
+        file_url: storagePath,
         submission_type: "digital",
         submitted_at: now,
         hr_verified: false,
@@ -540,7 +601,7 @@ export async function submitApplicantDocument(formData: FormData) {
   revalidatePath(`/apply/applications/${applicationId}/documents`);
   revalidatePath(`/jobs/manage/${application.job_posting_id}/applicants/${applicationId}/documents`);
 
-  return { success: true, fileUrl: publicUrlData.publicUrl };
+  return { success: true, fileUrl: storagePath };
 }
 
 export async function markDocumentForInPersonSubmission(formData: FormData) {

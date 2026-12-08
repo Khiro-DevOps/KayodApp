@@ -11,8 +11,8 @@ import { sendNotification } from "@/lib/notifications";
 
 export async function updateApplicationStatus(formData: FormData) {
   const ctx = await getHrSessionContext();
-  if (!ctx) {
-    throw new Error("Unauthorized: HR role required.");
+  if (!ctx || !ctx.tenant_id) {
+    throw new Error("Unauthorized: HR role and tenant scope required.");
   }
 
   const applicationId = formData.get("application_id") as string;
@@ -59,6 +59,7 @@ export async function updateApplicationStatus(formData: FormData) {
     .from("job_applications") // <--- MUST be job_applications
     .update({ status: dbStatus, updated_at: new Date().toISOString() })
     .eq("id", applicationId)
+    .eq("tenant_id", ctx.tenant_id)
     .select("id");
 
   if (error || !updatedRows || updatedRows.length === 0) {

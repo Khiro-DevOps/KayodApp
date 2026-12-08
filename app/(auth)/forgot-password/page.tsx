@@ -18,17 +18,24 @@ export default function ForgotPasswordPage() {
     setLoading(true);
 
     try {
+      const normalizedEmail = email.trim().toLowerCase();
+      if (!normalizedEmail || normalizedEmail.length > 254) {
+        setError("Please enter a valid email address.");
+        return;
+      }
+
       const supabase = createClient();
       const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(
         "/reset-password"
       )}`;
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(
-        email.trim(),
+        normalizedEmail,
         { redirectTo }
       );
 
       if (resetError) {
-        setError(resetError.message);
+        // Avoid enumerating whether an account exists
+        setError("Unable to send reset link right now. Please try again later.");
         return;
       }
 

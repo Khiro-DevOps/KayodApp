@@ -20,7 +20,7 @@ export default async function EmployeeLayout({
   } = await supabase.auth.getUser();
 
   if (!user) {
-    return <>{children}</>;
+    redirect("/login");
   }
 
   // Automatic Cutoff on/after last_working_day

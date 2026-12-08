@@ -97,10 +97,15 @@ export async function generatePayslips(formData: FormData) {
   const periodId = String(formData.get("period_id") ?? "").trim();
   if (!periodId) redirect("/hr/payslips?error=Missing+payroll+period+ID");
 
-  const customAllowances = Math.max(0, Number(formData.get("allowances") ?? 0) || 0);
-  const customBonuses = Math.max(0, Number(formData.get("bonuses") ?? 0) || 0);
-  const customOtherDeductions = Math.max(0, Number(formData.get("other_deductions") ?? 0) || 0);
-  const customRemarks = String(formData.get("remarks") ?? "").trim();
+  const parseBoundedMoney = (raw: FormDataEntryValue | null) => {
+    const num = Number(raw ?? 0);
+    if (!Number.isFinite(num) || num < 0) return 0;
+    return Math.min(num, 100_000_000);
+  };
+  const customAllowances = parseBoundedMoney(formData.get("allowances"));
+  const customBonuses = parseBoundedMoney(formData.get("bonuses"));
+  const customOtherDeductions = parseBoundedMoney(formData.get("other_deductions"));
+  const customRemarks = String(formData.get("remarks") ?? "").trim().slice(0, 1000);
   const simulateFullMonth =
     formData.get("simulate_full_month") === "on" ||
     formData.get("simulate_full_month") === "true";

@@ -23,7 +23,15 @@ export async function getAiResumeQuota(userId: string): Promise<AiResumeQuotaSta
     .maybeSingle<{ ai_resume_generations_used?: number | null }>();
 
   if (error) {
-    // Graceful fallback if column hasn't been migrated in a test/dev DB yet
+    console.error("[resume-quota] Failed to read quota:", error.message);
+    if (process.env.NODE_ENV === "production") {
+      return {
+        used: MAX_AI_RESUME_GENERATIONS,
+        limit: MAX_AI_RESUME_GENERATIONS,
+        remaining: 0,
+        exhausted: true,
+      };
+    }
     return {
       used: 0,
       limit: MAX_AI_RESUME_GENERATIONS,
@@ -42,13 +50,41 @@ export async function getAiResumeQuota(userId: string): Promise<AiResumeQuotaSta
 }
 
 /**
- * Atomically checks and consumes 1 AI resume generation slot if `used < 3`.
+ * Atomically checks and consumes 1 AI resume generation slot if `used < 3`
+ * via the Postgres `consume_ai_resume_generation` RPC (eliminates TOCTOU race).
  */
 export async function consumeAiResumeGeneration(userId: string): Promise<{
   allowed: boolean;
   quota: AiResumeQuotaStatus;
 }> {
   const admin = getAdminClient();
+
+  const { data: rpcData, error: rpcError } = await admin.rpc("consume_ai_resume_generation", {
+    p_user_id: userId,
+    p_limit: MAX_AI_RESUME_GENERATIONS,
+  });
+
+  if (!rpcError && rpcData) {
+    const row = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+    if (row && typeof row.allowed === "boolean") {
+      const used = Math.max(0, Number(row.used ?? 0) || 0);
+      return {
+        allowed: row.allowed,
+        quota: {
+          used,
+          limit: MAX_AI_RESUME_GENERATIONS,
+          remaining: Math.max(0, MAX_AI_RESUME_GENERATIONS - used),
+          exhausted: used >= MAX_AI_RESUME_GENERATIONS,
+        },
+      };
+    }
+  }
+
+  if (rpcError) {
+    console.error("[resume-quota] RPC consume_ai_resume_generation error:", rpcError.message);
+  }
+
+  // Fallback to conditional update if RPC hasn't been deployed yet
   const current = await getAiResumeQuota(userId);
   if (current.exhausted) {
     return { allowed: false, quota: current };
@@ -63,23 +99,7 @@ export async function consumeAiResumeGeneration(userId: string): Promise<{
     .select("ai_resume_generations_used")
     .maybeSingle<{ ai_resume_generations_used?: number | null }>();
 
-  if (error) {
-    // If column missing in a legacy schema, allow without crashing
-    if (/ai_resume_generations_used/i.test(error.message)) {
-      return {
-        allowed: true,
-        quota: {
-          used: nextUsed,
-          limit: MAX_AI_RESUME_GENERATIONS,
-          remaining: Math.max(0, MAX_AI_RESUME_GENERATIONS - nextUsed),
-          exhausted: nextUsed >= MAX_AI_RESUME_GENERATIONS,
-        },
-      };
-    }
-    return { allowed: false, quota: current };
-  }
-
-  if (!updated) {
+  if (error || !updated) {
     const refreshed = await getAiResumeQuota(userId);
     return { allowed: false, quota: refreshed };
   }
@@ -94,4 +114,16 @@ export async function consumeAiResumeGeneration(userId: string): Promise<{
       exhausted: persistedUsed >= MAX_AI_RESUME_GENERATIONS,
     },
   };
+}
+
+/**
+ * Refunds 1 AI resume generation slot if an upstream AI call fails before generating output.
+ */
+export async function refundAiResumeGeneration(userId: string): Promise<void> {
+  try {
+    const admin = getAdminClient();
+    await admin.rpc("refund_ai_resume_generation", { p_user_id: userId });
+  } catch (err) {
+    console.error("[resume-quota] Failed to refund quota:", err);
+  }
 }

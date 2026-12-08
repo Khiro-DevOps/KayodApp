@@ -1,7 +1,11 @@
 <!-- BEGIN:nextjs-agent-rules -->
-# This is NOT the Next.js you know
 
-This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` before writing any code. Heed deprecation notices.
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
 <!-- END:nextjs-agent-rules -->
 
 # Kayod Agent Rules (`AGENTS.md`)
@@ -31,3 +35,11 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - **Payroll (`lib/payroll-calculator.ts`):** Preserve BIR TRAIN brackets, SSS (5% EE, ₱5k–₱35k MSC), PhilHealth (2.5% EE, ₱10k–₱100k), Pag-IBIG (2% EE, max ₱200/mo), 22-day divisor, and Labor Code OT/RDOT/NSD multipliers.
 - **Privacy (RA 10173):** Strip PII before sending resumes to Gemini AI; keep `job-offer-contracts`, `incident-reports`, and `offboarding-documents` buckets private.
 - **Cleanup Note:** Remove any remaining legacy `@docuseal/react` or `jitsi` dead code if touched—never build new features on top of them.
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

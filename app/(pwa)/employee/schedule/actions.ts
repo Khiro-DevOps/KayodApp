@@ -618,14 +618,21 @@ export async function clockInAction(payload: ClockInPayload): Promise<ClockInRes
   const hasValidGps =
     typeof latitude === "number" &&
     Number.isFinite(latitude) &&
+    latitude >= -90 &&
+    latitude <= 90 &&
     typeof longitude === "number" &&
-    Number.isFinite(longitude);
+    Number.isFinite(longitude) &&
+    longitude >= -180 &&
+    longitude <= 180;
   const gpsFix = hasValidGps
     ? {
       latitude,
       longitude,
       accuracyMeters:
-        typeof accuracy_meters === "number" && Number.isFinite(accuracy_meters)
+        typeof accuracy_meters === "number" &&
+        Number.isFinite(accuracy_meters) &&
+        accuracy_meters >= 0 &&
+        accuracy_meters <= 50_000
           ? accuracy_meters
           : null,
     }
@@ -1819,6 +1826,29 @@ export type LiveLocationUpdateResult =
 export async function updateLiveAttendanceLocationAction(
   payload: LiveLocationUpdatePayload
 ): Promise<LiveLocationUpdateResult> {
+  if (
+    typeof payload.latitude !== "number" ||
+    !Number.isFinite(payload.latitude) ||
+    payload.latitude < -90 ||
+    payload.latitude > 90 ||
+    typeof payload.longitude !== "number" ||
+    !Number.isFinite(payload.longitude) ||
+    payload.longitude < -180 ||
+    payload.longitude > 180
+  ) {
+    return { success: false, error: "Invalid GPS coordinates." };
+  }
+  if (
+    payload.accuracyMeters !== undefined &&
+    payload.accuracyMeters !== null &&
+    (typeof payload.accuracyMeters !== "number" ||
+      !Number.isFinite(payload.accuracyMeters) ||
+      payload.accuracyMeters < 0 ||
+      payload.accuracyMeters > 50_000)
+  ) {
+    return { success: false, error: "Invalid GPS accuracy reading." };
+  }
+
   const supabase = await createClient();
   const {
     data: { user },
@@ -2159,8 +2189,8 @@ export async function submitAttendanceCorrectionAction(
   if (!correctionType) {
     return { success: false, error: "Please select a correction type." };
   }
-  if (!reason || reason.length < 5) {
-    return { success: false, error: "Please provide a brief reason (at least 5 characters)." };
+  if (!reason || reason.length < 5 || reason.length > 1000) {
+    return { success: false, error: "Please provide a brief reason (5 to 1,000 characters)." };
   }
 
   const reqInDate = new Date(payload.requestedClockIn);
@@ -2608,8 +2638,8 @@ export async function submitWorkModeRequestAction(
   if (requestedMode !== "onsite" && requestedMode !== "wfh") {
     return { success: false, error: "Please select WFH or Onsite." };
   }
-  if (!reason || reason.length < 5) {
-    return { success: false, error: "Please provide a brief reason (at least 5 characters)." };
+  if (!reason || reason.length < 5 || reason.length > 1000) {
+    return { success: false, error: "Please provide a brief reason (5 to 1,000 characters)." };
   }
   if (!employee.tenant_id) {
     return { success: false, error: "Tenant ID is missing on your employee profile." };

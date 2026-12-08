@@ -220,7 +220,7 @@ export async function createInterviewInvite(
       .eq("id", user.id)
       .single();
 
-    if (!profile || !["hr_manager", "admin"].includes(profile.role)) {
+    if (!profile || !["hr_manager", "admin"].includes(profile.role) || !profile.tenant_id) {
       return { success: false, error: "Forbidden: HR permissions required." };
     }
 
@@ -229,12 +229,35 @@ export async function createInterviewInvite(
     // Resolve the canonical application and derive all scheduling ownership from it.
     const { data: jobApp } = await admin
       .from("job_applications")
-      .select("id, job_id, applicant_id, job_postings!job_applications_job_id_fkey(tenant_id)")
+      .select("id, job_id, applicant_id, tenant_id, job_postings!job_applications_job_id_fkey(tenant_id)")
       .eq("id", application_id)
       .maybeSingle();
 
     if (!jobApp) {
       return { success: false, error: "Application record not found." };
+    }
+
+    const postingTenantObj = Array.isArray(jobApp.job_postings)
+      ? jobApp.job_postings[0]
+      : jobApp.job_postings;
+    const appTenantId =
+      (postingTenantObj as { tenant_id?: string | null } | null)?.tenant_id ??
+      (jobApp as { tenant_id?: string | null }).tenant_id ??
+      null;
+
+    if (!appTenantId || appTenantId !== profile.tenant_id) {
+      return { success: false, error: "Forbidden: application belongs to another tenant." };
+    }
+
+    // Verify interviewer belongs to the same tenant
+    const { data: interviewerProfile } = await admin
+      .from("profiles")
+      .select("id, tenant_id")
+      .eq("id", interviewer_id)
+      .maybeSingle<{ id: string; tenant_id?: string | null }>();
+
+    if (!interviewerProfile?.tenant_id || interviewerProfile.tenant_id !== profile.tenant_id) {
+      return { success: false, error: "Forbidden: interviewer must belong to your organization." };
     }
     let branchDetails: string | null = null;
     if (meetingType === "in_person" || meetingType === "hybrid") {
@@ -887,14 +910,30 @@ export async function cancelInterviewSchedule(interviewId: string): Promise<Acti
     if (!user) return { success: false, error: "Unauthorized" };
 
     const admin = getAdminClient();
-    const { data: interview, error: fetchError } = await admin
-      .from("interview_schedules")
-      .select("id, applicant_id, status")
-      .eq("id", interviewId)
-      .single();
+    const [{ data: actorProfile }, { data: interview, error: fetchError }] = await Promise.all([
+      admin
+        .from("profiles")
+        .select("role, tenant_id")
+        .eq("id", user.id)
+        .maybeSingle<{ role?: string | null; tenant_id?: string | null }>(),
+      admin
+        .from("interview_schedules")
+        .select("id, applicant_id, tenant_id, status")
+        .eq("id", interviewId)
+        .single<{ id: string; applicant_id?: string | null; tenant_id?: string | null; status?: string | null }>(),
+    ]);
 
     if (fetchError || !interview) {
       return { success: false, error: "Interview schedule not found." };
+    }
+
+    const isSameTenantHr =
+      ["hr", "hr_manager", "admin"].includes(String(actorProfile?.role ?? "").toLowerCase()) &&
+      Boolean(actorProfile?.tenant_id && interview.tenant_id && actorProfile.tenant_id === interview.tenant_id);
+    const isOwningApplicant = Boolean(interview.applicant_id && interview.applicant_id === user.id);
+
+    if (!isSameTenantHr && !isOwningApplicant) {
+      return { success: false, error: "Forbidden" };
     }
 
     const { error: updateError } = await admin
@@ -1042,10 +1081,10 @@ export async function getApplicationInterviewsForHub(applicationIds: string[]) {
   }
 
   const tenantScoped = data.filter((row: Record<string, unknown>) => {
-    if (!profile.tenant_id) return true;
+    if (!profile.tenant_id) return false;
     const jp = Array.isArray(row.job_postings) ? row.job_postings[0] : row.job_postings;
     const jobTenantId = (jp as { tenant_id?: string | null } | null)?.tenant_id ?? null;
-    return !jobTenantId || jobTenantId === profile.tenant_id;
+    return Boolean(jobTenantId && jobTenantId === profile.tenant_id);
   });
 
   const panelistIds = Array.from(

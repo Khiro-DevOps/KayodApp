@@ -90,7 +90,7 @@ export default function InterviewTimeline({ interviews, isRecruiter }: Interview
                       </div>
                     )}
 
-                    {/* Embedded Jitsi join — replaces the old Daily.co external link */}
+                    {/* Native WebRTC video interview room */}
                     {interview.interview_type === "online" && interview.video_room_url && (
                       <div className="flex items-start gap-2">
                         <span>🎥</span>

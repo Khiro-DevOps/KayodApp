@@ -38,39 +38,62 @@ async function deleteUpload(adminClient: ReturnType<typeof getAdminClient>, path
 
 export async function POST(request: Request) {
   try {
+    const { checkRateLimit, getClientIp } = await import("@/lib/rate-limit");
+    const ip = await getClientIp(request);
+    const rl = await checkRateLimit({
+      scope: "api:register-hr",
+      identifier: ip,
+      limit: 5,
+      windowSeconds: 3600,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "Too many registration attempts. Please try again later." },
+        { status: 429, headers: { "Retry-After": String(rl.retryAfterSeconds) } }
+      );
+    }
+
     const formData = await request.formData();
     const inviteToken = toStringValue(formData.get("inviteToken")) || toStringValue(formData.get("invite"));
-    const firstName = toStringValue(formData.get("firstName")) || toStringValue(formData.get("first_name"));
-    const lastName = toStringValue(formData.get("lastName")) || toStringValue(formData.get("last_name"));
-    const adminFullName =
+    const firstName = (toStringValue(formData.get("firstName")) || toStringValue(formData.get("first_name"))).slice(0, 100);
+    const lastName = (toStringValue(formData.get("lastName")) || toStringValue(formData.get("last_name"))).slice(0, 100);
+    const adminFullName = (
       toStringValue(formData.get("adminFullName")) ||
-      [firstName, lastName].filter(Boolean).join(" ").trim();
-    const resolvedFirstName = deriveFirstName(firstName, adminFullName);
-    const resolvedLastName = deriveLastName(lastName, adminFullName);
-    const companyName = toStringValue(formData.get("companyName")) || toStringValue(formData.get("tenant_name"));
-    const email = toStringValue(formData.get("workEmail")) || toStringValue(formData.get("email"));
-    const password = toStringValue(formData.get("password"));
-    const confirmPassword = toStringValue(formData.get("confirmPassword"));
-    const workspaceSlug = toStringValue(formData.get("workspaceSlug")) || slugifyWorkspace(companyName);
-    const industry = toStringValue(formData.get("industry"));
-    const teamSize =
+      [firstName, lastName].filter(Boolean).join(" ").trim()
+    ).slice(0, 150);
+    const resolvedFirstName = deriveFirstName(firstName, adminFullName).slice(0, 100);
+    const resolvedLastName = deriveLastName(lastName, adminFullName).slice(0, 100);
+    const companyName = (toStringValue(formData.get("companyName")) || toStringValue(formData.get("tenant_name"))).slice(0, 150);
+    const email = (toStringValue(formData.get("workEmail")) || toStringValue(formData.get("email"))).toLowerCase();
+    // Never trim passwords; enforce 8..72 bcrypt length bounds
+    const rawPassword = formData.get("password");
+    const password = typeof rawPassword === "string" ? rawPassword : "";
+    const rawConfirmPassword = formData.get("confirmPassword");
+    const confirmPassword = typeof rawConfirmPassword === "string" ? rawConfirmPassword : "";
+    const workspaceSlug = (toStringValue(formData.get("workspaceSlug")) || slugifyWorkspace(companyName)).slice(0, 80);
+    const industry = toStringValue(formData.get("industry")).slice(0, 120);
+    const teamSize = (
       toStringValue(formData.get("companySize")) ||
       toStringValue(formData.get("company_size")) ||
-      toStringValue(formData.get("teamSize"));
-    const phone = toStringValue(formData.get("phone"));
-    const address = toStringValue(formData.get("address")) || toStringValue(formData.get("headquartersLocation"));
-    const city = toStringValue(formData.get("city"));
-    const country = toStringValue(formData.get("country"));
-    const rawPlan = toStringValue(formData.get("plan"));
-    const plan: SubscriptionPlan = isSubscriptionPlan(rawPlan) ? rawPlan : "starter";
+      toStringValue(formData.get("teamSize"))
+    ).slice(0, 60);
+    const phone = toStringValue(formData.get("phone")).slice(0, 30);
+    const address = (toStringValue(formData.get("address")) || toStringValue(formData.get("headquartersLocation"))).slice(0, 300);
+    const city = toStringValue(formData.get("city")).slice(0, 120);
+    const country = toStringValue(formData.get("country")).slice(0, 100);
+    const plan: SubscriptionPlan = "starter";
     const logoFile = formData.get("logoFile");
 
     if (!adminFullName && (!resolvedFirstName || !resolvedLastName)) {
       return NextResponse.json({ error: "HR full name is required." }, { status: 400 });
     }
 
-    if (!password || password.length < 8) {
-      return NextResponse.json({ error: "Password must be at least 8 characters." }, { status: 400 });
+    if (!inviteToken && (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+      return NextResponse.json({ error: "A valid work email is required." }, { status: 400 });
+    }
+
+    if (!password || password.length < 8 || password.length > 72) {
+      return NextResponse.json({ error: "Password must be between 8 and 72 characters." }, { status: 400 });
     }
 
     if (confirmPassword && password !== confirmPassword) {

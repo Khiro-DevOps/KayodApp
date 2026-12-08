@@ -6,9 +6,12 @@
 import { serve } from "https://deno.land/std@0.177.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
+const ALLOWED_ORIGIN = Deno.env.get("ALLOWED_ORIGIN") || "https://kayod.app";
+
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Vary": "Origin",
 };
 
 serve(async (req: Request) => {
@@ -22,23 +25,29 @@ serve(async (req: Request) => {
 
     // Validate caller is HR or admin
     const jwt = req.headers.get("Authorization")?.replace("Bearer ", "");
-    const { data: { user }, error: authErr } = await supabase.auth.getUser(jwt!);
-    if (authErr || !user) return new Response("Unauthorized", { status: 401 });
+    if (!jwt) return new Response("Unauthorized", { status: 401, headers: corsHeaders });
+    const { data: { user }, error: authErr } = await supabase.auth.getUser(jwt);
+    if (authErr || !user) return new Response("Unauthorized", { status: 401, headers: corsHeaders });
 
     const { data: profile } = await supabase
       .from("profiles")
-      .select("role")
+      .select("role, tenant_id")
       .eq("id", user.id)
       .single();
 
-    if (!["hr", "admin"].includes(profile?.role)) {
-      return new Response("Forbidden", { status: 403 });
+    if (!["hr", "hr_manager", "admin"].includes(profile?.role)) {
+      return new Response("Forbidden", { status: 403, headers: corsHeaders });
     }
 
     // Parse body: { company_id, period_start, period_end }
     const { company_id, period_start, period_end } = await req.json();
     if (!company_id || !period_start || !period_end) {
-      return new Response("Missing fields", { status: 400 });
+      return new Response("Missing fields", { status: 400, headers: corsHeaders });
+    }
+
+    // Strictly enforce tenant/company isolation
+    if (!profile?.tenant_id || profile.tenant_id !== company_id) {
+      return new Response("Forbidden", { status: 403, headers: corsHeaders });
     }
 
     // Fetch all active employees for this company

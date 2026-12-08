@@ -23,12 +23,35 @@ export interface InterviewRequirementOption {
 }
 
 export async function getInterviewRequirements(interviewId: string): Promise<{ success: boolean; data?: InterviewRequirementOption[]; error?: string }> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { success: false, error: "Not authenticated" };
+
   const admin = getAdminClient();
-  const { data: interview } = await admin
-    .from("interview_schedules")
-    .select("job_applications!interview_schedules_application_id_fkey(job_id)")
-    .eq("id", interviewId)
-    .maybeSingle();
+  const [{ data: profile }, { data: interview }] = await Promise.all([
+    admin
+      .from("profiles")
+      .select("role, tenant_id")
+      .eq("id", user.id)
+      .maybeSingle<{ role?: string | null; tenant_id?: string | null }>(),
+    admin
+      .from("interview_schedules")
+      .select("applicant_id, tenant_id, job_applications!interview_schedules_application_id_fkey(job_id)")
+      .eq("id", interviewId)
+      .maybeSingle(),
+  ]);
+
+  const isSameTenantHr =
+    ["hr", "hr_manager", "admin"].includes(String(profile?.role ?? "").toLowerCase()) &&
+    Boolean(profile?.tenant_id && interview?.tenant_id && profile.tenant_id === interview.tenant_id);
+  const isOwningApplicant = Boolean(interview?.applicant_id && interview.applicant_id === user.id);
+
+  if (!isSameTenantHr && !isOwningApplicant) {
+    return { success: false, error: "Forbidden" };
+  }
+
   const application = Array.isArray(interview?.job_applications) ? interview?.job_applications[0] : interview?.job_applications;
   if (!application?.job_id) return { success: false, error: "Application not found" };
   const { data, error } = await admin
@@ -36,7 +59,7 @@ export async function getInterviewRequirements(interviewId: string): Promise<{ s
     .select("id, name, is_required")
     .eq("job_posting_id", application.job_id)
     .order("created_at", { ascending: true });
-  return error ? { success: false, error: error.message } : { success: true, data: data ?? [] };
+  return error ? { success: false, error: "Failed to load requirements" } : { success: true, data: data ?? [] };
 }
 
 export async function getOfficeBranches(): Promise<{ success: boolean; data?: OfficeBranchOption[]; error?: string }> {

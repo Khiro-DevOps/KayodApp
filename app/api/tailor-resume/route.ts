@@ -82,15 +82,30 @@ export async function POST(request: Request) {
     .filter(Boolean)
     .join("\n\n");
 
-  // Enforce persistent 3-generation AI limit
-  const preQuota = await getAiResumeQuota(user.id);
-  if (preQuota.exhausted) {
+  // Rate limit + atomic 3-generation AI quota reservation before calling LLM
+  const { checkRateLimit } = await import("@/lib/rate-limit");
+  const rl = await checkRateLimit({
+    scope: "ai:resume",
+    identifier: user.id,
+    limit: 6,
+    windowSeconds: 300,
+  });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many AI resume requests. Please wait a moment and try again." },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSeconds) } }
+    );
+  }
+
+  const { refundAiResumeGeneration } = await import("@/lib/resume-quota");
+  const consumed = await consumeAiResumeGeneration(user.id);
+  if (!consumed.allowed) {
     return NextResponse.json(
       {
         error:
           "You have reached your 3 AI-assisted resume generations limit. You can still upload your own static PDF resume directly anytime.",
         code: "AI_QUOTA_EXCEEDED",
-        aiQuota: preQuota,
+        aiQuota: consumed.quota,
       },
       { status: 429 }
     );
@@ -101,19 +116,6 @@ export async function POST(request: Request) {
       resume.content_text,
       jobDescription
     );
-
-    const consumed = await consumeAiResumeGeneration(user.id);
-    if (!consumed.allowed) {
-      return NextResponse.json(
-        {
-          error:
-            "You have reached your 3 AI-assisted resume generations limit. You can still upload your own static PDF resume directly anytime.",
-          code: "AI_QUOTA_EXCEEDED",
-          aiQuota: consumed.quota,
-        },
-        { status: 429 }
-      );
-    }
 
     // Determine the next version number for this resume
     const { data: lastVersion, error: versionError } = await supabase

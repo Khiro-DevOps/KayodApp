@@ -179,17 +179,26 @@ export async function PUT(request: Request) {
 
   const payload: Record<string, string | null> = {
     date_of_birth: body.date_of_birth ?? null,
-    address: body.address?.trim() || null,
-    city: body.city?.trim() || null,
-    country: body.country?.trim() || "Philippines",
+    address: body.address?.trim().slice(0, 300) || null,
+    city: body.city?.trim().slice(0, 120) || null,
+    country: body.country?.trim().slice(0, 100) || "Philippines",
   };
   if (typeof body.first_name === "string" && body.first_name.trim()) {
+    if (body.first_name.trim().length > 100) {
+      return NextResponse.json({ error: "First name is too long" }, { status: 400 });
+    }
     payload.first_name = body.first_name.trim();
   }
   if (typeof body.last_name === "string" && body.last_name.trim()) {
+    if (body.last_name.trim().length > 100) {
+      return NextResponse.json({ error: "Last name is too long" }, { status: 400 });
+    }
     payload.last_name = body.last_name.trim();
   }
   if (typeof body.phone === "string") {
+    if (body.phone.trim().length > 30) {
+      return NextResponse.json({ error: "Phone number is too long" }, { status: 400 });
+    }
     payload.phone = body.phone.trim() || null;
   }
 
@@ -202,7 +211,8 @@ export async function PUT(request: Request) {
     .maybeSingle();
 
   if (existingProfileError) {
-    return NextResponse.json({ error: existingProfileError.message }, { status: 500 });
+    console.error("[PUT /api/profile] Lookup error:", existingProfileError.message);
+    return NextResponse.json({ error: "Failed to load profile" }, { status: 500 });
   }
 
   if (!existingProfile) {
@@ -210,12 +220,10 @@ export async function PUT(request: Request) {
     const rawMetadata = getRawUserMetadata(user);
 
     const { firstName, lastName } = deriveNamesFromUser(user);
-    const roleRaw = metadata.role ?? rawMetadata.role;
     const phoneRaw = metadata.phone ?? rawMetadata.phone ?? "";
+    const phone = typeof phoneRaw === "string" ? phoneRaw.trim().slice(0, 30) : "";
 
-    const role = typeof roleRaw === "string" && roleRaw.trim().length > 0 ? roleRaw.trim() : "candidate";
-    const phone = typeof phoneRaw === "string" ? phoneRaw.trim() : "";
-
+    // Never trust client-writable user_metadata.role; default auto-created profiles to candidate
     const { error: insertError } = await adminClient
       .from("profiles")
       .insert({
@@ -223,13 +231,14 @@ export async function PUT(request: Request) {
         email: user.email,
         first_name: firstName,
         last_name: lastName,
-        role,
+        role: "candidate",
         phone,
         ...payload,
       });
 
     if (insertError) {
-      return NextResponse.json({ error: insertError.message }, { status: 500 });
+      console.error("[PUT /api/profile] Insert error:", insertError.message);
+      return NextResponse.json({ error: "Failed to create profile" }, { status: 500 });
     }
   }
 
@@ -241,7 +250,8 @@ export async function PUT(request: Request) {
     .maybeSingle();
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    console.error("[PUT /api/profile] Update error:", error.message);
+    return NextResponse.json({ error: "Failed to update profile" }, { status: 500 });
   }
 
   if (!data) {

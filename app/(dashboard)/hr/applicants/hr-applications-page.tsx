@@ -73,23 +73,20 @@ export default async function HRApplicationsPage() {
 
   const hrTenantId = profile?.tenant_id ?? null;
 
-  // Fetch all active jobs (bypass strict tenant filter for local testing)
-  const { data: jobs, error: jobsError } = await supabase
+  const jobsQuery = supabase
     .from("job_postings")
     .select("id, title, tenant_id, is_published, employment_type")
     .order("created_at", { ascending: false });
+  const { data: jobs } = hrTenantId
+    ? await jobsQuery.eq("tenant_id", hrTenantId)
+    : await jobsQuery;
   const jobIds = jobs?.map((j) => j.id) || [];
 
-  console.log("DIAG [1] Current HR User ID:", user.id);
-  console.log("DIAG [2] Jobs Query Result:", { jobsCount: jobs?.length, jobsError, sampleJob: jobs?.[0] });
-
   // Fetch applications through the authenticated client so RLS enforces HR access.
-  const { data: applications, error: appsError } = await supabase
+  const { data: applications } = await supabase
     .from('job_applications')
     .select('*, candidate:profiles(*), job:job_postings(*)')
     .in('job_id', jobIds.length > 0 ? jobIds : ['00000000-0000-0000-0000-000000000000']);
-
-  console.log("DIAG [3] Applications Query Result:", { appsCount: applications?.length, appsError, sampleApp: applications?.[0] });
 
   // Repair candidate profile names from auth metadata for stale applicant rows.
   try {
