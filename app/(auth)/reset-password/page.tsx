@@ -106,6 +106,7 @@ export default function ResetPasswordPage() {
                   type={showPassword ? "text" : "password"}
                   required
                   minLength={8}
+                  maxLength={72}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="At least 8 characters"
@@ -133,6 +134,7 @@ export default function ResetPasswordPage() {
                   type={showPassword ? "text" : "password"}
                   required
                   minLength={8}
+                  maxLength={72}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Re-enter your password"

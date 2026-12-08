@@ -112,30 +112,30 @@ export default function ApplicantShell({
   return (
     <NotificationsProvider userId={userId} portalScope="applicant">
     <PwaShellContext.Provider value={true}>
-      <div className="h-screen h-dvh overflow-hidden flex flex-col bg-[#F5F6FB] text-[#1E1B4B] antialiased">
+      <div className="h-screen h-dvh overflow-hidden overflow-x-hidden flex flex-col bg-[#F5F6FB] text-[#1E1B4B] antialiased">
         {/* Top Navigation Header (Solid #1E1B4B at all scroll positions) */}
         <header
-          className={`sticky top-0 z-40 h-[56px] w-full bg-[#1E1B4B] text-white flex items-center justify-between px-4 sm:px-6 shrink-0 transition-shadow duration-200 ${
+          className={`sticky top-0 z-40 h-[56px] w-full bg-[#1E1B4B] text-white flex items-center justify-between gap-2 sm:gap-4 px-3 sm:px-6 shrink-0 transition-shadow duration-200 ${
             isScrolled
               ? "border-b border-white/10 shadow-[0_10px_28px_-8px_rgba(15,12,41,0.38)]"
               : "border-b-0 shadow-none"
           }`}
         >
-          <div className="flex min-w-0 items-center gap-3">
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
             <Link
               href="/applicant/dashboard"
               className="font-bold text-xl text-white tracking-tight hover:opacity-90 transition-opacity shrink-0"
             >
               Kayod
             </Link>
-            <div className="h-4 w-[1px] bg-white/20 mx-1 shrink-0" />
-            <div className="bg-white/10 text-white/90 px-3 py-1 rounded-md text-xs font-medium border border-white/10 flex items-center min-w-0">
+            <div className="h-4 w-[1px] bg-white/20 shrink-0" />
+            <div className="bg-white/10 text-white/90 px-2.5 sm:px-3 py-1 rounded-md text-xs font-medium border border-white/10 flex items-center min-w-0 max-w-[140px] sm:max-w-[220px]">
               <span className="truncate">Applicant Portal</span>
             </div>
           </div>
 
           {/* Right Navigation & Profile Area */}
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <InterviewReminderListener />
             <NotificationBell />
             <Link
@@ -296,8 +296,10 @@ export default function ApplicantShell({
           >
             <AmbientCanvas />
             <div
-              className={`relative z-10 w-full min-w-0 px-4 space-y-4 lg:px-8 lg:py-7 lg:space-y-6 ${
-                isNotificationsRoute ? "pt-4 pb-8" : "pt-0 pb-28"
+              className={`relative z-10 w-full min-w-0 px-4 space-y-4 lg:px-8 lg:pt-7 lg:pb-8 lg:space-y-6 ${
+                isNotificationsRoute
+                  ? "pt-4 pb-8"
+                  : "pt-0 pb-[calc(7.5rem+env(safe-area-inset-bottom))]"
               }`}
             >
               {children}
@@ -308,7 +310,7 @@ export default function ApplicantShell({
           {!isNotificationsRoute && (
             <nav
               aria-label="Mobile navigation"
-              className="lg:hidden fixed bottom-4 inset-x-3.5 z-40 rounded-full border border-[#1E1B4B]/10 bg-white/85 backdrop-blur-xl shadow-[0_12px_32px_-8px_rgba(30,27,75,0.18)] px-2.5 py-2 flex items-center justify-around gap-1"
+              className="lg:hidden fixed bottom-[max(1rem,env(safe-area-inset-bottom))] inset-x-3.5 z-40 rounded-full border border-[#1E1B4B]/10 bg-white/85 backdrop-blur-xl shadow-[0_12px_32px_-8px_rgba(30,27,75,0.18)] px-2.5 py-2 flex items-center justify-around gap-1"
             >
               {APPLICANT_NAV_ITEMS.map((item) => {
                 const isActive = isActiveNavItem(pathname, item);

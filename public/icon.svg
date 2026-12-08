@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#1E1B4B"/>
+  <g transform="translate(51.2 51.2) scale(0.8)">
+    <!-- Upper vertical stem of K -->
+    <path d="M132 118 H206 V256 C181 268 156 277 132 283 Z" fill="#FFFFFF"/>
+    <!-- Lower vertical stem of K -->
+    <path d="M132 346 C158 342 183 334 206 323 V402 H132 Z" fill="#FFFFFF"/>
+    <!-- Lower-right diagonal leg of K -->
+    <path d="M236 306 C255 295 274 282 292 269 L396 402 H310 Z" fill="#FFFFFF"/>
+    <!-- Sweeping upward-right K-arrow -->
+    <path d="M118 228 C78 272 78 320 116 334 C156 348 242 308 358 188 L392 222 L416 96 L296 136 L330 166 C228 274 148 308 118 296 C98 288 100 258 118 228 Z" fill="#FFFFFF"/>
+  </g>
+</svg>

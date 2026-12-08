@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { DM_Sans, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from "@/components/auth-provider";
@@ -16,17 +16,31 @@ const poppins = Plus_Jakarta_Sans({
   subsets: ["latin"],
 });
 
+export const viewport: Viewport = {
+  themeColor: "#1E1B4B",
+  width: "device-width",
+  initialScale: 1,
+};
+
 export const metadata: Metadata = {
+  applicationName: "Kayod",
   title: {
     template: "Kayod - %s",
-    default: "Kayod — AI-Assisted Hiring Platform",
+    default: "Kayod — AI-Assisted Hiring & HRIS Platform",
   },
   description:
     "Streamline hiring and onboarding with AI-powered resume tailoring and job matching.",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "Kayod",
+  },
   icons: {
     icon: [
+      { url: "/icon.svg", type: "image/svg+xml", sizes: "any" },
+      { url: "/icons/icon-192.png", type: "image/png", sizes: "192x192" },
+      { url: "/icons/icon-512.png", type: "image/png", sizes: "512x512" },
       { url: "/favicon.ico", sizes: "any" },
-      { url: "/icons/icon-192x192.png", type: "image/png", sizes: "192x192" },
     ],
     apple: "/apple-touch-icon.png",
   },
@@ -51,7 +65,7 @@ export default function RootLayout({
           href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap"
         />
       </head>
-      <body suppressHydrationWarning className="min-h-full flex flex-col">
+      <body suppressHydrationWarning className="min-h-full flex flex-col overflow-x-hidden">
         <LayoutProvider>
           <AuthProvider>
             {children}

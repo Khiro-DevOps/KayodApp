@@ -11,13 +11,13 @@ import InterviewReminderListener from "@/components/notifications/interview-remi
 import { AmbientCanvas } from "@/components/ui/option-b-surfaces";
 
 export const pwaShellBackground =
-  "h-screen h-dvh overflow-hidden flex flex-col w-full bg-[#F5F6FB] text-[#1E1B4B] antialiased";
+  "h-screen h-dvh overflow-hidden overflow-x-hidden flex flex-col w-full bg-[#F5F6FB] text-[#1E1B4B] antialiased";
 
 export const pwaAppFrame =
-  "relative flex flex-1 min-h-0 w-full lg:pl-[220px] overflow-hidden";
+  "relative flex flex-1 min-h-0 min-w-0 w-full lg:pl-[220px] overflow-hidden";
 
 export const pwaNavBase =
-  "fixed bottom-4 inset-x-3.5 z-40 rounded-full border border-[#1E1B4B]/10 bg-white/85 backdrop-blur-xl shadow-[0_12px_32px_-8px_rgba(30,27,75,0.18)] px-2.5 py-2 flex items-center justify-around gap-1";
+  "fixed bottom-[max(1rem,env(safe-area-inset-bottom))] inset-x-3.5 z-40 rounded-full border border-[#1E1B4B]/10 bg-white/85 backdrop-blur-xl shadow-[0_12px_32px_-8px_rgba(30,27,75,0.18)] px-2.5 py-2 flex items-center justify-around gap-1";
 
 export const pwaNavItemBase =
   "flex min-h-[54px] flex-1 flex-col items-center justify-center gap-1 rounded-full px-1.5 py-1.5 text-[10px] transition-all duration-200";
@@ -454,32 +454,39 @@ export default function PwaShell({
         <header
           className={`${
             isInterviewRoom ? "hidden lg:flex" : "flex"
-          } sticky top-0 z-40 shrink-0 h-[56px] w-full items-center justify-between gap-4 bg-[#1E1B4B] px-4 sm:px-6 text-white transition-shadow duration-200 ${
+          } sticky top-0 z-40 shrink-0 h-[56px] w-full items-center justify-between gap-2 sm:gap-4 bg-[#1E1B4B] px-3 sm:px-6 text-white transition-shadow duration-200 ${
             isScrolled
               ? "border-b border-white/10 shadow-[0_10px_28px_-8px_rgba(15,12,41,0.38)]"
               : "border-b-0 shadow-none"
           }`}
         >
-          <div className="flex min-w-0 items-center gap-3">
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
             <Link
               href={variant === "employee" ? "/employee/dashboard" : "/applicant/dashboard"}
               className="shrink-0 transition-opacity hover:opacity-90"
             >
               <KayodLogo variant="badge" size="sm" />
             </Link>
-            <div className="h-4 w-px shrink-0 bg-white/20 mx-1" />
-            <div className="flex min-w-0 items-center rounded-md border border-white/10 bg-white/10 px-3 py-1 text-xs font-medium text-white/90">
-              <span className="truncate">
-                {variant === "employee"
+            <div className="h-4 w-px shrink-0 bg-white/20" />
+            <div
+              className="flex min-w-0 max-w-[140px] sm:max-w-[220px] lg:max-w-xs items-center rounded-md border border-white/10 bg-white/10 px-2.5 sm:px-3 py-1 text-xs font-medium text-white/90"
+              title={
+                variant === "employee"
                   ? companyName
                     ? `${companyName} Employee Portal`
                     : "Employee Portal"
+                  : resolvedConfig.label
+              }
+            >
+              <span className="truncate">
+                {variant === "employee"
+                  ? companyName || "Employee Portal"
                   : resolvedConfig.label}
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <InterviewReminderListener />
             <NotificationBell />
             <Link
@@ -535,6 +542,11 @@ export default function PwaShell({
                     <p className="text-[13px] font-semibold text-[#1E1B4B] truncate">
                       {displayName}
                     </p>
+                    {variant === "employee" && companyName && (
+                      <p className="mt-0.5 text-[11px] font-medium text-slate-500 break-words">
+                        {companyName}
+                      </p>
+                    )}
                   </div>
                   <div className="space-y-0.5">
                     <Link
@@ -599,7 +611,7 @@ export default function PwaShell({
                   ? "p-0"
                   : isNotificationsRoute
                     ? "px-4 pt-4 pb-8 space-y-4 lg:px-8 lg:py-7 lg:space-y-6"
-                    : "px-4 pt-0 pb-28 space-y-4 lg:px-8 lg:py-7 lg:space-y-6"
+                    : "px-4 pt-0 pb-[calc(7.5rem+env(safe-area-inset-bottom))] space-y-4 lg:px-8 lg:pt-7 lg:pb-8 lg:space-y-6"
               }`}
             >
               {children}

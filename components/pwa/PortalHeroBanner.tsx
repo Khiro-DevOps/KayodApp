@@ -89,7 +89,7 @@ export function PortalHeroStatTile({
 }: PortalHeroStatTileProps) {
   return (
     <div
-      className={`rounded-2xl bg-[#27245E] border border-[#3B377C] p-4 text-white flex flex-col justify-between ${className}`}
+      className={`min-w-0 rounded-2xl bg-[#27245E] border border-[#3B377C] p-4 text-white flex flex-col justify-between ${className}`}
     >
       <div className="flex items-start justify-between gap-2">
         <p className="text-xs font-medium text-indigo-200">{label}</p>

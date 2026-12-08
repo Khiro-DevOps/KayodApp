@@ -436,6 +436,7 @@ export default function HrRegisterFormClient({
                 id="inviteEmail"
                 type="email"
                 readOnly
+                maxLength={254}
                 value={validInvite.invitedEmail}
                 className="min-h-[40px] w-full cursor-not-allowed rounded-[12px] border border-[#1E1B4B]/10 bg-[#ECEAF9]/50 px-3.5 py-2 text-sm text-[#4E4B73] outline-none"
               />
@@ -467,6 +468,7 @@ export default function HrRegisterFormClient({
                   type={showInvitePassword ? "text" : "password"}
                   required
                   minLength={8}
+                  maxLength={72}
                   autoComplete="new-password"
                   value={invitePassword}
                   onChange={(e) => setInvitePassword(e.target.value)}
@@ -496,6 +498,7 @@ export default function HrRegisterFormClient({
                 type={showInvitePassword ? "text" : "password"}
                 required
                 minLength={8}
+                maxLength={72}
                 autoComplete="new-password"
                 value={inviteConfirmPassword}
                 onChange={(e) => setInviteConfirmPassword(e.target.value)}
@@ -508,7 +511,7 @@ export default function HrRegisterFormClient({
           <button
             type="submit"
             disabled={inviteSubmitting}
-            className="inline-flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 rounded-[14px] bg-[#1E1B4B] px-5 py-2.5 font-[family-name:var(--font-poppins)] text-sm font-semibold text-white transition-colors hover:bg-[#282463] disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex min-h-[42px] w-full cursor-pointer items-center justify-center gap-2 rounded-[14px] bg-[#1E1B4B] px-5 py-2 font-[family-name:var(--font-poppins)] text-sm font-semibold text-white transition-colors hover:bg-[#282463] disabled:cursor-not-allowed disabled:opacity-60"
           >
             {inviteSubmitting ? (
               <>
@@ -691,6 +694,7 @@ export default function HrRegisterFormClient({
                           id="email"
                           type="email"
                           required
+                          maxLength={254}
                           autoComplete="email"
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
@@ -726,6 +730,7 @@ export default function HrRegisterFormClient({
                             type={showCreatePassword ? "text" : "password"}
                             required
                             minLength={8}
+                            maxLength={72}
                             autoComplete="new-password"
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
@@ -759,6 +764,7 @@ export default function HrRegisterFormClient({
                           type={showCreatePassword ? "text" : "password"}
                           required
                           minLength={8}
+                          maxLength={72}
                           autoComplete="new-password"
                           value={confirmPassword}
                           onChange={(e) => setConfirmPassword(e.target.value)}
@@ -771,7 +777,7 @@ export default function HrRegisterFormClient({
                     <button
                       type="button"
                       onClick={handleContinueCreateStep1}
-                      className="mt-1 inline-flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 rounded-[14px] bg-[#1E1B4B] px-5 py-2.5 font-[family-name:var(--font-poppins)] text-sm font-semibold text-white transition-colors hover:bg-[#282463]"
+                      className="mt-1 inline-flex min-h-[42px] w-full cursor-pointer items-center justify-center gap-2 rounded-[14px] bg-[#1E1B4B] px-5 py-2 font-[family-name:var(--font-poppins)] text-sm font-semibold text-white transition-colors hover:bg-[#282463]"
                     >
                       <span>Continue</span>
                       <ArrowRight className="h-4 w-4" />

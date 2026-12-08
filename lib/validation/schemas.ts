@@ -98,3 +98,35 @@ export const branchSchema = z.object({
   longitude: longitudeSchema,
   radius_meters: geofenceRadiusSchema.default(200),
 });
+
+export const fullNameSchema = z
+  .string()
+  .trim()
+  .min(2, "Please enter your full name.")
+  .max(120, "Full name must be at most 120 characters.")
+  .refine(
+    (val) => val.split(/\s+/).filter(Boolean).length >= 2,
+    "Please enter both your first and last name."
+  );
+
+export const phoneNumberSchema = z
+  .string()
+  .trim()
+  .min(7, "Please enter a valid phone number.")
+  .max(30, "Phone number must be at most 30 characters.");
+
+export const adultBirthDateSchema = isoDateSchema.refine((dob) => {
+  const parsed = new Date(`${dob}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime())) return false;
+  const today = new Date();
+  let age = today.getUTCFullYear() - parsed.getUTCFullYear();
+  const monthDiff = today.getUTCMonth() - parsed.getUTCMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && today.getUTCDate() < parsed.getUTCDate())) {
+    age--;
+  }
+  return age >= 18 && age <= 120;
+}, "Applicants must be at least 18 years old.");
+
+export const privacyConsentSchema = z.literal(true, {
+  error: "Please accept the RA 10173 Data Privacy Notice to continue.",
+});

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { resolveUserRoutingContext } from "@/lib/offboarding-server";
+import { isHRRole } from "@/lib/roles";
+import { getDefaultHrLandingPath } from "@/lib/rbac/permissions";
 import { safeNext } from "@/lib/safe-redirect";
 
 export async function GET(request: Request) {
@@ -11,18 +13,19 @@ export async function GET(request: Request) {
   if (code) {
     const supabase = await createClient();
     const { data, error } = await supabase.auth.exchangeCodeForSession(code);
-    if (!error) {
-      const user = data.user;
-      let role: string | null = null;
-      if (user) {
-        const rawMetadata = ((user as { raw_user_meta_data?: Record<string, unknown> })
-          .raw_user_meta_data ?? {}) as Record<string, unknown>;
-        const authRole = (user.user_metadata?.role ?? rawMetadata.role) as string | undefined;
-        const routing = await resolveUserRoutingContext(user.id, authRole);
-        role = routing.role;
+    if (!error && data.user) {
+      // Password recovery callback goes straight to /reset-password
+      if (nextParam === "/reset-password") {
+        return NextResponse.redirect(`${origin}/reset-password`);
       }
 
-      const destination = safeNext(nextParam, role);
+      // Resolve authoritative role strictly from public.profiles / employees (never user_metadata.role)
+      const routing = await resolveUserRoutingContext(data.user.id);
+      if (isHRRole(routing.role) && (!nextParam || !nextParam.trim())) {
+        const hrHome = getDefaultHrLandingPath(routing.hrRole, routing.isTenantOwner);
+        return NextResponse.redirect(`${origin}${hrHome}`);
+      }
+      const destination = safeNext(nextParam, routing.role);
       return NextResponse.redirect(`${origin}${destination}`);
     }
   }

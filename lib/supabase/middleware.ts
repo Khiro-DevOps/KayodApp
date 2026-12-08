@@ -13,12 +13,17 @@ const publicRoutes = [
   "/auth/callback",
   "/sitemap.xml",
   "/robots.txt",
+  "/manifest.webmanifest",
+  "/manifest.json",
+  "/sw.js",
+  "/icon.svg",
+  "/apple-touch-icon.png",
 ];
 
 // Route prefixes that don't require authentication
 // Include `/register` so subroutes like `/register/applicant` are public
 // Also allow `/api/register` so client-side registration POSTs are not redirected to /login
-const publicPrefixes = ["/api/webhooks", "/register", "/api/register", "/jobs", "/offers"];
+const publicPrefixes = ["/api/webhooks", "/register", "/api/register", "/jobs", "/offers", "/icons"];
 
 // In development with explicit opt-in, allow dev routes to bypass middleware auth
 // (individual dev routes still enforce `devRouteGuard()` auth + allowlist)

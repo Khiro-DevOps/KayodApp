@@ -194,7 +194,7 @@ export default function Home() {
   return (
     <div
       ref={containerRef}
-      className="snap-container scroll-smooth bg-[#1E1B4B] text-[#1E1B4B]"
+      className="snap-container overflow-x-hidden scroll-smooth bg-[#1E1B4B] text-[#1E1B4B]"
     >
       <PublicNavbar
         defaultTheme="dark"
@@ -236,80 +236,82 @@ export default function Home() {
       <section
         id="overview"
         data-nav-theme="dark"
-        className="snap-section relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-[#1E1B4B] px-4 pt-[84px] pb-8 text-center text-white sm:px-6 lg:px-8"
+        className="snap-section relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-[#1E1B4B] px-4 pt-20 pb-8 text-center text-white sm:px-6 sm:pt-24 sm:pb-16 lg:px-8"
       >
         {/* Two subtle radial ambient glows */}
         <div className="pointer-events-none absolute -left-1/4 -top-1/4 h-[640px] w-[640px] rounded-full bg-indigo-500 opacity-20 blur-[160px]" />
         <div className="pointer-events-none absolute -bottom-1/4 -right-1/4 h-[640px] w-[640px] rounded-full bg-blue-600 opacity-20 blur-[160px]" />
 
-        <div className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col items-center justify-center">
-          <h1 className="max-w-4xl font-[family-name:var(--font-poppins)] text-4xl font-bold leading-[1.1] tracking-tight text-white sm:text-5xl lg:text-6xl xl:text-7xl">
+        <div className="relative z-10 mx-auto flex w-full max-w-5xl min-w-0 flex-1 flex-col items-center justify-center py-4 sm:py-8">
+          <h1 className="max-w-4xl font-[family-name:var(--font-poppins)] text-3xl font-bold leading-tight tracking-tight text-white sm:text-5xl lg:text-6xl xl:text-7xl">
             Hire top talent. Run compliant PH payroll.
           </h1>
 
-          <p className="mt-4 max-w-2xl text-sm leading-relaxed text-white/65 sm:mt-5 sm:text-base lg:text-lg">
+          <p className="mt-3 max-w-2xl text-sm leading-relaxed text-white/70 sm:mt-5 sm:text-base lg:text-lg">
             Kayod unifies AI hybrid resume matching, built-in WebRTC interviews, digital
             countersigned offers, and DOLE/BIR-compliant HR operations in one platform.
           </p>
 
-          <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
+          <div className="mt-5 flex w-full flex-col items-stretch justify-center gap-2.5 sm:mt-6 sm:w-auto sm:flex-row sm:items-center sm:gap-3">
             <Link
               href="/register/hr"
-              className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-[14px] bg-white px-7 py-3 font-[family-name:var(--font-poppins)] text-sm font-bold text-[#1E1B4B] shadow-lg transition-all hover:bg-indigo-50 active:scale-95"
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[14px] bg-white px-6 py-2.5 font-[family-name:var(--font-poppins)] text-sm font-bold text-[#1E1B4B] shadow-lg transition-all hover:bg-indigo-50 active:scale-95 sm:min-h-[46px] sm:px-7 sm:py-3"
             >
               <span>Create HR Workspace</span>
               <ArrowRight className="h-4 w-4" />
             </Link>
             <Link
               href="/jobs"
-              className="inline-flex min-h-[46px] items-center justify-center rounded-[14px] border border-white/20 bg-white/10 px-7 py-3 font-[family-name:var(--font-poppins)] text-sm font-semibold text-white transition-all hover:bg-white/15 active:scale-95"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-[14px] border border-white/20 bg-white/10 px-6 py-2.5 font-[family-name:var(--font-poppins)] text-sm font-semibold text-white transition-all hover:bg-white/15 active:scale-95 sm:min-h-[46px] sm:px-7 sm:py-3"
             >
               Browse Open Jobs
             </Link>
           </div>
 
           {/* Wide Centered Glassmorphic Browser / Pipeline Preview Card */}
-          <div className="mt-4 w-full max-w-5xl translate-y-6 rounded-[28px] border border-white/10 bg-white/[0.06] p-4 text-left shadow-[0_24px_64px_rgba(10,8,36,0.45)] backdrop-blur-xl sm:translate-y-10 sm:rounded-[32px] sm:p-5">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <div className="flex items-center gap-2">
-                <span className="h-2.5 w-2.5 rounded-full bg-rose-400/80" />
-                <span className="h-2.5 w-2.5 rounded-full bg-amber-300/80" />
-                <span className="h-2.5 w-2.5 rounded-full bg-emerald-400/80" />
-                <span className="ml-3 rounded-full border border-white/10 bg-white/5 px-3 py-0.5 text-[11px] font-medium text-white/70">
+          <div className="mt-6 w-full max-w-5xl min-w-0 rounded-[22px] border border-white/10 bg-white/[0.06] p-3 text-left shadow-[0_24px_64px_rgba(10,8,36,0.45)] backdrop-blur-xl sm:mt-4 sm:translate-y-8 sm:rounded-[32px] sm:p-5">
+            <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2.5 sm:pb-3">
+              <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+                <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-rose-400/80" />
+                <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-amber-300/80" />
+                <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-400/80" />
+                <span className="ml-2 truncate rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[11px] font-medium text-white/70 sm:ml-3 sm:px-3">
                   kayod.ph/workspace/pipeline
                 </span>
               </div>
-              <span className="hidden rounded-full border border-emerald-400/25 bg-emerald-400/15 px-3 py-0.5 text-[11px] font-semibold text-emerald-200 sm:inline-flex">
+              <span className="hidden shrink-0 rounded-full border border-emerald-400/25 bg-emerald-400/15 px-3 py-0.5 text-[11px] font-semibold text-emerald-200 sm:inline-flex">
                 Live ATS Sync
               </span>
             </div>
 
-            <div className="mt-3.5 grid grid-cols-1 gap-3.5 md:grid-cols-3">
+            <div className="mt-3 grid grid-cols-1 gap-2.5 sm:mt-3.5 sm:gap-3.5 md:grid-cols-3">
               {KANBAN_COLUMNS.map((col) => (
                 <div
                   key={col.title}
-                  className="rounded-[18px] border border-white/10 bg-white/[0.04] p-3.5"
+                  className="min-w-0 rounded-[16px] border border-white/10 bg-white/[0.04] p-2.5 sm:rounded-[18px] sm:p-3.5"
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="font-[family-name:var(--font-poppins)] text-sm font-bold text-white">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-[family-name:var(--font-poppins)] text-xs font-bold text-white sm:text-sm">
                       {col.title}
                     </span>
                     <span
-                      className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${col.pillClass}`}
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-semibold sm:px-2.5 sm:text-xs ${col.pillClass}`}
                     >
                       {col.count}
                     </span>
                   </div>
 
-                  <div className="mt-2.5 space-y-2">
-                    {col.cards.map((card) => (
+                  <div className="mt-2 space-y-1.5 sm:mt-2.5 sm:space-y-2">
+                    {col.cards.map((card, cardIdx) => (
                       <div
                         key={card.name}
-                        className="rounded-[12px] border border-white/10 bg-white/[0.07] p-2.5"
+                        className={`rounded-[12px] border border-white/10 bg-white/[0.07] p-2 sm:p-2.5 ${
+                          cardIdx > 0 ? "hidden sm:block" : ""
+                        }`}
                       >
-                        <p className="text-xs font-semibold text-white sm:text-sm">{card.name}</p>
-                        <p className="mt-0.5 text-[11px] text-white/60">{card.role}</p>
-                        <span className="mt-1.5 inline-block rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-indigo-100">
+                        <p className="truncate text-xs font-semibold text-white sm:text-sm">{card.name}</p>
+                        <p className="mt-0.5 truncate text-[11px] text-white/60">{card.role}</p>
+                        <span className="mt-1 inline-block rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-indigo-100 sm:mt-1.5">
                           {card.tag}
                         </span>
                       </div>

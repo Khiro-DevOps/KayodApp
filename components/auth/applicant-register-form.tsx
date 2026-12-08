@@ -238,6 +238,7 @@ export default function ApplicantRegisterForm({
                     name="email"
                     type="email"
                     required
+                    maxLength={254}
                     autoComplete="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -276,6 +277,7 @@ export default function ApplicantRegisterForm({
                       type={showPassword ? "text" : "password"}
                       required
                       minLength={8}
+                      maxLength={72}
                       autoComplete="new-password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
@@ -305,6 +307,7 @@ export default function ApplicantRegisterForm({
                     type={showPassword ? "text" : "password"}
                     required
                     minLength={8}
+                    maxLength={72}
                     autoComplete="new-password"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
@@ -364,7 +367,7 @@ export default function ApplicantRegisterForm({
               <button
                 type="button"
                 onClick={handleContinueStep1}
-                className="mt-1 inline-flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 rounded-[14px] bg-[#1E1B4B] px-5 py-2.5 font-[family-name:var(--font-poppins)] text-sm font-semibold text-white transition-colors hover:bg-[#282463]"
+                className="mt-1 inline-flex min-h-[42px] w-full cursor-pointer items-center justify-center gap-2 rounded-[14px] bg-[#1E1B4B] px-5 py-2 font-[family-name:var(--font-poppins)] text-sm font-semibold text-white transition-colors hover:bg-[#282463]"
               >
                 <span>Continue</span>
                 <ArrowRight className="h-4 w-4" />

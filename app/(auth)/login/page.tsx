@@ -95,6 +95,7 @@ function LoginForm() {
                 type="email"
                 autoComplete="email"
                 required
+                maxLength={254}
                 placeholder="you@example.com"
                 className="min-h-[44px] w-full rounded-[12px] border border-[#1E1B4B]/12 bg-[#F5F6FB] px-4 py-2.5 text-sm text-[#1E1B4B] placeholder:text-[#4E4B73]/60 outline-none transition-colors focus:border-[#5B5896] focus:bg-white focus:ring-2 focus:ring-[#5B5896]/15"
               />
@@ -119,6 +120,7 @@ function LoginForm() {
                   type={showPassword ? "text" : "password"}
                   autoComplete="current-password"
                   required
+                  maxLength={72}
                   placeholder="Enter your password"
                   className="min-h-[44px] w-full rounded-[12px] border border-[#1E1B4B]/12 bg-[#F5F6FB] py-2.5 pl-4 pr-12 text-sm text-[#1E1B4B] placeholder:text-[#4E4B73]/60 outline-none transition-colors focus:border-[#5B5896] focus:bg-white focus:ring-2 focus:ring-[#5B5896]/15"
                 />
@@ -144,21 +146,33 @@ function LoginForm() {
           </form>
         </div>
 
-        <div className="mt-6 border-t border-[#1E1B4B]/8 pt-4 text-center text-sm text-[#4E4B73]">
-          New here?{" "}
-          <Link
-            href="/jobs"
-            className="font-semibold text-[#1E1B4B] transition-colors hover:text-[#5B5896] hover:underline"
-          >
-            Browse jobs
-          </Link>{" "}
-          or{" "}
-          <Link
-            href={registerHref}
-            className="font-semibold text-[#1E1B4B] transition-colors hover:text-[#5B5896] hover:underline"
-          >
-            Create an account
-          </Link>
+        <div className="mt-6 space-y-2 border-t border-[#1E1B4B]/8 pt-4 text-center text-sm text-[#4E4B73]">
+          <p>
+            New here?{" "}
+            <Link
+              href={registerHref}
+              className="font-semibold text-[#1E1B4B] transition-colors hover:text-[#5B5896] hover:underline"
+            >
+              Create an account
+            </Link>
+          </p>
+          <p className="text-xs text-[#4E4B73]/85">
+            <Link
+              href="/"
+              className="font-medium text-[#5B5896] transition-colors hover:text-[#1E1B4B] hover:underline"
+            >
+              Back to Home
+            </Link>
+            <span className="mx-2 text-[#1E1B4B]/20" aria-hidden="true">
+              /
+            </span>
+            <Link
+              href="/jobs"
+              className="font-medium text-[#5B5896] transition-colors hover:text-[#1E1B4B] hover:underline"
+            >
+              Browse Jobs
+            </Link>
+          </p>
         </div>
       </div>
 

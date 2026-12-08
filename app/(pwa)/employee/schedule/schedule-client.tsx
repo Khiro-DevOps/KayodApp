@@ -1520,11 +1520,11 @@ export default function ScheduleClient({
                   </span>
                   {todayHoliday && todayHolidayMeta && (
                     <span
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] sm:text-xs font-bold whitespace-nowrap ${todayHolidayMeta.pillClass}`}
+                      className={`flex w-full sm:w-auto max-w-full flex-wrap items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold leading-snug ${todayHolidayMeta.pillClass}`}
                       title={todayHoliday.proclamationRef ?? undefined}
                     >
-                      <span className="material-symbols-outlined text-[13px]">celebration</span>
-                      <span>
+                      <span className="material-symbols-outlined text-[14px] shrink-0">celebration</span>
+                      <span className="min-w-0 break-words">
                         {todayHoliday.name} · {todayHolidayMeta.typeLabel} ({todayHoliday.doleMultiplier})
                       </span>
                     </span>
@@ -1766,11 +1766,11 @@ export default function ScheduleClient({
               </span>
               {todayHoliday && todayHolidayMeta && (
                 <span
-                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] sm:text-xs font-bold whitespace-nowrap ${todayHolidayMeta.pillClass}`}
+                  className={`flex w-full sm:w-auto max-w-full flex-wrap items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold leading-snug ${todayHolidayMeta.pillClass}`}
                   title={todayHoliday.proclamationRef ?? undefined}
                 >
-                  <span className="material-symbols-outlined text-[13px]">celebration</span>
-                  <span>
+                  <span className="material-symbols-outlined text-[14px] shrink-0">celebration</span>
+                  <span className="min-w-0 break-words">
                     {todayHoliday.name} · {todayHolidayMeta.typeLabel} ({todayHoliday.doleMultiplier})
                   </span>
                 </span>
@@ -2103,12 +2103,12 @@ export default function ScheduleClient({
           <div className="lg:col-span-5 space-y-5 min-w-0">
             {/* CARD 2: Workspace Location & Geofence */}
             <section className="rounded-2xl border border-[#e6e4f0] bg-white p-5 shadow-[0_4px_16px_rgba(39,36,84,0.08)] space-y-4 min-w-0">
-              <div className="flex items-start justify-between gap-3">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">
                   <p className="text-xs font-semibold tracking-wider text-gray-500 uppercase">
                     Workspace Location &amp; Geofence
                   </p>
-                  <p className="mt-1 text-xs font-semibold text-slate-800 truncate">
+                  <p className="mt-1 text-xs font-semibold text-slate-800 leading-snug break-words">
                     {zoneSummaryName} • {distancePillText} •{" "}
                     {isOnline ? "Online" : "Offline"}
                   </p>
@@ -2116,7 +2116,7 @@ export default function ScheduleClient({
                 <button
                   type="button"
                   onClick={() => setIsMapExpanded((p) => !p)}
-                  className="min-h-[36px] shrink-0 inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-indigo-50 hover:text-[#1E1B4B] transition-colors"
+                  className="min-h-[36px] self-start sm:self-auto shrink-0 inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-indigo-50 hover:text-[#1E1B4B] transition-colors"
                 >
                   <span className="material-symbols-outlined text-[15px]">
                     {isMapExpanded ? "expand_less" : "map"}
@@ -2471,11 +2471,11 @@ export default function ScheduleClient({
                               )}
                               {dayHoliday && dayHolidayMeta && (
                                 <span
-                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold whitespace-nowrap ${dayHolidayMeta.pillClass}`}
+                                  className={`flex w-full sm:w-auto max-w-full flex-wrap items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold leading-snug ${dayHolidayMeta.pillClass}`}
                                   title={dayHoliday.proclamationRef ?? undefined}
                                 >
-                                  <span className="material-symbols-outlined text-[12px]">celebration</span>
-                                  <span>
+                                  <span className="material-symbols-outlined text-[13px] shrink-0">celebration</span>
+                                  <span className="min-w-0 break-words">
                                     {dayHoliday.name} · {dayHolidayMeta.classificationLabel} · {dayHoliday.doleMultiplier}
                                   </span>
                                 </span>
