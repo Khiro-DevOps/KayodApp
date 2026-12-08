@@ -4,6 +4,7 @@ import { getResumeBucketName } from "@/lib/supabase/storage";
 import { NextResponse } from "next/server";
 import {
   generateResumeSectionsWithFallback,
+  verifyAndRepairGeneratedResume,
   type GroundedExperienceEntry,
   type ResumeOutput,
 } from "@/lib/gemini";
@@ -41,6 +42,7 @@ interface ResumeInput {
   education: string;
   skills: string;
   certifications?: string;
+  sourceResumeText?: string;
 }
 
 function deriveFallbackFirstName(email: string | null | undefined): string {
@@ -216,8 +218,17 @@ export async function POST(request: Request) {
       );
     }
 
-    const { sections: aiGeneratedSections, model: usedModel, usedFallback } =
+    const { sections: draftSections, model: usedModel, usedFallback } =
       await generateResumeSectionsWithFallback(body);
+
+    // Anti-fabrication cross-check & single internal auto-repair pass (does NOT consume extra quota)
+    const { resume: aiGeneratedSections, verification } =
+      await verifyAndRepairGeneratedResume({
+        generatedResume: draftSections,
+        sourceResumeText: body.sourceResumeText ?? null,
+        manualFields: body,
+        allowAiRepair: !usedFallback,
+      });
 
     let updatedQuota = preQuota;
     if (!usedFallback) {
@@ -315,6 +326,7 @@ export async function POST(request: Request) {
           ats_text: atsResumeText,
           html: resumeHTML,
           ai_sections: aiGeneratedSections,
+          verification,
         },
         content_text: atsResumeText,
         pdf_url: publicUrl,
@@ -342,6 +354,7 @@ export async function POST(request: Request) {
       previewUrl,
       pdfUrl: signedData?.signedUrl ?? null,
       aiQuota: updatedQuota,
+      verification,
     });
   } catch (error) {
     console.error("Error in create-resume API:", error);

@@ -2,7 +2,12 @@ import { createClient } from "@/lib/supabase/server";
 import { getResumeBucketName } from "@/lib/supabase/storage";
 import { NextResponse } from "next/server";
 import { extractText } from "unpdf";
-import { GEMINI_MODEL, generateResumeFromDocument, OpenRouterError } from "@/lib/gemini";
+import {
+  GEMINI_MODEL,
+  generateResumeFromDocument,
+  OpenRouterError,
+  verifyAndRepairGeneratedResume,
+} from "@/lib/gemini";
 import {
   buildKayodSignatureDataFromOutput,
   generateKayodSignatureHtml,
@@ -186,7 +191,16 @@ export async function POST(request: Request) {
     );
   }
 
-  const { extracted, resume: enhancedData } = aiResult;
+  const { extracted, resume: draftEnhancedData } = aiResult;
+
+  // Anti-fabrication cross-check & single internal auto-repair pass (does NOT consume extra quota)
+  const { resume: enhancedData, verification } = await verifyAndRepairGeneratedResume({
+    generatedResume: draftEnhancedData,
+    sourceResumeText: extractedRawText,
+    manualFields: extracted,
+    allowAiRepair: true,
+  });
+
   const signatureData = buildKayodSignatureDataFromOutput({
     fullName: extracted.name || deriveFallbackFirstName(user.email),
     credentialTitle: enhancedData.credentialTitle ?? null,
@@ -237,6 +251,7 @@ export async function POST(request: Request) {
         template: "kayod-signature",
         html: resumeHTML,
         ai_sections: enhancedData,
+        verification,
       },
       content_text: fullTextContent,
       pdf_url: publicUrl,
@@ -255,7 +270,7 @@ export async function POST(request: Request) {
   });
 
   return NextResponse.json(
-    { resume, usedAi: true, aiQuota: consumed.quota },
+    { resume, usedAi: true, aiQuota: consumed.quota, verification },
     { status: 201 }
   );
 }

@@ -6,7 +6,9 @@ import { GraduationCap, Plus, Sparkles, Trash2 } from "lucide-react";
 import type { Resume, Profile } from "@/lib/types";
 import { createClient } from "@/lib/supabase/client";
 import { PH_CITIES, PH_PROVINCES } from "@/lib/ph-locations";
+import type { ResumeVerificationSummary } from "@/lib/resume/fabrication-guard";
 import type { ResumePrefill } from "./resume-builder-modal";
+import ResumeVerificationBadge from "./resume-verification-badge";
 
 interface ResumeBuilderClientProps {
   resumes: Resume[];
@@ -165,8 +167,12 @@ export default function ResumeBuilderClient({
   const [isLoading, setIsLoading] = useState(false);
   const [isPolishing, setIsPolishing] = useState(false);
   const [polishNotice, setPolishNotice] = useState<string | null>(null);
+  const [polishVerification, setPolishVerification] =
+    useState<ResumeVerificationSummary | null>(null);
   const [showPreview, setShowPreview] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewVerification, setPreviewVerification] =
+    useState<ResumeVerificationSummary | null>(null);
   const [createdResumeId, setCreatedResumeId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [personalInfoDirty, setPersonalInfoDirty] = useState(false);
@@ -228,6 +234,7 @@ export default function ResumeBuilderClient({
     setPersonalInfoDirty(false);
     setError(null);
     setPolishNotice(null);
+    setPolishVerification(null);
     setFormData((prev) => ({
       resumeName: "",
       fullName: defaults.fullName || prev.fullName,
@@ -430,6 +437,7 @@ export default function ResumeBuilderClient({
   const handlePolishWithAi = async () => {
     setError(null);
     setPolishNotice(null);
+    setPolishVerification(null);
 
     if (isAiExhausted) {
       setError(
@@ -501,6 +509,7 @@ export default function ResumeBuilderClient({
           ? "Polished with Kayod AI (strictly grounded in your inputs) — review your updated fields below."
           : "Structured with Kayod formatter — review your updated fields below."
       );
+      setPolishVerification(data.verification ?? null);
     } catch {
       setError("Could not polish resume fields right now. You can still create your resume.");
     } finally {
@@ -577,6 +586,7 @@ export default function ResumeBuilderClient({
         if (data.resume?.id) {
           setCreatedResumeId(data.resume.id);
         }
+        setPreviewVerification(data.verification ?? null);
 
         if (data.previewUrl) {
           setPreviewUrl(data.previewUrl);
@@ -748,8 +758,11 @@ export default function ResumeBuilderClient({
             </div>
 
             {polishNotice && (
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+              <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
                 <p className="text-xs font-medium text-emerald-800">{polishNotice}</p>
+                {polishVerification && (
+                  <ResumeVerificationBadge verification={polishVerification} />
+                )}
               </div>
             )}
 
@@ -1035,7 +1048,10 @@ export default function ResumeBuilderClient({
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+            <div className="flex-1 space-y-3 overflow-y-auto p-4 sm:p-6">
+              {previewVerification && (
+                <ResumeVerificationBadge verification={previewVerification} />
+              )}
               {previewUrl && (
                 <div className="overflow-hidden rounded-xl border border-border bg-white">
                   <iframe

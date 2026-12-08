@@ -6,6 +6,12 @@ import {
   type CanonicalResumeInput,
   type SeniorityFitLabel,
 } from "@/lib/match-scoring";
+import {
+  buildSourceCorpusText,
+  verifyResumeAgainstSource,
+  type FabricationViolation,
+  type ResumeVerificationSummary,
+} from "@/lib/resume/fabrication-guard";
 
 // ─── ERROR TYPES ──────────────────────────────────────────────────────────────
 
@@ -961,6 +967,180 @@ export async function generateResumeSectionsWithFallback(
       sections: buildDeterministicResumeFallback(data),
       model: null,
       usedFallback: true,
+    };
+  }
+}
+
+const RESUME_REPAIR_SYSTEM_PROMPT = `
+You are a strict anti-fabrication resume verifier and editor.
+You receive:
+1. A draft resume JSON object.
+2. A list of flagged ungrounded violations detected against the candidate's actual source material.
+3. The candidate's ORIGINAL SOURCE MATERIAL (the ONLY facts you may use).
+
+Your task:
+- Remove or correct ONLY the flagged ungrounded claims using strictly the original source material.
+- NEVER invent companies, job titles, date ranges, years, percentages, currency amounts, headcounts, honors, certifications, or technical tools/skills not explicitly present in the original source material.
+- If a bullet contains an ungrounded metric (e.g. "45%", "10+", "$100k"), rewrite the bullet to keep only the grounded duty without any invented number.
+- If an experience entry, certification, honor, or skill is completely absent from the source material, remove it.
+- Preserve all grounded sections and wording intact.
+- Respond ONLY with a single valid JSON object matching the exact schema of the draft resume. No markdown fences. No commentary.
+`.trim();
+
+export async function repairResumeFabrications(input: {
+  draft: ResumeOutput;
+  violations: FabricationViolation[];
+  sourceCorpusText: string;
+}): Promise<ResumeOutput> {
+  const userMessage = `
+[ORIGINAL SOURCE MATERIAL — ONLY VALID FACTS]
+${input.sourceCorpusText || "(empty)"}
+
+[FLAGGED UNGROUNDED VIOLATIONS TO REMOVE OR CORRECT]
+${JSON.stringify(input.violations, null, 2)}
+
+[DRAFT RESUME JSON]
+${JSON.stringify(input.draft, null, 2)}
+  `.trim();
+
+  const raw = await callOpenRouter(RESUME_REPAIR_SYSTEM_PROMPT, userMessage, 0, 1600);
+  const parsed = parseJSONResponse<unknown>(raw);
+
+  if (!parsed) {
+    throw new Error(
+      `Failed to parse JSON from repair pass.\nRaw output:\n${raw.slice(0, 400)}`
+    );
+  }
+
+  return validateResumeOutput(parsed);
+}
+
+export async function verifyAndRepairGeneratedResume(input: {
+  generatedResume: ResumeOutput;
+  sourceResumeText?: string | null;
+  manualFields?:
+    | Partial<ResumeGenerationInput>
+    | ExtractedDocumentData
+    | Record<string, unknown>
+    | null;
+  allowAiRepair?: boolean;
+}): Promise<{
+  resume: ResumeOutput;
+  verification: ResumeVerificationSummary;
+}> {
+  const initialCheck = verifyResumeAgainstSource({
+    sourceResumeText: input.sourceResumeText,
+    manualFields: input.manualFields,
+    generatedResume: input.generatedResume,
+  });
+
+  if (initialCheck.violations.length === 0) {
+    return {
+      resume: input.generatedResume,
+      verification: {
+        status: "verified",
+        removedCount: 0,
+        score: initialCheck.score,
+        violations: [],
+        removedViolations: [],
+      },
+    };
+  }
+
+  const shouldAttemptRepair =
+    input.allowAiRepair !== false && Boolean(getOpenRouterApiKey());
+
+  if (!shouldAttemptRepair) {
+    return {
+      resume: input.generatedResume,
+      verification: {
+        status: "flagged",
+        removedCount: 0,
+        score: initialCheck.score,
+        violations: initialCheck.violations,
+        removedViolations: [],
+      },
+    };
+  }
+
+  try {
+    const sourceCorpusText = buildSourceCorpusText(
+      input.sourceResumeText,
+      input.manualFields
+    );
+    const repaired = await repairResumeFabrications({
+      draft: input.generatedResume,
+      violations: initialCheck.violations,
+      sourceCorpusText,
+    });
+
+    const recheck = verifyResumeAgainstSource({
+      sourceResumeText: input.sourceResumeText,
+      manualFields: input.manualFields,
+      generatedResume: repaired,
+    });
+
+    // Guard against a repair pass that somehow increases violations
+    if (recheck.violations.length > initialCheck.violations.length) {
+      return {
+        resume: input.generatedResume,
+        verification: {
+          status: "flagged",
+          removedCount: 0,
+          score: initialCheck.score,
+          violations: initialCheck.violations,
+          removedViolations: [],
+        },
+      };
+    }
+
+    const remainingKeys = new Set(
+      recheck.violations.map(
+        (v) => `${v.section}::${v.field}::${v.generatedValue.toLowerCase()}`
+      )
+    );
+    const removedViolations = initialCheck.violations.filter(
+      (v) =>
+        !remainingKeys.has(
+          `${v.section}::${v.field}::${v.generatedValue.toLowerCase()}`
+        )
+    );
+    const removedCount = Math.max(
+      removedViolations.length,
+      initialCheck.violations.length - recheck.violations.length
+    );
+    const hasRemainingHigh = recheck.violations.some((v) => v.severity === "high");
+
+    const status = hasRemainingHigh
+      ? "flagged"
+      : removedCount > 0
+        ? "sanitized"
+        : recheck.violations.length === 0
+          ? "verified"
+          : "flagged";
+
+    return {
+      resume: repaired,
+      verification: {
+        status,
+        removedCount,
+        score: recheck.score,
+        violations: recheck.violations,
+        removedViolations,
+      },
+    };
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    console.warn(`Resume anti-fabrication repair pass failed, keeping draft as flagged: ${msg}`);
+    return {
+      resume: input.generatedResume,
+      verification: {
+        status: "flagged",
+        removedCount: 0,
+        score: initialCheck.score,
+        violations: initialCheck.violations,
+        removedViolations: [],
+      },
     };
   }
 }

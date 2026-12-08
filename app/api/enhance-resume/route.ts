@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import {
   formatResumeSectionsToFields,
   generateResumeSectionsWithFallback,
+  verifyAndRepairGeneratedResume,
   type GroundedExperienceEntry,
 } from "@/lib/gemini";
 import { consumeAiResumeGeneration, getAiResumeQuota } from "@/lib/resume-quota";
@@ -32,6 +33,7 @@ interface EnhanceResumeBody {
   education?: string;
   skills?: string;
   certifications?: string;
+  sourceResumeText?: string;
 }
 
 export async function POST(request: Request) {
@@ -94,22 +96,31 @@ export async function POST(request: Request) {
       );
     }
 
-    const { sections, model, usedFallback } = await generateResumeSectionsWithFallback({
-      fullName: (body.fullName ?? "").trim() || "Candidate",
-      credentialTitle: body.credentialTitle?.trim(),
-      email: (body.email ?? "").trim() || user.email || "",
-      phone: (body.phone ?? "").trim(),
-      location: (body.location ?? "").trim(),
-      summary: summary || "Dedicated professional seeking to contribute skills and experience.",
-      experience,
-      experienceEntries: body.experienceEntries,
-      isFreshGraduate: body.isFreshGraduate,
-      academicAchievements: academicAchievements || undefined,
-      capstone: body.capstone,
-      ojt: body.ojt,
-      education,
-      skills,
-      certifications: certifications || undefined,
+    const { sections: draftSections, model, usedFallback } =
+      await generateResumeSectionsWithFallback({
+        fullName: (body.fullName ?? "").trim() || "Candidate",
+        credentialTitle: body.credentialTitle?.trim(),
+        email: (body.email ?? "").trim() || user.email || "",
+        phone: (body.phone ?? "").trim(),
+        location: (body.location ?? "").trim(),
+        summary: summary || "Dedicated professional seeking to contribute skills and experience.",
+        experience,
+        experienceEntries: body.experienceEntries,
+        isFreshGraduate: body.isFreshGraduate,
+        academicAchievements: academicAchievements || undefined,
+        capstone: body.capstone,
+        ojt: body.ojt,
+        education,
+        skills,
+        certifications: certifications || undefined,
+      });
+
+    // Anti-fabrication cross-check & single internal auto-repair pass (does NOT consume extra quota)
+    const { resume: sections, verification } = await verifyAndRepairGeneratedResume({
+      generatedResume: draftSections,
+      sourceResumeText: body.sourceResumeText ?? null,
+      manualFields: body,
+      allowAiRepair: !usedFallback,
     });
 
     let updatedQuota = preQuota;
@@ -141,6 +152,7 @@ export async function POST(request: Request) {
       usedAi: !usedFallback,
       model,
       aiQuota: updatedQuota,
+      verification,
     });
   } catch (error) {
     console.error("Error in enhance-resume API:", error);

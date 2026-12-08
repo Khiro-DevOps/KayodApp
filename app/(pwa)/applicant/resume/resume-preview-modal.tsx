@@ -3,6 +3,9 @@
 import { useEffect, useState } from "react";
 import { Resume } from "@/lib/types";
 import { getResumeSignedUrl } from "@/app/(dashboard)/resume/get-signed-url";
+import ResumeVerificationBadge, {
+  extractVerificationFromGeneratedContent,
+} from "./resume-verification-badge";
 
 interface ResumePreviewModalProps {
   resume: Resume | null;
@@ -60,6 +63,8 @@ export default function ResumePreviewModal({
       ? ((resume.generated_content as Record<string, unknown>).html as string)
       : null;
 
+  const verification = extractVerificationFromGeneratedContent(resume.generated_content);
+
   const downloadEndpoint = `/api/resume/${resume.id}/download`;
 
   return (
@@ -101,6 +106,11 @@ export default function ResumePreviewModal({
               </svg>
             </button>
           </div>
+          {verification && (
+            <div className="mt-2.5">
+              <ResumeVerificationBadge verification={verification} />
+            </div>
+          )}
         </div>
 
         {/* Content */}
