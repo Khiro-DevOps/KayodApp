@@ -21,6 +21,8 @@ export default function ResumeUploadClient({
   const router = useRouter();
   const isLimitReached = resumeCount >= 3;
   const isAiExhausted = aiGenerationsUsed >= 3;
+  const aiRemaining = Math.max(0, 3 - aiGenerationsUsed);
+  const effectiveUseAi = useAi && !isAiExhausted;
 
   async function handleUpload(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -118,25 +120,91 @@ export default function ResumeUploadClient({
 
         {selectedFileName && <p className="truncate text-xs text-text-secondary">Selected: {selectedFileName}</p>}
 
-        <label
-          className={`flex items-start gap-2 rounded-lg border border-border bg-white px-3 py-2 text-xs ${
-            isAiExhausted ? "opacity-60 cursor-not-allowed" : "cursor-pointer"
-          }`}
+        <div
+          role="radiogroup"
+          aria-label="Resume upload mode"
+          className="grid grid-cols-1 gap-2"
         >
-          <input
-            type="checkbox"
-            checked={useAi && !isAiExhausted}
+          <button
+            type="button"
+            role="radio"
+            aria-checked={!effectiveUseAi}
+            disabled={isLimitReached}
+            onClick={() => setUseAi(false)}
+            className={`flex items-start gap-2.5 rounded-xl border p-3 text-left transition-all ${
+              !effectiveUseAi
+                ? "border-[#1E1B4B] bg-white ring-2 ring-[#1E1B4B]/10 shadow-xs"
+                : "border-slate-200 bg-[#F8F9FC] hover:border-slate-300 hover:bg-white"
+            } ${isLimitReached ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}
+          >
+            <span
+              className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                !effectiveUseAi
+                  ? "border-[#1E1B4B] bg-[#1E1B4B]"
+                  : "border-slate-300 bg-white"
+              }`}
+            >
+              {!effectiveUseAi && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <span className="text-xs font-semibold text-[#1E1B4B]">
+                  Upload My Resume As-Is
+                </span>
+                <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                  0 AI credits
+                </span>
+              </div>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600">
+                Stores your original PDF untouched and extracts text for Kayod job matching. Available at any quota level.
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            role="radio"
+            aria-checked={effectiveUseAi}
             disabled={isAiExhausted || isLimitReached}
-            onChange={(e) => setUseAi(e.target.checked)}
-            className="mt-0.5 rounded border-slate-300 text-primary focus:ring-primary"
-          />
-          <span className="text-slate-700">
-            Format &amp; enhance with Kayod AI (uses 1 of 3 AI generations).{" "}
-            {isAiExhausted
-              ? "AI quota reached — direct static PDF upload remains available."
-              : "Leave unchecked for direct PDF upload."}
-          </span>
-        </label>
+            onClick={() => setUseAi(true)}
+            className={`flex items-start gap-2.5 rounded-xl border p-3 text-left transition-all ${
+              effectiveUseAi
+                ? "border-[#1E1B4B] bg-white ring-2 ring-[#1E1B4B]/10 shadow-xs"
+                : "border-slate-200 bg-[#F8F9FC] hover:border-slate-300 hover:bg-white"
+            } ${isAiExhausted || isLimitReached ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}
+          >
+            <span
+              className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                effectiveUseAi
+                  ? "border-[#1E1B4B] bg-[#1E1B4B]"
+                  : "border-slate-300 bg-white"
+              }`}
+            >
+              {effectiveUseAi && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <span className="text-xs font-semibold text-[#1E1B4B]">
+                  Upload &amp; Enhance with Kayod AI
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                    isAiExhausted
+                      ? "bg-slate-100 border border-slate-200 text-slate-600"
+                      : "bg-[#ECEAF9] text-[#1E1B4B]"
+                  }`}
+                >
+                  {isAiExhausted ? "0/3 left" : `${aiRemaining}/3 left`}
+                </span>
+              </div>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600">
+                {isAiExhausted
+                  ? "AI generation quota reached — choose Upload My Resume As-Is above to upload directly."
+                  : "Formats your resume into Kayod's verified template with anti-fabrication checks (uses 1 credit)."}
+              </p>
+            </div>
+          </button>
+        </div>
 
         {error && <p className="text-xs text-danger">{error}</p>}
         {success && (
@@ -148,9 +216,15 @@ export default function ResumeUploadClient({
         <button
           type="submit"
           disabled={uploading || isLimitReached}
-          className="w-full rounded-xl bg-primary py-2.5 text-sm font-medium text-white transition-colors hover:bg-primary-dark disabled:cursor-not-allowed disabled:opacity-50"
+          className="w-full rounded-xl bg-[#1E1B4B] py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#2a2666] disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {uploading ? "Uploading..." : "Upload"}
+          {uploading
+            ? effectiveUseAi
+              ? "Enhancing & Uploading..."
+              : "Uploading..."
+            : effectiveUseAi
+              ? "Upload & Enhance with Kayod AI"
+              : "Upload My Resume As-Is"}
         </button>
       </form>
     </div>

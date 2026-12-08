@@ -372,7 +372,7 @@ export default function ManageJobsWorkspace({
                       <div
                         className={`relative rounded-[24px] p-3.5 transition-all duration-150 ${
                           isActive
-                            ? "bg-[#ECEAF9]/70 border-2 border-[#1E1B4B] shadow-[0_12px_28px_-8px_rgba(30,27,75,0.14)]"
+                            ? "bg-white border-2 border-[#1E1B4B] ring-4 ring-[#1E1B4B]/[0.08] shadow-[0_14px_32px_-8px_rgba(30,27,75,0.18)]"
                             : "bg-white hover:bg-[#F8F9FC] border border-[#1E1B4B]/[0.08] shadow-[0_8px_24px_-8px_rgba(30,27,75,0.05)]"
                         }`}
                       >

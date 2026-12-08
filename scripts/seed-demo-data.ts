@@ -1,8 +1,12 @@
 import * as dotenv from "dotenv";
 import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
+import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 
 dotenv.config({ path: ".env.local" });
 dotenv.config({ path: ".env" });
+
+import { computeAndStoreApplicationMatch } from "../lib/match-scoring";
+import { getObjectPathFromPublicUrl, getResumeBucketName } from "../lib/supabase/storage";
 
 // ============================================================================
 // Constants & Safety Guardrails
@@ -74,6 +78,15 @@ interface ExternalCompanySeed {
   }>;
 }
 
+type ResumeOrigin = "kayod_ai" | "self_uploaded";
+
+interface CandidateExperienceEntry {
+  title: string;
+  company: string;
+  dates: string;
+  bullets: string[];
+}
+
 interface CandidateSeed {
   firstName: string;
   lastName: string;
@@ -82,12 +95,15 @@ interface CandidateSeed {
   city: string;
   address: string;
   workSetup: WorkSetup;
+  resumeOrigin: ResumeOrigin;
   headline: string;
   skills: string[];
+  certifications?: string[];
   experienceTitle: string;
   experienceCompany: string;
   experienceDates: string;
   experienceBullets: string[];
+  priorExperience?: CandidateExperienceEntry;
   educationDegree: string;
   educationSchool: string;
   graduationYear: string;
@@ -100,7 +116,6 @@ interface CandidateSeed {
     | "offer_sent"
     | "rejected";
   stageLabel: string;
-  matchScore: number;
   coverLetter: string;
   hrNotes: string;
   rejectionReason?: string;
@@ -468,54 +483,82 @@ const SG_CANDIDATES: CandidateSeed[] = [
     city: "Cebu City",
     address: "Banilad, Cebu City, Cebu",
     workSetup: "hybrid",
-    headline: "Full-Stack TypeScript Developer",
-    skills: ["TypeScript", "React", "Next.js", "Node.js", "PostgreSQL", "Tailwind CSS"],
-    experienceTitle: "Software Engineer",
-    experienceCompany: "Cebu Digital Labs",
+    resumeOrigin: "kayod_ai",
+    headline: "Data Analyst — SQL, BigQuery & BI",
+    skills: [
+      "SQL",
+      "BigQuery",
+      "Python",
+      "Pandas",
+      "Tableau",
+      "Power BI",
+      "ETL Pipelines",
+      "A/B Testing",
+      "Data Visualization",
+    ],
+    certifications: ["Google Data Analytics Professional Certificate"],
+    experienceTitle: "Data Analyst",
+    experienceCompany: "Cebu Digital Commerce Corp.",
     experienceDates: "2023 – Present",
     experienceBullets: [
-      "Built multi-tenant Next.js dashboards serving 4,500+ monthly active users",
-      "Designed PostgreSQL indexing strategy that cut report query latency by 48%",
+      "Built BigQuery SQL models and Tableau dashboards tracking retention across 45,000+ monthly active accounts",
+      "Automated daily Python/Pandas ETL pipelines reducing manual reporting turnaround by 52%",
+      "Designed checkout A/B testing experiments that lifted conversion rate by 8.4%",
     ],
-    educationDegree: "BS Computer Science",
-    educationSchool: "University of San Carlos",
+    educationDegree: "BS Statistics",
+    educationSchool: "University of the Philippines Cebu",
     graduationYear: "2023",
     sgJobIndex: 0,
     status: "applied",
     stageLabel: "Applied",
-    matchScore: 88,
     coverLetter:
-      "Excited to bring my production Next.js, TypeScript, and PostgreSQL experience to SG Engineering's platform team.",
-    hrNotes: "Strong USC CS background and direct stack alignment. Ready for initial resume review.",
-    externalCompanyIndex: 0, // Also applies to Cebu CloudWorks
+      "Excited to bring my SQL, BigQuery, Python, and Tableau analytics experience to SG Engineering's data team.",
+    hrNotes: "Strong UP Cebu Statistics background with direct SQL, BigQuery, and Tableau alignment.",
+    externalCompanyIndex: 0,
   },
   {
     firstName: "Camille",
     lastName: "Bautista",
     email: "camille.bautista@demo.kayod.ph",
     phone: "+63 917 310 1102",
-    city: "Mandaue City",
+    city: "Cebu City",
     address: "Tipolo, Mandaue City, Cebu",
-    workSetup: "onsite",
-    headline: "Product & Business Data Analyst",
-    skills: ["SQL", "Power BI", "Excel", "Product Analytics", "Python", "Looker Studio"],
-    experienceTitle: "Junior Data Analyst",
-    experienceCompany: "Visayas Retail Group",
-    experienceDates: "2024 – Present",
-    experienceBullets: [
-      "Built executive Power BI cohort dashboards tracking retention across 18 branches",
-      "Automated weekly SQL reconciliation scripts reducing manual reporting by 6 hours/week",
+    workSetup: "hybrid",
+    resumeOrigin: "self_uploaded",
+    headline: "Senior Business Intelligence & Data Analyst",
+    skills: [
+      "PostgreSQL",
+      "BigQuery",
+      "Pandas",
+      "NumPy",
+      "Scikit-learn",
+      "SQL",
+      "Power BI",
+      "Tableau",
+      "Data Visualization",
+      "ETL Pipelines",
     ],
-    educationDegree: "BS Industrial Engineering",
+    certifications: [
+      "Google Data Analytics Professional Certificate",
+      "Tableau Desktop Specialist",
+    ],
+    experienceTitle: "Senior BI & Data Analyst",
+    experienceCompany: "Visayas Retail Holdings Inc.",
+    experienceDates: "2022 – Present",
+    experienceBullets: [
+      "Led PostgreSQL and BigQuery analytics reporting across 18 regional branches, cutting manual reporting time by 60%",
+      "Built Python (Pandas, NumPy) data quality pipelines improving monthly executive KPI accuracy to 99.6%",
+      "Mentored two junior BI analysts on SQL optimization and executive dashboard storytelling",
+    ],
+    educationDegree: "BS Mathematics",
     educationSchool: "University of the Philippines Cebu",
-    graduationYear: "2024",
+    graduationYear: "2022",
     sgJobIndex: 2,
     status: "applied",
     stageLabel: "Applied",
-    matchScore: 76,
     coverLetter:
-      "I enjoy turning operational datasets into clear product decisions and would love to contribute to SG Engineering.",
-    hrNotes: "Fresh application; solid SQL and Power BI portfolio.",
+      "Experienced BI analyst specializing in PostgreSQL, BigQuery, and Python analytics ready to step into a BI Lead role.",
+    hrNotes: "Strong PostgreSQL, BigQuery, and Pandas/NumPy profile with mentoring experience.",
   },
 
   // 2 in Screening
@@ -524,57 +567,77 @@ const SG_CANDIDATES: CandidateSeed[] = [
     lastName: "Enriquez",
     email: "paolo.enriquez@demo.kayod.ph",
     phone: "+63 917 310 1103",
-    city: "Lapu-Lapu City",
+    city: "Cebu City",
     address: "Basak, Lapu-Lapu City, Cebu",
     workSetup: "hybrid",
-    headline: "QA Automation Specialist",
-    skills: ["Playwright", "TypeScript", "Cypress", "API Testing", "CI/CD", "SQL"],
-    experienceTitle: "QA Automation Engineer",
-    experienceCompany: "Mactan Tech Solutions",
-    experienceDates: "2022 – Present",
+    resumeOrigin: "self_uploaded",
+    headline: "Junior Data & Reporting Analyst",
+    skills: [
+      "SQL",
+      "PostgreSQL",
+      "Power BI",
+      "Tableau",
+      "Data Visualization",
+      "A/B Testing",
+      "Microsoft Excel",
+    ],
+    experienceTitle: "Junior Data & Reporting Analyst",
+    experienceCompany: "Mactan Supply & Distribution Inc.",
+    experienceDates: "2024 – Present",
     experienceBullets: [
-      "Authored 180+ Playwright E2E tests integrated into GitHub Actions pull request gates",
-      "Reduced post-release regression defects by 62% across quarterly releases",
+      "Wrote SQL and PostgreSQL queries to prepare weekly sales and inventory summary reports in Microsoft Excel",
+      "Maintained Power BI and Tableau data visualization dashboards and assisted with basic A/B testing readouts",
     ],
     educationDegree: "BS Information Technology",
-    educationSchool: "Cebu Institute of Technology – University",
-    graduationYear: "2022",
+    educationSchool: "University of Cebu",
+    graduationYear: "2024",
     sgJobIndex: 1,
     status: "screening",
     stageLabel: "Screening",
-    matchScore: 84,
     coverLetter:
-      "Passionate about shift-left QA automation and reliable CI/CD quality gates using Playwright and TypeScript.",
-    hrNotes: "Resume verified; expected salary within budget. Shortlisted for HR interview scheduling.",
-    externalCompanyIndex: 1, // Also applies to Visayas FinTech
+      "Growing reporting analyst eager to expand my SQL and Power BI skills into a full Data Analyst role.",
+    hrNotes: "Borderline fit for Senior Data Analyst: has basic SQL & Power BI, but lacks Python, BigQuery, ETL, and statistical modeling.",
+    externalCompanyIndex: 1,
   },
   {
     firstName: "Andrea",
     lastName: "Tolentino",
     email: "andrea.tolentino@demo.kayod.ph",
     phone: "+63 917 310 1104",
-    city: "Talisay City",
+    city: "Cebu City",
     address: "Lawaan I, Talisay City, Cebu",
     workSetup: "hybrid",
-    headline: "Full-Stack Web Developer",
-    skills: ["React", "TypeScript", "Node.js", "PostgreSQL", "Docker", "REST APIs"],
-    experienceTitle: "Mid-Level Web Developer",
-    experienceCompany: "Pacific Software Studio",
-    experienceDates: "2022 – Present",
-    experienceBullets: [
-      "Delivered HR and billing modules in React, TypeScript, and PostgreSQL",
-      "Mentored two junior developers and led sprint demos with clients",
+    resumeOrigin: "self_uploaded",
+    headline: "Data & Business Intelligence Analyst",
+    skills: [
+      "SQL",
+      "PostgreSQL",
+      "Python",
+      "Pandas",
+      "NumPy",
+      "Power BI",
+      "Looker",
+      "ETL Pipelines",
+      "Data Visualization",
+      "Regression Analysis",
     ],
-    educationDegree: "BS Information Technology",
+    experienceTitle: "Mid-Level Data Analyst",
+    experienceCompany: "Pacific FinOps Studio",
+    experienceDates: "2023 – Present",
+    experienceBullets: [
+      "Built PostgreSQL views and Looker/Power BI dashboards tracking billing churn and cohort revenue",
+      "Developed Python (Pandas, NumPy) regression analysis notebooks and automated ETL pipelines",
+      "Partnered with product and finance teams to standardize KPI definitions across 12 business units",
+    ],
+    educationDegree: "BS Mathematics",
     educationSchool: "University of San Jose – Recoletos",
-    graduationYear: "2022",
+    graduationYear: "2023",
     sgJobIndex: 0,
     status: "screening",
     stageLabel: "Screening",
-    matchScore: 81,
     coverLetter:
-      "Experienced in building B2B SaaS workflows and eager to join SG Engineering's core engineering team.",
-    hrNotes: "Portfolio reviewed; strong frontend and API ownership.",
+      "Hands-on Data Analyst with 3+ years across PostgreSQL, Python, Power BI, Looker, and ETL pipelines.",
+    hrNotes: "Solid mid-level analytics fit; shortlisted for initial HR interview.",
   },
 
   // 2 in Initial Interview (HR Interview)
@@ -586,26 +649,39 @@ const SG_CANDIDATES: CandidateSeed[] = [
     city: "Cebu City",
     address: "Lahug, Cebu City, Cebu",
     workSetup: "hybrid",
-    headline: "Senior Full-Stack Engineer",
-    skills: ["TypeScript", "Next.js", "React", "PostgreSQL", "Supabase", "AWS", "Vitest"],
-    experienceTitle: "Full-Stack Software Engineer",
-    experienceCompany: "Central Visayas Cloud Corp.",
-    experienceDates: "2021 – Present",
-    experienceBullets: [
-      "Architected multi-tenant RLS schemas and server actions for SaaS enterprise apps",
-      "Improved CI build times by 40% and maintained 85%+ unit test coverage",
+    resumeOrigin: "kayod_ai",
+    headline: "Data Analyst — PostgreSQL, BigQuery & Python",
+    skills: [
+      "SQL",
+      "PostgreSQL",
+      "BigQuery",
+      "Python",
+      "Pandas",
+      "Tableau",
+      "Power BI",
+      "ETL Pipelines",
+      "A/B Testing",
+      "Data Visualization",
     ],
-    educationDegree: "BS Computer Engineering",
+    certifications: ["Google Data Analytics Professional Certificate"],
+    experienceTitle: "Data Analyst",
+    experienceCompany: "Central Visayas Cloud Corp.",
+    experienceDates: "2022 – Present",
+    experienceBullets: [
+      "Engineered BigQuery and PostgreSQL data marts powering 30+ executive Tableau and Power BI dashboards",
+      "Built scheduled Python (Pandas) ETL pipelines reducing weekly reporting prep from 12 hours to 45 minutes",
+      "Analyzed pricing and onboarding A/B tests driving a 11% uplift in paid workspace conversions",
+    ],
+    educationDegree: "BS Computer Science",
     educationSchool: "University of San Carlos",
-    graduationYear: "2021",
+    graduationYear: "2022",
     sgJobIndex: 0,
     status: "hr_interview",
     stageLabel: "Initial Interview",
-    matchScore: 91,
     coverLetter:
-      "Looking forward to discussing how my Next.js and PostgreSQL RLS experience aligns with SG Engineering.",
-    hrNotes: "Confirmed online initial HR interview; strong communication and 4+ years experience.",
-    externalCompanyIndex: 2, // Also applies to Mactan Logistics
+      "Looking forward to discussing how my PostgreSQL, BigQuery, Python, and Tableau experience fits SG Engineering.",
+    hrNotes: "Confirmed online initial HR interview; strong analytics stack and 4 years experience.",
+    externalCompanyIndex: 2,
   },
   {
     firstName: "Patricia",
@@ -614,26 +690,51 @@ const SG_CANDIDATES: CandidateSeed[] = [
     phone: "+63 917 310 1106",
     city: "Cebu City",
     address: "Guadalupe, Cebu City, Cebu",
-    workSetup: "onsite",
-    headline: "Product & Growth Analyst",
-    skills: ["SQL", "Product Analytics", "Power BI", "A/B Testing", "Python", "Mixpanel"],
-    experienceTitle: "Product Data Analyst",
-    experienceCompany: "MetroPay Philippines",
-    experienceDates: "2022 – Present",
-    experienceBullets: [
-      "Led onboarding funnel experiments increasing activation rate by 14%",
-      "Built automated KPI scorecards for leadership and product managers",
+    workSetup: "hybrid",
+    resumeOrigin: "kayod_ai",
+    headline: "Senior Data Analytics & Business Intelligence Lead",
+    skills: [
+      "PostgreSQL",
+      "BigQuery",
+      "Pandas",
+      "NumPy",
+      "Scikit-learn",
+      "SQL",
+      "Python",
+      "Tableau",
+      "Power BI",
+      "ETL Pipelines",
     ],
+    certifications: [
+      "Google Data Analytics Professional Certificate",
+      "Tableau Desktop Specialist",
+    ],
+    experienceTitle: "Data Analytics & BI Team Lead",
+    experienceCompany: "MetroPay Philippines",
+    experienceDates: "2023 – Present",
+    experienceBullets: [
+      "Led a team of 4 data analysts building PostgreSQL and BigQuery warehouses and executive Tableau dashboards",
+      "Cut manual monthly reporting time by 70% while improving financial reconciliation data accuracy to 99.8%",
+      "Deployed Pandas, NumPy, and Scikit-learn churn prediction models across 200k+ merchant accounts",
+    ],
+    priorExperience: {
+      title: "Senior Data Analyst",
+      company: "Cebu Digital Payments Inc.",
+      dates: "2020 – 2023",
+      bullets: [
+        "Owned cross-functional BI modernization migrating legacy spreadsheets to BigQuery and PostgreSQL",
+        "Mentored junior analysts on Python analytics workflows and statistical validation",
+      ],
+    },
     educationDegree: "BS Statistics",
     educationSchool: "University of the Philippines Cebu",
-    graduationYear: "2022",
+    graduationYear: "2020",
     sgJobIndex: 2,
     status: "hr_interview",
     stageLabel: "Initial Interview",
-    matchScore: 86,
     coverLetter:
-      "Data-driven product analyst specializing in SaaS funnels, retention cohorts, and experimentation.",
-    hrNotes: "Initial HR interview confirmed; strong analytics track record.",
+      "6+ years leading data analytics and BI teams using PostgreSQL, BigQuery, Pandas, NumPy, and Scikit-learn.",
+    hrNotes: "Confirmed HR interview; directly meets 5+ years leadership & full BI Lead stack.",
   },
 
   // 1 in Technical Interview (with scorecard)
@@ -645,25 +746,56 @@ const SG_CANDIDATES: CandidateSeed[] = [
     city: "Cebu City",
     address: "Mabolo, Cebu City, Cebu",
     workSetup: "hybrid",
-    headline: "Lead QA & Test Automation Engineer",
-    skills: ["Playwright", "TypeScript", "Vitest", "Postman", "PostgreSQL", "GitHub Actions"],
-    experienceTitle: "Senior QA Automation Engineer",
-    experienceCompany: "BPO Digital Systems Cebu",
-    experienceDates: "2020 – Present",
-    experienceBullets: [
-      "Built cross-browser Playwright test framework from scratch covering 95% of P0 flows",
-      "Integrated API schema validation and load testing into staging pipelines",
+    resumeOrigin: "self_uploaded",
+    headline: "Senior Data Analyst — SQL, Python & Predictive Modeling",
+    skills: [
+      "SQL",
+      "PostgreSQL",
+      "BigQuery",
+      "Python",
+      "Pandas",
+      "NumPy",
+      "Scikit-learn",
+      "Tableau",
+      "Power BI",
+      "Looker",
+      "ETL Pipelines",
+      "A/B Testing",
+      "Regression Analysis",
+      "Data Visualization",
+      "Predictive Modeling",
     ],
-    educationDegree: "BS Computer Science",
+    certifications: [
+      "Google Data Analytics Professional Certificate",
+      "Tableau Desktop Specialist",
+      "Cum Laude — BS Data Science & Computer Science",
+    ],
+    experienceTitle: "Senior Data Analyst",
+    experienceCompany: "Visayas Digital Systems Cebu",
+    experienceDates: "2022 – Present",
+    experienceBullets: [
+      "Architected SQL, PostgreSQL, and BigQuery ETL pipelines and data warehousing schemas supporting Tableau, Power BI, and Looker executive suites",
+      "Built Python (Pandas, NumPy, Scikit-learn) regression analysis, predictive analytics, and predictive modeling workflows for demand forecasting",
+      "Designed multi-variant A/B testing frameworks, business intelligence KPIs, and statistical data visualization readouts for senior leadership",
+    ],
+    priorExperience: {
+      title: "Data Analyst",
+      company: "Cebu Enterprise Analytics Corp.",
+      dates: "2019 – 2022",
+      bullets: [
+        "Optimized complex SQL, PostgreSQL, and BigQuery data warehousing queries cutting compute costs by 38%",
+        "Delivered interactive Tableau, Power BI, and Looker data visualization dashboards for 12 enterprise accounts",
+      ],
+    },
+    educationDegree: "BS Data Science & Computer Science",
     educationSchool: "Cebu Institute of Technology – University",
     graduationYear: "2020",
     sgJobIndex: 1,
     status: "technical_interview",
     stageLabel: "Technical Interview",
-    matchScore: 93,
     coverLetter:
-      "Seasoned QA automation engineer ready to scale test reliability and release confidence at SG Engineering.",
-    hrNotes: "Passed HR interview with high marks; technical panel scorecard submitted (Strong Hire).",
+      "Senior Data Analyst with 5+ years in SQL, PostgreSQL, BigQuery, Python, Tableau/Power BI/Looker, and predictive modeling.",
+    hrNotes: "Passed HR interview with top marks; technical panel scorecard submitted (Strong Hire).",
   },
 
   // 1 in Offer (with PH compensation breakdown)
@@ -675,24 +807,55 @@ const SG_CANDIDATES: CandidateSeed[] = [
     city: "Cebu City",
     address: "Kasambagan, Cebu City, Cebu",
     workSetup: "hybrid",
-    headline: "Senior Full-Stack Engineer (Next.js / PostgreSQL)",
-    skills: ["TypeScript", "Next.js", "React", "PostgreSQL", "Node.js", "Tailwind CSS", "Docker"],
-    experienceTitle: "Senior Software Engineer",
-    experienceCompany: "Archipelago SaaS Inc.",
-    experienceDates: "2020 – Present",
-    experienceBullets: [
-      "Led architecture of enterprise HR and payroll workflows across 30+ PH SMEs",
-      "Cut API p95 latency by 55% through query optimization and edge caching",
+    resumeOrigin: "kayod_ai",
+    headline: "Senior Data Analyst (SQL, BigQuery, Python & BI)",
+    skills: [
+      "SQL",
+      "PostgreSQL",
+      "BigQuery",
+      "Python",
+      "Pandas",
+      "NumPy",
+      "Scikit-learn",
+      "Tableau",
+      "Power BI",
+      "Looker",
+      "ETL Pipelines",
+      "A/B Testing",
+      "Regression Analysis",
+      "Data Visualization",
+      "Predictive Modeling",
     ],
-    educationDegree: "BS Computer Science",
+    certifications: [
+      "Google Data Analytics Professional Certificate",
+      "Tableau Desktop Specialist",
+      "Magna Cum Laude — BS Statistics",
+    ],
+    experienceTitle: "Senior Data Analyst",
+    experienceCompany: "Archipelago SaaS Analytics Inc.",
+    experienceDates: "2022 – Present",
+    experienceBullets: [
+      "Owned end-to-end SQL, PostgreSQL, and BigQuery ETL pipelines and data warehousing powering Tableau, Power BI, and Looker dashboards",
+      "Developed Python (Pandas, NumPy, Scikit-learn) predictive analytics, predictive modeling, and regression analysis pipelines improving forecast accuracy by 24%",
+      "Led A/B testing experimentation, business intelligence reporting, and executive data visualization presentations across 30+ Philippine enterprise clients",
+    ],
+    priorExperience: {
+      title: "Business Intelligence & Data Analyst",
+      company: "Pacific Cloud Insights Cebu",
+      dates: "2019 – 2022",
+      bullets: [
+        "Automated SQL, PostgreSQL, and BigQuery data warehousing jobs and built KPI scorecards reducing manual reporting hours by 65%",
+        "Partnered with engineering and product leaders to establish data governance, regression analysis, and cohort tracking",
+      ],
+    },
+    educationDegree: "BS Statistics",
     educationSchool: "University of San Carlos",
     graduationYear: "2020",
     sgJobIndex: 0,
     status: "offer_sent",
     stageLabel: "Offer",
-    matchScore: 94,
     coverLetter:
-      "Excited to join SG Engineering and help scale mission-critical web platforms for Philippine enterprises.",
+      "Senior Data Analyst with 5+ years of SQL, PostgreSQL, BigQuery, Python, ETL, and BI leadership excited to join SG Engineering.",
     hrNotes: "Unanimous strong hire from HR & Tech panel. Formal PH offer letter sent (₱78,000 basic + allowances).",
   },
 
@@ -705,7 +868,8 @@ const SG_CANDIDATES: CandidateSeed[] = [
     city: "Consolacion",
     address: "Poblacion Occidental, Consolacion, Cebu",
     workSetup: "onsite",
-    headline: "Junior IT Support & Web Intern",
+    resumeOrigin: "self_uploaded",
+    headline: "Junior IT Support & Admin Intern",
     skills: ["HTML", "CSS", "JavaScript", "Helpdesk", "Microsoft Excel"],
     experienceTitle: "IT Support Intern",
     experienceCompany: "Cebu North Enterprises",
@@ -720,11 +884,10 @@ const SG_CANDIDATES: CandidateSeed[] = [
     sgJobIndex: 1,
     status: "rejected",
     stageLabel: "Rejected",
-    matchScore: 65,
     coverLetter:
-      "Eager to transition from IT support into QA automation and software testing.",
-    hrNotes: "Enthusiastic candidate, but role requires 2+ years automated testing experience. Keep on file for junior roles.",
-    rejectionReason: "Insufficient automated testing experience for mid-level QA role; encouraged to reapply for junior openings.",
+      "Eager to transition from IT support into data analytics and enterprise software operations.",
+    hrNotes: "Enthusiastic candidate, but role requires 3+ years SQL/Python/BI analytics experience. Keep on file for junior IT roles.",
+    rejectionReason: "Insufficient data analytics, SQL, and Python experience for Senior Data Analyst role.",
   },
 ];
 
@@ -1183,24 +1346,515 @@ function buildCompensationPackageJson(opts: {
   };
 }
 
-function buildResumePayload(candidate: CandidateSeed) {
+function slugifyFileName(input: string): string {
+  return input
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60);
+}
+
+function sanitizePdfText(input: string): string {
+  return input
+    .replace(/\u2014/g, " - ")
+    .replace(/\u2013/g, "-")
+    .replace(/\u2022/g, "-")
+    .replace(/[^\x20-\x7E\xA0-\xFF]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function wrapTextLines(text: string, maxCharsPerLine: number): string[] {
+  const clean = sanitizePdfText(text);
+  if (!clean) return [];
+  const words = clean.split(" ");
+  const lines: string[] = [];
+  let current = "";
+  for (const word of words) {
+    if (!current) {
+      current = word;
+    } else if (current.length + 1 + word.length <= maxCharsPerLine) {
+      current = `${current} ${word}`;
+    } else {
+      lines.push(current);
+      current = word;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
+/**
+ * Kayod AI-generated resume PDF: clean single-page A4 with deep navy `#1E1B4B`
+ * header banner and modern Helvetica typography.
+ */
+async function buildKayodAiResumePdf(candidate: CandidateSeed): Promise<Uint8Array> {
+  const pdfDoc = await PDFDocument.create();
+  const page = pdfDoc.addPage([595.28, 841.89]); // A4 portrait
+  const { width, height } = page.getSize();
+
+  const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
+  const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+
+  const navy = rgb(30 / 255, 27 / 255, 75 / 255); // #1E1B4B
+  const slateDark = rgb(15 / 255, 23 / 255, 42 / 255); // #0F172A
+  const slateBody = rgb(51 / 255, 65 / 255, 85 / 255); // #334155
+  const slateMuted = rgb(100 / 255, 116 / 255, 139 / 255); // #64748B
+  const dividerColor = rgb(226 / 255, 232 / 255, 240 / 255); // #E2E8F0
+  const lightLavender = rgb(224 / 255, 231 / 255, 255 / 255); // #E0E7FF
+  const white = rgb(1, 1, 1);
+
   const fullName = `${candidate.firstName} ${candidate.lastName}`;
-  const summary = `${candidate.headline} based in ${candidate.city}, Philippines with hands-on experience in ${candidate.skills.slice(0, 4).join(", ")}.`;
-  const experience = [
+  const summary = `${candidate.headline} based in ${candidate.city}, Philippines with hands-on experience in ${candidate.skills.slice(0, 6).join(", ")}.`;
+
+  // Header Banner (#1E1B4B)
+  const headerHeight = 108;
+  page.drawRectangle({
+    x: 0,
+    y: height - headerHeight,
+    width,
+    height: headerHeight,
+    color: navy,
+  });
+
+  const marginX = 48;
+  page.drawText(sanitizePdfText(fullName), {
+    x: marginX,
+    y: height - 42,
+    size: 21,
+    font: fontBold,
+    color: white,
+  });
+
+  page.drawText(sanitizePdfText(candidate.headline), {
+    x: marginX,
+    y: height - 64,
+    size: 11,
+    font: fontRegular,
+    color: lightLavender,
+  });
+
+  page.drawText(
+    sanitizePdfText(`${candidate.city}, Philippines  |  ${candidate.email}  |  ${candidate.phone}`),
+    {
+      x: marginX,
+      y: height - 86,
+      size: 9.2,
+      font: fontRegular,
+      color: lightLavender,
+    }
+  );
+
+  let cursorY = height - headerHeight - 30;
+
+  const drawSectionHeader = (title: string) => {
+    page.drawText(title, {
+      x: marginX,
+      y: cursorY,
+      size: 10,
+      font: fontBold,
+      color: navy,
+    });
+    cursorY -= 5;
+    page.drawLine({
+      start: { x: marginX, y: cursorY },
+      end: { x: width - marginX, y: cursorY },
+      thickness: 1,
+      color: dividerColor,
+    });
+    cursorY -= 15;
+  };
+
+  // 1. Professional Summary
+  drawSectionHeader("PROFESSIONAL SUMMARY");
+  for (const line of wrapTextLines(summary, 88)) {
+    page.drawText(line, {
+      x: marginX,
+      y: cursorY,
+      size: 9.8,
+      font: fontRegular,
+      color: slateBody,
+    });
+    cursorY -= 14;
+  }
+  cursorY -= 12;
+
+  // 2. Work Experience
+  drawSectionHeader("WORK EXPERIENCE");
+  const allRoles: CandidateExperienceEntry[] = [
     {
       title: candidate.experienceTitle,
       company: candidate.experienceCompany,
-      dateRange: candidate.experienceDates,
+      dates: candidate.experienceDates,
       bullets: candidate.experienceBullets,
     },
+    ...(candidate.priorExperience ? [candidate.priorExperience] : []),
   ];
+
+  for (const role of allRoles) {
+    page.drawText(sanitizePdfText(role.title), {
+      x: marginX,
+      y: cursorY,
+      size: 10.5,
+      font: fontBold,
+      color: slateDark,
+    });
+    cursorY -= 14;
+    page.drawText(sanitizePdfText(`${role.company}  |  ${role.dates}`), {
+      x: marginX,
+      y: cursorY,
+      size: 9.2,
+      font: fontRegular,
+      color: slateMuted,
+    });
+    cursorY -= 15;
+
+    for (const bullet of role.bullets) {
+      const wrapped = wrapTextLines(bullet, 82);
+      wrapped.forEach((line, idx) => {
+        page.drawText(idx === 0 ? `-  ${line}` : `   ${line}`, {
+          x: marginX + 6,
+          y: cursorY,
+          size: 9.5,
+          font: fontRegular,
+          color: slateBody,
+        });
+        cursorY -= 13.5;
+      });
+    }
+    cursorY -= 8;
+  }
+  cursorY -= 4;
+
+  // 3. Technical & Core Skills
+  drawSectionHeader("TECHNICAL & CORE SKILLS");
+  const skillsLine = candidate.skills.join("   |   ");
+  for (const line of wrapTextLines(skillsLine, 86)) {
+    page.drawText(line, {
+      x: marginX,
+      y: cursorY,
+      size: 9.5,
+      font: fontRegular,
+      color: slateBody,
+    });
+    cursorY -= 14;
+  }
+  cursorY -= 12;
+
+  // 4. Certifications (optional)
+  if (candidate.certifications && candidate.certifications.length > 0) {
+    drawSectionHeader("CERTIFICATIONS");
+    for (const cert of candidate.certifications) {
+      page.drawText(sanitizePdfText(`-  ${cert}`), {
+        x: marginX + 6,
+        y: cursorY,
+        size: 9.5,
+        font: fontRegular,
+        color: slateBody,
+      });
+      cursorY -= 14;
+    }
+    cursorY -= 10;
+  }
+
+  // 5. Education
+  drawSectionHeader("EDUCATION");
+  page.drawText(sanitizePdfText(candidate.educationDegree), {
+    x: marginX,
+    y: cursorY,
+    size: 10,
+    font: fontBold,
+    color: slateDark,
+  });
+  cursorY -= 14;
+  page.drawText(
+    sanitizePdfText(`${candidate.educationSchool}  |  Class of ${candidate.graduationYear}`),
+    {
+      x: marginX,
+      y: cursorY,
+      size: 9.2,
+      font: fontRegular,
+      color: slateMuted,
+    }
+  );
+
+  // Subtle Kayod Verified Footer
+  page.drawLine({
+    start: { x: marginX, y: 50 },
+    end: { x: width - marginX, y: 50 },
+    thickness: 0.75,
+    color: dividerColor,
+  });
+  page.drawText("Formatted with Kayod AI Resume Builder  |  Verified Grounded Profile", {
+    x: marginX,
+    y: 35,
+    size: 8.2,
+    font: fontRegular,
+    color: slateMuted,
+  });
+
+  return pdfDoc.save();
+}
+
+/**
+ * Self-uploaded applicant resume PDF: classic monochrome black-and-white
+ * Times Roman serif layout with centered header & thin rules (no Kayod branding).
+ */
+async function buildSelfUploadedResumePdf(candidate: CandidateSeed): Promise<Uint8Array> {
+  const pdfDoc = await PDFDocument.create();
+  const page = pdfDoc.addPage([595.28, 841.89]); // A4 portrait
+  const { width, height } = page.getSize();
+
+  const fontSerif = await pdfDoc.embedFont(StandardFonts.TimesRoman);
+  const fontSerifBold = await pdfDoc.embedFont(StandardFonts.TimesRomanBold);
+  const fontSerifItalic = await pdfDoc.embedFont(StandardFonts.TimesRomanItalic);
+
+  const black = rgb(17 / 255, 17 / 255, 17 / 255);
+  const charcoal = rgb(55 / 255, 55 / 255, 55 / 255);
+  const ruleGray = rgb(120 / 255, 120 / 255, 120 / 255);
+
+  const marginX = 54;
+  const fullName = sanitizePdfText(`${candidate.firstName} ${candidate.lastName}`).toUpperCase();
+  const contactLine = sanitizePdfText(
+    `${candidate.city}, Philippines  •  ${candidate.phone}  •  ${candidate.email}`
+  );
+  const headlineLine = sanitizePdfText(candidate.headline);
+
+  let cursorY = height - 54;
+
+  // Centered classic header
+  const nameWidth = fontSerifBold.widthOfTextAtSize(fullName, 18);
+  page.drawText(fullName, {
+    x: (width - nameWidth) / 2,
+    y: cursorY,
+    size: 18,
+    font: fontSerifBold,
+    color: black,
+  });
+  cursorY -= 18;
+
+  const headWidth = fontSerifItalic.widthOfTextAtSize(headlineLine, 10.5);
+  page.drawText(headlineLine, {
+    x: (width - headWidth) / 2,
+    y: cursorY,
+    size: 10.5,
+    font: fontSerifItalic,
+    color: charcoal,
+  });
+  cursorY -= 15;
+
+  const contactWidth = fontSerif.widthOfTextAtSize(contactLine, 9.5);
+  page.drawText(contactLine, {
+    x: (width - contactWidth) / 2,
+    y: cursorY,
+    size: 9.5,
+    font: fontSerif,
+    color: charcoal,
+  });
+  cursorY -= 12;
+
+  page.drawLine({
+    start: { x: marginX, y: cursorY },
+    end: { x: width - marginX, y: cursorY },
+    thickness: 1.25,
+    color: black,
+  });
+  cursorY -= 24;
+
+  const drawClassicHeading = (title: string) => {
+    page.drawText(title, {
+      x: marginX,
+      y: cursorY,
+      size: 11,
+      font: fontSerifBold,
+      color: black,
+    });
+    cursorY -= 4;
+    page.drawLine({
+      start: { x: marginX, y: cursorY },
+      end: { x: width - marginX, y: cursorY },
+      thickness: 0.6,
+      color: ruleGray,
+    });
+    cursorY -= 15;
+  };
+
+  // Profile Summary
+  const summary = `${candidate.headline} based in ${candidate.city}, Philippines with practical experience in ${candidate.skills.slice(0, 6).join(", ")}.`;
+  drawClassicHeading("SUMMARY");
+  for (const line of wrapTextLines(summary, 86)) {
+    page.drawText(line, {
+      x: marginX,
+      y: cursorY,
+      size: 10,
+      font: fontSerif,
+      color: charcoal,
+    });
+    cursorY -= 14;
+  }
+  cursorY -= 12;
+
+  // Experience
+  drawClassicHeading("EXPERIENCE");
+  const allRoles: CandidateExperienceEntry[] = [
+    {
+      title: candidate.experienceTitle,
+      company: candidate.experienceCompany,
+      dates: candidate.experienceDates,
+      bullets: candidate.experienceBullets,
+    },
+    ...(candidate.priorExperience ? [candidate.priorExperience] : []),
+  ];
+
+  for (const role of allRoles) {
+    const titleText = sanitizePdfText(`${role.title} — ${role.company}`);
+    const dateText = sanitizePdfText(role.dates);
+    page.drawText(titleText, {
+      x: marginX,
+      y: cursorY,
+      size: 10.5,
+      font: fontSerifBold,
+      color: black,
+    });
+    const dateWidth = fontSerifItalic.widthOfTextAtSize(dateText, 9.5);
+    page.drawText(dateText, {
+      x: width - marginX - dateWidth,
+      y: cursorY,
+      size: 9.5,
+      font: fontSerifItalic,
+      color: charcoal,
+    });
+    cursorY -= 15;
+
+    for (const bullet of role.bullets) {
+      const wrapped = wrapTextLines(bullet, 82);
+      wrapped.forEach((line, idx) => {
+        page.drawText(idx === 0 ? `•  ${line}` : `   ${line}`, {
+          x: marginX + 8,
+          y: cursorY,
+          size: 9.8,
+          font: fontSerif,
+          color: charcoal,
+        });
+        cursorY -= 13.5;
+      });
+    }
+    cursorY -= 10;
+  }
+
+  // Skills
+  drawClassicHeading("SKILLS");
+  for (const line of wrapTextLines(candidate.skills.join(", "), 86)) {
+    page.drawText(line, {
+      x: marginX,
+      y: cursorY,
+      size: 10,
+      font: fontSerif,
+      color: charcoal,
+    });
+    cursorY -= 14;
+  }
+  cursorY -= 12;
+
+  // Certifications (optional)
+  if (candidate.certifications && candidate.certifications.length > 0) {
+    drawClassicHeading("CERTIFICATIONS");
+    for (const cert of candidate.certifications) {
+      page.drawText(sanitizePdfText(`•  ${cert}`), {
+        x: marginX + 8,
+        y: cursorY,
+        size: 9.8,
+        font: fontSerif,
+        color: charcoal,
+      });
+      cursorY -= 14;
+    }
+    cursorY -= 10;
+  }
+
+  // Education
+  drawClassicHeading("EDUCATION");
+  page.drawText(sanitizePdfText(candidate.educationDegree), {
+    x: marginX,
+    y: cursorY,
+    size: 10.5,
+    font: fontSerifBold,
+    color: black,
+  });
+  const gradText = sanitizePdfText(`Graduated ${candidate.graduationYear}`);
+  const gradWidth = fontSerifItalic.widthOfTextAtSize(gradText, 9.5);
+  page.drawText(gradText, {
+    x: width - marginX - gradWidth,
+    y: cursorY,
+    size: 9.5,
+    font: fontSerifItalic,
+    color: charcoal,
+  });
+  cursorY -= 14;
+  page.drawText(sanitizePdfText(candidate.educationSchool), {
+    x: marginX,
+    y: cursorY,
+    size: 9.8,
+    font: fontSerif,
+    color: charcoal,
+  });
+
+  return pdfDoc.save();
+}
+
+async function buildDemoResumePdf(candidate: CandidateSeed): Promise<Uint8Array> {
+  return candidate.resumeOrigin === "kayod_ai"
+    ? buildKayodAiResumePdf(candidate)
+    : buildSelfUploadedResumePdf(candidate);
+}
+
+function buildResumePayload(
+  candidate: CandidateSeed,
+  pdfMeta: {
+    pdfUrl: string;
+    filePath: string;
+    fileName: string;
+    fileSize: number;
+  }
+) {
+  const fullName = `${candidate.firstName} ${candidate.lastName}`;
+  const summary = `${candidate.headline} based in ${candidate.city}, Philippines with hands-on experience in ${candidate.skills.slice(0, 6).join(", ")}.`;
+  const allRoles: CandidateExperienceEntry[] = [
+    {
+      title: candidate.experienceTitle,
+      company: candidate.experienceCompany,
+      dates: candidate.experienceDates,
+      bullets: candidate.experienceBullets,
+    },
+    ...(candidate.priorExperience ? [candidate.priorExperience] : []),
+  ];
+  const experience = allRoles.map((r) => ({
+    title: r.title,
+    company: r.company,
+    dateRange: r.dates,
+    dates: r.dates,
+    description: r.bullets.map((b) => `• ${b}`).join("\n"),
+    bullets: r.bullets,
+  }));
   const education = [
     {
       degree: candidate.educationDegree,
       institution: candidate.educationSchool,
+      school: candidate.educationSchool,
       graduationYear: candidate.graduationYear,
+      year: candidate.graduationYear,
     },
   ];
+  const certifications = candidate.certifications ?? [];
+
+  const expTextBlock = allRoles
+    .map((r) =>
+      [
+        `${r.title.toUpperCase()} | ${r.company} | ${r.dates}`,
+        ...r.bullets.map((b) => `• ${b}`),
+      ].join("\n")
+    )
+    .join("\n\n");
 
   const contentText = [
     fullName.toUpperCase(),
@@ -1211,21 +1865,47 @@ function buildResumePayload(candidate: CandidateSeed) {
     summary,
     "",
     "WORK EXPERIENCE",
-    `${candidate.experienceTitle.toUpperCase()} | ${candidate.experienceCompany} | ${candidate.experienceDates}`,
-    ...candidate.experienceBullets.map((b) => `• ${b}`),
+    expTextBlock,
     "",
     "SKILLS",
     candidate.skills.join(" | "),
+    ...(certifications.length > 0 ? ["", "CERTIFICATIONS", certifications.join(" | ")] : []),
     "",
     "EDUCATION",
     `${candidate.educationDegree} — ${candidate.educationSchool} (${candidate.graduationYear})`,
   ].join("\n");
 
+  // Self-uploaded resumes mirror /api/upload-resume direct static upload (no AI payload)
+  if (candidate.resumeOrigin === "self_uploaded") {
+    return {
+      title: `${fullName} Resume`,
+      is_primary: true,
+      pdf_url: pdfMeta.pdfUrl,
+      file_path: pdfMeta.filePath,
+      input_data: {
+        source: "static_upload",
+        file_name: pdfMeta.fileName,
+        file_size: pdfMeta.fileSize,
+        mime_type: "application/pdf",
+      },
+      generated_content: {},
+      content_text: contentText,
+      gemini_model: null,
+      updated_at: new Date().toISOString(),
+    };
+  }
+
+  // Kayod AI-generated resumes mirror /api/create-resume with verified grounded metadata
   return {
-    title: `${fullName} — Resume`,
+    title: `${fullName} — Kayod Resume`,
     is_primary: true,
+    pdf_url: pdfMeta.pdfUrl,
+    file_path: pdfMeta.filePath,
     input_data: {
-      source: "kayod_demo_seed",
+      source: "kayod_ai_builder",
+      file_name: pdfMeta.fileName,
+      file_size: pdfMeta.fileSize,
+      mime_type: "application/pdf",
       personal_info: {
         full_name: fullName,
         email: candidate.email,
@@ -1236,20 +1916,33 @@ function buildResumePayload(candidate: CandidateSeed) {
       experience,
       education,
       skills: candidate.skills,
-      certifications: [],
+      certifications,
     },
     generated_content: {
       template: "kayod-signature",
       ats_text: contentText,
+      summary,
+      experience,
+      education,
+      skills: candidate.skills,
+      certifications,
       ai_sections: {
         professionalSummary: summary,
         experience,
         education,
         skills: candidate.skills,
-        certifications: [],
+        certifications,
+      },
+      verification: {
+        status: "verified",
+        removedCount: 0,
+        score: 100,
+        violations: [],
       },
     },
     content_text: contentText,
+    gemini_model: "gemini-2.5-flash",
+    updated_at: new Date().toISOString(),
   };
 }
 
@@ -1441,6 +2134,41 @@ async function runCleanup(admin: SupabaseClient): Promise<void> {
         .update({ reports_to: null })
         .in("reports_to", demoEmpIds);
       await admin.from("employees").delete().in("id", demoEmpIds);
+    }
+
+    // Remove uploaded @demo.kayod.ph PDFs from Supabase Storage before deleting resume rows
+    const resumeBucket = getResumeBucketName();
+    const { data: demoResumes } = await admin
+      .from("resumes")
+      .select("file_path, pdf_url")
+      .in("candidate_id", demoUserIds);
+
+    const storagePathsToDelete = new Set<string>();
+    for (const row of (demoResumes ?? []) as Array<{
+      file_path?: string | null;
+      pdf_url?: string | null;
+    }>) {
+      if (row.file_path) {
+        storagePathsToDelete.add(row.file_path);
+      }
+      if (row.pdf_url) {
+        const extracted = getObjectPathFromPublicUrl(row.pdf_url, resumeBucket);
+        if (extracted) {
+          storagePathsToDelete.add(extracted);
+        }
+      }
+    }
+
+    if (storagePathsToDelete.size > 0) {
+      const paths = Array.from(storagePathsToDelete);
+      const { error: storageDelErr } = await admin.storage
+        .from(resumeBucket)
+        .remove(paths);
+      if (storageDelErr) {
+        console.warn(`⚠️  Could not delete demo resume PDFs from storage: ${storageDelErr.message}`);
+      } else {
+        console.log(`  ✓ Removed ${paths.length} demo PDF file(s) from "${resumeBucket}" bucket.`);
+      }
     }
 
     await admin.from("resumes").delete().in("candidate_id", demoUserIds);
@@ -2072,13 +2800,25 @@ async function runSeed(admin: SupabaseClient): Promise<void> {
   );
 
   // --------------------------------------------------------------------------
-  // 4. Seed 9 SG Engineering Kanban Candidates + Resumes + Interviews + Offer
+  // 4. Seed 9 SG Engineering Kanban Candidates + Real PDF Resumes + Live Match
   // --------------------------------------------------------------------------
   console.log(`\n🎯 Step 4: Seeding ${SG_CANDIDATES.length} Kanban candidates for ${sgCompanyName}...`);
 
+  const resumeBucket = getResumeBucketName();
+  const resumeVerificationRows: Array<{
+    Name: string;
+    "Applied Job": string;
+    Stage: string;
+    "Resume Origin": string;
+    "PDF Path": string;
+    "Match Score": string;
+    "Tech Align": string;
+    "Role Fit": string;
+  }> = [];
+
   for (let i = 0; i < SG_CANDIDATES.length; i++) {
     const cand = SG_CANDIDATES[i];
-    const targetJob = sgJobs[cand.sgJobIndex % sgJobs.length];
+    const defaultTargetJob = sgJobs[cand.sgJobIndex % sgJobs.length];
 
     const candidateUserId = await ensureDemoUser(admin, usersByEmail, {
       email: cand.email,
@@ -2095,8 +2835,34 @@ async function runSeed(admin: SupabaseClient): Promise<void> {
       workSetup: cand.workSetup,
     });
 
-    // Ensure primary resume row
-    const resumePayload = buildResumePayload(cand);
+    // Generate & upload a real single-page A4 PDF resume to Supabase Storage
+    const pdfBytes = await buildDemoResumePdf(cand);
+    const pdfFileName = `${slugifyFileName(`${cand.firstName}-${cand.lastName}`)}-resume.pdf`;
+    const storagePath = `${candidateUserId}/${pdfFileName}`;
+
+    const { error: uploadErr } = await admin.storage
+      .from(resumeBucket)
+      .upload(storagePath, pdfBytes, {
+        contentType: "application/pdf",
+        upsert: true,
+      });
+
+    if (uploadErr) {
+      throw new Error(`Failed to upload PDF resume for ${cand.email}: ${uploadErr.message}`);
+    }
+
+    const {
+      data: { publicUrl: pdfPublicUrl },
+    } = admin.storage.from(resumeBucket).getPublicUrl(storagePath);
+
+    // Insert or update primary resume row with real storage path/URL & structured text
+    const resumePayload = buildResumePayload(cand, {
+      pdfUrl: pdfPublicUrl,
+      filePath: storagePath,
+      fileName: pdfFileName,
+      fileSize: pdfBytes.byteLength,
+    });
+
     const { data: existingResume } = await admin
       .from("resumes")
       .select("id")
@@ -2119,18 +2885,50 @@ async function runSeed(admin: SupabaseClient): Promise<void> {
         throw new Error(`Failed to insert resume for ${cand.email}: ${resErr?.message}`);
       }
       resumeId = insertedResume.id;
+    } else {
+      const { error: updateResErr } = await admin
+        .from("resumes")
+        .update(resumePayload)
+        .eq("id", resumeId);
+
+      if (updateResErr) {
+        throw new Error(`Failed to update resume for ${cand.email}: ${updateResErr.message}`);
+      }
     }
 
-    // Ensure SG Engineering job_application
+    // Ensure SG Engineering job_application (reuse existing SG app if present so
+    // re-runs after job deduplication stay idempotent and recompute cleanly)
     const { data: existingApp } = await admin
       .from("job_applications")
-      .select("id")
-      .eq("job_id", targetJob.id)
+      .select("id, job_id")
+      .eq("tenant_id", SG_TENANT_ID)
       .eq("applicant_id", candidateUserId)
-      .maybeSingle<{ id: string }>();
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle<{ id: string; job_id: string }>();
 
     let applicationId = existingApp?.id;
-    if (!applicationId) {
+    let targetJob = defaultTargetJob;
+
+    if (existingApp) {
+      const matchedJob = sgJobs.find((j) => j.id === existingApp.job_id);
+      if (matchedJob) {
+        targetJob = matchedJob;
+      } else {
+        const { data: fetchedJob } = await admin
+          .from("job_postings")
+          .select("id, title")
+          .eq("id", existingApp.job_id)
+          .maybeSingle<{ id: string; title: string }>();
+        if (fetchedJob) {
+          targetJob = fetchedJob;
+        }
+      }
+      await admin
+        .from("job_applications")
+        .update({ resume_id: resumeId, updated_at: new Date().toISOString() })
+        .eq("id", existingApp.id);
+    } else {
       const { data: insertedApp, error: appErr } = await admin
         .from("job_applications")
         .insert({
@@ -2139,7 +2937,6 @@ async function runSeed(admin: SupabaseClient): Promise<void> {
           applicant_id: candidateUserId,
           resume_id: resumeId,
           status: cand.status,
-          match_score: cand.matchScore,
           cover_letter: cand.coverLetter,
           hr_notes: cand.hrNotes,
           rejection_reason: cand.rejectionReason ?? null,
@@ -2154,6 +2951,43 @@ async function runSeed(admin: SupabaseClient): Promise<void> {
       }
       applicationId = insertedApp.id;
     }
+
+    if (!applicationId) {
+      throw new Error(`Missing applicationId for ${cand.email}`);
+    }
+
+    // Compute real Kayod match_score, technical_alignment & role_fit via canonical engine
+    const matchRes = await computeAndStoreApplicationMatch(applicationId, true);
+    if (!matchRes.success) {
+      throw new Error(
+        `Failed to compute match score for ${cand.email}: ${matchRes.error ?? "unknown error"}`
+      );
+    }
+
+    const { data: scoredApp } = await admin
+      .from("job_applications")
+      .select("match_score, technical_alignment, role_fit")
+      .eq("id", applicationId)
+      .maybeSingle<{
+        match_score: number | null;
+        technical_alignment?: number | null;
+        role_fit?: number | null;
+      }>();
+
+    const liveMatchScore = scoredApp?.match_score ?? matchRes.score ?? 0;
+    const liveTechAlign = scoredApp?.technical_alignment ?? null;
+    const liveRoleFit = scoredApp?.role_fit ?? null;
+
+    resumeVerificationRows.push({
+      Name: `${cand.firstName} ${cand.lastName}`,
+      "Applied Job": targetJob.title,
+      Stage: cand.stageLabel,
+      "Resume Origin": cand.resumeOrigin === "kayod_ai" ? "Kayod AI" : "Self-Uploaded",
+      "PDF Path": `${resumeBucket}/${storagePath}`,
+      "Match Score": `${liveMatchScore}%`,
+      "Tech Align": liveTechAlign !== null ? `${liveTechAlign}%` : "N/A",
+      "Role Fit": liveRoleFit !== null ? `${liveRoleFit}%` : "N/A",
+    });
 
     // Stage-specific records: Initial Interview
     if (cand.status === "hr_interview") {
@@ -2393,17 +3227,31 @@ async function runSeed(admin: SupabaseClient): Promise<void> {
             .eq("applicant_id", candidateUserId)
             .maybeSingle<{ id: string }>();
 
-          if (!existingExtApp) {
-            await admin.from("job_applications").insert({
-              tenant_id: extJobRow.tenant_id,
-              job_id: extJobRow.id,
-              applicant_id: candidateUserId,
-              resume_id: resumeId,
-              status: "applied",
-              match_score: Math.max(70, cand.matchScore - 5),
-              cover_letter: `Interested in contributing to ${EXTERNAL_COMPANIES[cand.externalCompanyIndex].name} with my Cebu tech experience.`,
-              hr_notes: "Cross-company marketplace application.",
-            });
+          let extAppId = existingExtApp?.id;
+          if (!extAppId) {
+            const { data: insertedExtApp } = await admin
+              .from("job_applications")
+              .insert({
+                tenant_id: extJobRow.tenant_id,
+                job_id: extJobRow.id,
+                applicant_id: candidateUserId,
+                resume_id: resumeId,
+                status: "applied",
+                cover_letter: `Interested in contributing to ${EXTERNAL_COMPANIES[cand.externalCompanyIndex].name} with my Cebu tech experience.`,
+                hr_notes: "Cross-company marketplace application.",
+              })
+              .select("id")
+              .maybeSingle<{ id: string }>();
+            extAppId = insertedExtApp?.id;
+          } else {
+            await admin
+              .from("job_applications")
+              .update({ resume_id: resumeId, updated_at: new Date().toISOString() })
+              .eq("id", extAppId);
+          }
+
+          if (extAppId) {
+            await computeAndStoreApplicationMatch(extAppId, true);
           }
         }
       }
@@ -2415,11 +3263,16 @@ async function runSeed(admin: SupabaseClient): Promise<void> {
       name: `${cand.firstName} ${cand.lastName}`,
       email: cand.email,
       password: DEMO_PASSWORD,
-      stageOrDept: `${cand.stageLabel} (${cand.matchScore}% — ${targetJob.title})`,
+      stageOrDept: `${cand.stageLabel} (${liveMatchScore}% — ${targetJob.title})`,
     });
   }
 
-  console.log(`  ✓ Seeded ${SG_CANDIDATES.length} candidates across all Kanban stages (plus 3 cross-company applications).`);
+  console.log(`  ✓ Seeded ${SG_CANDIDATES.length} candidates across all Kanban stages with uploaded PDFs & live match scores (plus 3 cross-company applications).`);
+
+  console.log("\n============================================================================");
+  console.log("  DEMO CANDIDATE PDF RESUMES & LIVE KAYOD MATCH SCORES");
+  console.log("============================================================================");
+  console.table(resumeVerificationRows);
 
   // --------------------------------------------------------------------------
   // 5. Print Clean Credentials Table
