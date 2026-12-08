@@ -71,7 +71,15 @@ export async function createPayrollPeriod(formData: FormData) {
     .select("id")
     .maybeSingle();
 
-  if (error) redirect(`/hr/payslips?error=${encodeURIComponent(error.message)}`);
+  if (error) {
+    if (error.code === "23505") {
+      return {
+        success: false as const,
+        error: "A payroll period for this exact date range already exists.",
+      };
+    }
+    redirect(`/hr/payslips?error=${encodeURIComponent(error.message)}`);
+  }
 
   revalidatePath("/hr/payroll");
   revalidatePath("/hr/payslips");

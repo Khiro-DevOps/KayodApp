@@ -729,4 +729,37 @@ describe("Payroll Audit Regression Suite — Fallback, Tax Base, Semi-Monthly, S
     // Lookback log's 30m late must not leak into current period deductions
     expect(slip.breakdown.totalLateMinutes).toBe(0);
   });
+
+  it("6. enforces 2026 statutory caps for ₱120,000/mo employee (SSS ₱1,750, PhilHealth ₱2,500, Pag-IBIG ₱200) and 1% Pag-IBIG tier at ≤₱1,500", () => {
+    const highEarner = computeEmployeeDemoPayslip({
+      monthlyBaseSalary: 120_000,
+      payFrequency: "monthly",
+      periodStart: "2026-12-01",
+      periodEnd: "2026-12-31",
+      workDays: ["Mon", "Tue", "Wed", "Thu", "Fri"],
+      attendanceLogs: [],
+      approvedLeaves: [],
+      simulateFullMonth: true,
+    });
+
+    expect(highEarner.sss_contribution).toBe(1_750);
+    expect(highEarner.philhealth_contrib).toBe(2_500);
+    expect(highEarner.pagibig_contrib).toBe(200);
+
+    const lowEarner = computeEmployeeDemoPayslip({
+      monthlyBaseSalary: 1_500,
+      payFrequency: "monthly",
+      periodStart: "2026-12-01",
+      periodEnd: "2026-12-31",
+      workDays: ["Mon", "Tue", "Wed", "Thu", "Fri"],
+      attendanceLogs: [],
+      approvedLeaves: [],
+      simulateFullMonth: true,
+    });
+
+    // SSS MSC floor ₱5,000 * 5% = ₱250; PhilHealth floor ₱10,000 * 2.5% = ₱250; Pag-IBIG 1% of ₱1,500 = ₱15
+    expect(lowEarner.sss_contribution).toBe(250);
+    expect(lowEarner.philhealth_contrib).toBe(250);
+    expect(lowEarner.pagibig_contrib).toBe(15);
+  });
 });

@@ -1321,9 +1321,17 @@ export function computeEmployeeDemoPayslip(
       : 0;
   let philhealth = round2(monthlyPhilhealth * statutoryScale);
 
-  // 3. Pag-IBIG: 2% EE share capped at ₱200.00/mo (₱100/cutoff on semi-monthly)
+  // 3. Pag-IBIG: 1% (<= ₱1,500) / 2% (> ₱1,500) EE share on salary capped at ₱10,000 (₱200.00/mo max)
   const monthlyPagibig =
-    effectiveMonthlyRef > 0 ? round2(Math.min(200, effectiveMonthlyRef * 0.02)) : 0;
+    effectiveMonthlyRef > 0
+      ? round2(
+          Math.min(
+            200,
+            Math.min(10_000, effectiveMonthlyRef) *
+              (effectiveMonthlyRef <= 1_500 ? 0.01 : 0.02)
+          )
+        )
+      : 0;
   let pagibig = round2(monthlyPagibig * statutoryScale);
 
   // 4. De Minimis Tax Shield (BIR statutory exemptions)

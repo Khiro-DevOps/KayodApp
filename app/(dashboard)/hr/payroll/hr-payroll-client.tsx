@@ -140,7 +140,16 @@ export default function HRPayrollClient({
   const [newPeriodStart, setNewPeriodStart] = useState("");
   const [newPeriodEnd, setNewPeriodEnd] = useState("");
   const [newPayDate, setNewPayDate] = useState("");
+  const [newPeriodError, setNewPeriodError] = useState<string | null>(null);
   const [showAdjustments, setShowAdjustments] = useState(false);
+
+  const handleCreatePayrollPeriod = async (formData: FormData) => {
+    setNewPeriodError(null);
+    const result = await createPayrollPeriod(formData);
+    if (result && !result.success) {
+      setNewPeriodError(result.error);
+    }
+  };
   const [inspectedRow, setInspectedRow] = useState<HydratedPayslipRow | null>(null);
 
   useEffect(() => {
@@ -978,7 +987,12 @@ export default function HRPayrollClient({
               </button>
             </div>
 
-            <form action={createPayrollPeriod} className="space-y-4">
+            <form action={handleCreatePayrollPeriod} className="space-y-4">
+              {newPeriodError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+                  {newPeriodError}
+                </div>
+              )}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <label
