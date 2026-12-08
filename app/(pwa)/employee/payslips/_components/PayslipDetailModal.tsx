@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { createPortal } from "react-dom";
 import type { EmployeePayslip } from "@/lib/types";
 import { KayodLogo } from "@/components/brand/KayodLogo";
 
@@ -159,7 +160,7 @@ export default function PayslipDetailModal({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [payslip, onClose]);
 
-  if (!payslip) return null;
+  if (!payslip || typeof document === "undefined") return null;
 
   const grossPay = Number(payslip.gross_pay || 0);
   const basicPay = Number(payslip.basic_pay || 0);
@@ -180,14 +181,14 @@ export default function PayslipDetailModal({
     window.print();
   };
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-[#1E1B4B]/45 backdrop-blur-xs p-4 sm:p-8"
       onClick={onClose}
       role="presentation"
     >
       <div
-        className="relative max-h-[88dvh] w-full max-w-2xl overflow-y-auto rounded-[24px] border border-[#1E1B4B]/[0.08] bg-white p-5 sm:p-6 shadow-2xl print:max-h-none print:w-full print:max-w-none print:rounded-none print:p-0 print:shadow-none"
+        className="relative max-h-[88dvh] w-full max-w-2xl overflow-y-auto rounded-[24px] border border-[#1E1B4B]/[0.08] bg-white p-5 pb-6 sm:p-6 shadow-2xl print:max-h-none print:w-full print:max-w-none print:rounded-none print:p-0 print:shadow-none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Top Header Actions (hidden when printing) */}
@@ -386,6 +387,7 @@ export default function PayslipDetailModal({
           </p>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
