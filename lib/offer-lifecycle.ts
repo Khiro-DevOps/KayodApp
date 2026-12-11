@@ -170,16 +170,6 @@ async function resolveOfferAndApplication(
 }
 
 /**
- * Phase 4C: Native in-app e-signature cutover.
- * Legacy DocuSeal external verification stubbed to false so no external API calls are made.
- */
-export async function verifyDocusealSubmissionCompleted(
-  _submissionId: string | number | null | undefined,
-): Promise<boolean> {
-  return false;
-}
-
-/**
  * Idempotently marks an offer as SIGNED, updates signed_documents to 'signed',
  * sets job_applications.status = 'pre_employment' and contract_offer_id = signed_documents.id,
  * and sends candidate + HR notifications once when state transitions.

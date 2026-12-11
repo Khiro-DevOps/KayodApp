@@ -4,10 +4,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { cascadeCloseSecondaryApplicationsOnHire } from "@/lib/hire-cascade";
 import { sendNotification } from "@/lib/notifications";
 import { resolveOfferCompensation } from "@/lib/offer-salary";
-import {
-  markOfferSigned,
-  verifyDocusealSubmissionCompleted,
-} from "@/lib/offer-lifecycle";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { canHr } from "@/lib/rbac/permissions";
@@ -109,10 +105,6 @@ function normalizePayFrequency(value: unknown) {
     return normalized;
   }
   return "monthly";
-}
-
-async function checkDocusealSlugCompleted(_latestUrl: string | null): Promise<boolean> {
-  return false;
 }
 
 export async function POST(_request: NextRequest, ctx: unknown) {
@@ -284,30 +276,10 @@ export async function POST(_request: NextRequest, ctx: unknown) {
       normalizedOfferStatus === "signed";
 
     if (!isReadyInDb) {
-      const completedViaSubmission = offer.docuseal_submission_id
-        ? await verifyDocusealSubmissionCompleted(offer.docuseal_submission_id)
-        : false;
-      const completedViaSlug =
-        !completedViaSubmission && offer.latest_docuseal_url
-          ? await checkDocusealSlugCompleted(offer.latest_docuseal_url)
-          : false;
-
-      if (!completedViaSubmission && !completedViaSlug) {
-        return NextResponse.json(
-          { error: "Offer not signed yet" },
-          { status: 409 },
-        );
-      }
-
-      const lifecycleResult = await markOfferSigned({
-        applicationId,
-        offerId: offer.id,
-        source: "confirm_hire_reconcile",
-      });
-
-      if (lifecycleResult.error) {
-        return NextResponse.json({ error: lifecycleResult.error }, { status: 500 });
-      }
+      return NextResponse.json(
+        { error: "Offer not signed yet" },
+        { status: 409 },
+      );
     }
 
     const now = new Date().toISOString();

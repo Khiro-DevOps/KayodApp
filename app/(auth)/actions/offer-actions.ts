@@ -328,7 +328,7 @@ export async function sendHydratedOffer(jobId: string, applicationId: string) {
 }
 
 
-// Create a hydrated draft offer (DRAFT) but do not send to DocuSeal.
+// Create a hydrated draft offer (DRAFT) without issuing the contract yet.
 export async function createHydratedOfferDraft(jobIdOrApplicationId: string, maybeApplicationId?: string) {
   try {
     const supabase = await createClient();

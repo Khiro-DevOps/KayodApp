@@ -155,7 +155,7 @@ export function resolveOfferCompensation(
 
 /**
  * Resolve confirmed monthly salary from a job_offers row (top-level columns,
- * financial_package, job_metadata, and DocuSeal/offer metadata), falling back
+ * financial_package, job_metadata, and offer metadata), falling back
  * to job_postings salary_min / salary_max and finally `defaultSalary`.
  */
 export function resolveOfferSalary(

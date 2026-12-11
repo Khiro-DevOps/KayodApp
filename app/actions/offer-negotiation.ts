@@ -223,10 +223,6 @@ async function verifyHrAndTenant(
   };
 }
 
-async function archiveDocusealSubmissionBestEffort(_offer: ActiveOfferRecord): Promise<void> {
-  // Phase 4C: Native in-app contract PDF & e-signature cutover (no external DocuSeal calls)
-}
-
 export async function submitOfferNegotiation(
   applicationId: string,
   items: NegotiationItemInput[]
@@ -1062,9 +1058,6 @@ export async function sendRevisedOffer(applicationId: string): Promise<ActionRes
     if (appStatusError) {
       return { success: false, error: appStatusError.message };
     }
-
-    // 6. Best-effort archive of old DocuSeal submission (logs errors, never fails)
-    await archiveDocusealSubmissionBestEffort(currentOffer);
 
     revalidatePath(`/hr/offers/${revisedOfferId}`);
     revalidatePath(`/hr/offers/${applicationId}`);

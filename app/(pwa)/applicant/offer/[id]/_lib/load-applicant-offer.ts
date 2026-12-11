@@ -67,7 +67,6 @@ export interface LoadedApplicantOffer {
   signedContractSha256: string | null;
   signingUrl: string | null;
   embedSrc: string | null;
-  docusealEmbedError: string | null;
   signedPdfUrl: string | null;
   negotiations: OfferNegotiationRow[];
   scheduleType: string;
@@ -345,7 +344,6 @@ export async function loadApplicantOffer(
     Boolean(signedDocument?.signed_at);
 
   const embedSrc: string | null = null;
-  const docusealEmbedError: string | null = null;
   let negotiations: OfferNegotiationRow[] = [];
 
   if (options?.includeSigningData) {
@@ -574,7 +572,6 @@ export async function loadApplicantOffer(
       null,
     signingUrl: null,
     embedSrc,
-    docusealEmbedError,
     signedPdfUrl:
       (activeOffer?.signed_contract_pdf_path as string | null) ??
       signedDocument?.pdf_file_path ??

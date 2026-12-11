@@ -7,9 +7,9 @@
  * - Quick Apply / Application submission (`submitApplication`)
  * - `/hr/applicants` Application Hub + "Recalculate scores" (`recalculateMatchScores`)
  *
- * Weighting & Domain Gate:
- * - 75% core fit (40% required skills + 25% role/title/domain alignment + 10% experience & education)
- * - 25% work-setup & location compatibility (gated by core skill/role alignment)
+ * Weighting & Domain Gate (v2-60pdf-40ai):
+ * - 60% deterministic PDF section similarity (35% skills + 35% experience/OJT/capstone + 15% education + 15% achievements/certifications)
+ * - 40% Gemini AI role-scope & seniority reasoning (PII-stripped)
  * - Domain-Mismatch Gate: When core role family and required skills have near-zero overlap
  *   (e.g., Full-Stack Engineer resume vs. HR & Payroll / Accounting / Digital Marketing),
  *   total score is capped in the 8%–24% band (< 25%) so location/work-setup overlap never

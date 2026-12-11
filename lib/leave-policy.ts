@@ -229,7 +229,7 @@ export function formatLeaveEligibilityLabel(
 }
 
 /**
- * Formats leave credits string for Offer Terms, Compensation Breakdown, and DocuSeal `leave_credits`.
+ * Formats leave credits string for Offer Terms, Compensation Breakdown, and native contract `leave_credits`.
  * Examples:
  *  - "12 Vacation Leave + 12 Sick Leave / year (Upon Regularization)"
  *  - "5 Service Incentive Leave (SIL) / year (after 1 year of continuous service)"

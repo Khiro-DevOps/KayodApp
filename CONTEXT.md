@@ -19,7 +19,7 @@
    - Dashboard, Leaflet geofenced clock-in/out & break tracking, out-of-zone justifications, leave & undertime filing, payslip viewing, onboarding & offboarding self-service.
    - **Team Lead / Supervisor / Manager** (`job_level` in `team_lead | supervisor | manager`) extensions: team approvals (`/team/approvals`), direct-report schedule & work-mode overrides, technical interview rooms & scorecards (`/employee/team/interviews/[id]`), and team offboarding clearance.
 4. **HR Dashboard Portal** (`app/(dashboard)/hr/**` and `app/(hr)/hr/**`):
-   - Role-based sub-roles (`hr_sub_role`): `hr_admin`, `hr_generalist`, `recruiter`, and `payroll_officer` enforced via `lib/rbac/permissions.ts` and `lib/rbac/server.ts`.
+   - Role-based sub-roles (`profiles.hr_role`): `hr_admin`, `hr_generalist`, `recruiter`, and `payroll_officer` enforced via `lib/rbac/permissions.ts` and `lib/rbac/server.ts`.
    - Job requisitions, ATS Kanban/list pipeline, native WebRTC HR interviews & AI minutes, 2-tier Company & Role Policies, `pdf-lib` contract generation & countersigning, employee directory, branch geofences, attendance/leave/undertime/IR queues, Philippine statutory payroll, and offboarding.
 
 ---
@@ -33,7 +33,7 @@
 | **Backend & DB** | Supabase (`@supabase/supabase-js`, `@supabase/ssr`) | Multi-tenant PostgreSQL with RLS, Triggers, Security-Definer RPCs, Realtime Broadcast, and Private Storage Buckets. |
 | **Video Interviews** | **Native WebRTC** (`RTCPeerConnection` + Supabase Realtime Broadcast + `/api/turn-credentials`) | **Jitsi and Daily.co are completely dropped/deprecated.** Agents **MUST NOT** install `@jitsi/react-sdk`, Jitsi iframe APIs, or `@daily-co/*`. |
 | **Contracts & E-Sign** | **`pdf-lib` + HTML5 Canvas / Image Upload** (`lib/job-offer-contract-pdf.ts`, `lib/signature-validation.ts`) | **DocuSeal is completely dropped/deprecated.** Agents **MUST NOT** re-introduce DocuSeal or paid third-party e-signature SaaS wrappers. |
-| **AI & Resume** | `@google/genai` (`^3.6.1`), `@google/generative-ai`, `unpdf`, `lib/gemini.ts` | Used for resume parsing/tailoring, 60/40 hybrid match scoring, and host-only AI interview minutes. |
+| **AI & Resume** | `@google/genai` (`^3.6.1`), OpenRouter (`google/gemini-2.5-flash-lite`), `unpdf`, `lib/gemini.ts` | Used for resume parsing/tailoring, 60/40 hybrid match scoring (OpenRouter), and host-only AI interview minutes (`@google/genai`). |
 | **Maps & Geofencing** | `leaflet` (`^1.9.4`), `react-leaflet` (`^5.0.0`), Nominatim (`lib/nominatim.ts`) | Haversine distance (`lib/haversine.ts`) against `office_branches` or `employee_remote_residences`. |
 | **Testing** | Vitest `^2.1.9`, `@testing-library/react`, `jsdom` | Run via `npm test`. |
 
@@ -74,8 +74,8 @@ Core tables (see [docs/DATABASE.md](file:///c:/Projects/KayodApp/docs/DATABASE.m
 **Supabase Storage Buckets:**
 - `resumes` — Applicant resume PDFs (`lib/supabase/storage.ts`).
 - `job-offer-contracts` (private, 15 MB limit) — Draft/signed `pdf-lib` employment contracts and reusable HR signatory signatures.
-- `incident-reports` (private, 10 MB limit) — NTE, employee explanation, and Notice of Decision PDFs.
-- `offboarding-documents` (private, 10 MB limit) — Resignation letters, clearance forms, and Certificates of Employment (COE).
+- `disciplinary-docs` (private, 15 MB limit) — NTE, employee explanation, and Notice of Decision PDFs.
+- `offboarding-docs` (private, 15 MB limit) — Resignation letters, Final Pay statements, and Certificates of Employment (COE).
 
 ---
 

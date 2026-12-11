@@ -202,7 +202,6 @@ export async function moveToInterview(formData: FormData) {
     interviewData.location_notes = locationNotes;
   } else if (interviewType === "online") {
     interviewData.video_room_name = videoRoomName;
-    // In a real app, you'd generate a Daily.co room URL here
   }
 
   const { error: createError } = await supabase

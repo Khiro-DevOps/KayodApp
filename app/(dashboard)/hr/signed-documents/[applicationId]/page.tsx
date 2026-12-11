@@ -65,15 +65,6 @@ type SignedDocumentRow = {
   metadata: Record<string, unknown> | null;
 };
 
-type DocusealPayload =
-  | {
-    documents?: Array<{ url?: string | null }>;
-    data?: Array<{ documents?: Array<{ url?: string | null }> }>;
-  }
-  | Array<{
-    documents?: Array<{ url?: string | null }>;
-  }>;
-
 function toSingle<T>(value: T | T[] | null | undefined): T | null {
   if (!value) {
     return null;
@@ -84,27 +75,6 @@ function toSingle<T>(value: T | T[] | null | undefined): T | null {
 
 function normalizeStatus(value: string | null | undefined) {
   return String(value ?? "").trim().toLowerCase();
-}
-
-function extractDocusealSlug(value: string | null | undefined) {
-  if (!value) {
-    return null;
-  }
-
-  const match = value.match(/\/(?:embed\/)?s\/([^/?#]+)/i);
-  return match?.[1] ?? null;
-}
-
-function readDocuments(payload: DocusealPayload) {
-  if (Array.isArray(payload)) {
-    return payload[0]?.documents ?? [];
-  }
-
-  if (Array.isArray(payload.data)) {
-    return payload.data[0]?.documents ?? [];
-  }
-
-  return payload.documents ?? [];
 }
 
 function formatName(profile: { first_name?: string | null; last_name?: string | null; email?: string | null } | null | undefined) {
@@ -296,7 +266,7 @@ export default async function SignedDocumentReviewPage({
                   <div>
                     <p className="text-sm font-medium text-text-primary">Signed PDF not available yet</p>
                     <p className="mt-1 text-sm text-text-secondary">
-                      DocuSeal did not return a downloadable PDF for this submission.
+                      The signed contract PDF is not available yet for this submission.
                     </p>
                   </div>
                 </div>

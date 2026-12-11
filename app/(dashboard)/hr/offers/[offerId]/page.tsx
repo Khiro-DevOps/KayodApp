@@ -221,15 +221,6 @@ async function resolveSignedPdfUrl(filePath: string | null) {
   }
 }
 
-function extractDocusealSlug(url: string | null | undefined) {
-  if (!url) {
-    return null;
-  }
-
-  const match = url.match(/\/s\/([^/?#]+)/i) ?? url.match(/\/embed\/s\/([^/?#]+)/i);
-  return match?.[1] ?? null;
-}
-
 export default async function JobOfferPage({ params }: OfferPageParams) {
   const resolvedParams = await params;
   const offerId = resolvedParams.offerId || resolvedParams.offerid;
@@ -1037,7 +1028,6 @@ export default async function JobOfferPage({ params }: OfferPageParams) {
     Boolean(metadata.candidate_signed_at);
   let completedSignedDocument: SignedDocumentRow | null = null;
   const resolvedEmbedSrc: string | null = null;
-  const docusealEmbedError: string | null = null;
 
   const docusealStatus = typeof jobOfferRow?.job_metadata?.docuseal_status === "string"
     ? jobOfferRow.job_metadata.docuseal_status
@@ -1195,7 +1185,6 @@ export default async function JobOfferPage({ params }: OfferPageParams) {
       hrEmail={hrEmail}
       signingUrl={signingUrl}
       embedSrc={resolvedEmbedSrc}
-      docusealEmbedError={docusealEmbedError}
       signedPdfUrl={signedPdfUrl}
       negotiations={(negotiationRows ?? []) as OfferNegotiationRow[]}
       isHR={isHrOnlyView}

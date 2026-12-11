@@ -111,7 +111,6 @@ export interface OfferPageClientProps {
   signedContractSha256?: string | null;
   signingUrl?: string | null;
   embedSrc?: string | null;
-  docusealEmbedError?: string | null;
   signedPdfUrl?: string | null;
   negotiations?: OfferNegotiationRow[];
   isHR?: boolean;

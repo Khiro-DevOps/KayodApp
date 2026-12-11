@@ -248,7 +248,7 @@ export async function createRevisedOffer(parentOfferId: string, overrideData: Of
 }
 
 /**
- * Transitions an offer to ACCEPTED state (before DocuSeal signing).
+ * Transitions an offer to ACCEPTED state (before native e-signature).
  */
 export async function acceptOffer(offerId: string) {
   const supabase = await createClient();
