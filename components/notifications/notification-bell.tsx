@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -67,11 +67,21 @@ function normalizeNotificationActionUrl(url: string): string {
   return url;
 }
 
+type InterviewSchedulePreview = {
+  id: string;
+  status: string;
+  scheduled_at: string;
+  duration_minutes?: number | null;
+  meeting_type?: string | null;
+  meeting_link?: string | null;
+};
+
 export default function NotificationBell({ userId: _userId }: { userId?: string | null }) {
   void _userId;
   const [isOpen, setIsOpen] = useState<boolean>(false);
-  const [schedulesMap, setSchedulesMap] = useState<Record<string, any>>({});
+  const [schedulesMap, setSchedulesMap] = useState<Record<string, InterviewSchedulePreview>>({});
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const lastNonNotifPathRef = useRef<string | null>(null);
   const router = useRouter();
   const pathname = usePathname();
 
@@ -94,9 +104,45 @@ export default function NotificationBell({ userId: _userId }: { userId?: string 
       : pathname?.startsWith("/hr")
         ? "/hr/notifications"
         : null;
+  const portalFallbackHref = pathname?.startsWith("/employee")
+    ? "/employee/dashboard"
+    : pathname?.startsWith("/applicant")
+      ? "/applicant/dashboard"
+      : pathname?.startsWith("/hr")
+        ? "/hr/dashboard"
+        : "/";
   const isOnNotificationsPage = Boolean(
     portalNotificationsHref && pathname === portalNotificationsHref
   );
+
+  useEffect(() => {
+    if (!pathname || pathname === portalNotificationsHref) return;
+    lastNonNotifPathRef.current = pathname;
+    try {
+      sessionStorage.setItem("kayod:lastNonNotifPath", pathname);
+    } catch {
+      // Ignore storage quota or private browsing errors
+    }
+  }, [pathname, portalNotificationsHref]);
+
+  const handleMobileBellClick = (event: ReactMouseEvent<HTMLAnchorElement>) => {
+    if (!isOnNotificationsPage) return;
+    event.preventDefault();
+    if (lastNonNotifPathRef.current) {
+      router.back();
+      return;
+    }
+    try {
+      const savedPath = sessionStorage.getItem("kayod:lastNonNotifPath");
+      if (savedPath && savedPath !== portalNotificationsHref) {
+        router.push(savedPath);
+        return;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    router.push(portalFallbackHref);
+  };
 
   useEffect(() => {
     let isMounted = true;
@@ -120,9 +166,9 @@ export default function NotificationBell({ userId: _userId }: { userId?: string 
       .from("interview_schedules")
       .select("id, status, scheduled_at, duration_minutes, meeting_type, meeting_link")
       .in("id", interviewIds)
-      .then(({ data }: { data: Array<{ id: string;[key: string]: unknown }> | null }) => {
+      .then(({ data }: { data: InterviewSchedulePreview[] | null }) => {
         if (!data || !isMounted) return;
-        const map: Record<string, any> = {};
+        const map: Record<string, InterviewSchedulePreview> = {};
         for (const s of data) map[s.id] = s;
         setSchedulesMap(map);
       });
@@ -170,16 +216,17 @@ export default function NotificationBell({ userId: _userId }: { userId?: string 
 
   return (
     <div className="relative inline-block" ref={dropdownRef}>
-      {/* Mobile (< lg): Direct navigation to dedicated /notifications screen */}
+      {/* Mobile (< lg): Direct navigation to dedicated /notifications screen (toggles back if already there) */}
       {portalNotificationsHref ? (
         <Link
           href={portalNotificationsHref}
+          onClick={handleMobileBellClick}
           className={`lg:hidden p-2 rounded-full relative transition-colors flex items-center justify-center ${isOnNotificationsPage
             ? "bg-white/20 text-white ring-1 ring-white/25"
             : "text-white/80 hover:bg-white/10"
             }`}
-          title="Notifications"
-          aria-label="Notifications"
+          title={isOnNotificationsPage ? "Back to previous page" : "Notifications"}
+          aria-label={isOnNotificationsPage ? "Back to previous page" : "Notifications"}
           aria-current={isOnNotificationsPage ? "page" : undefined}
         >
           <span
