@@ -183,12 +183,15 @@ export default function PayslipDetailModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-[#1E1B4B]/45 backdrop-blur-xs p-4 sm:p-8"
+      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-[#1E1B4B]/45 backdrop-blur-xs p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-8"
       onClick={onClose}
       role="presentation"
     >
       <div
-        className="relative max-h-[88dvh] w-full max-w-2xl overflow-y-auto rounded-[24px] border border-[#1E1B4B]/[0.08] bg-white p-5 pb-6 sm:p-6 shadow-2xl print:max-h-none print:w-full print:max-w-none print:rounded-none print:p-0 print:shadow-none"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Itemized Paystub"
+        className="relative max-h-[88dvh] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-[24px] border border-[#1E1B4B]/[0.08] bg-white p-5 pb-6 sm:p-6 shadow-2xl print:max-h-none print:w-full print:max-w-none print:rounded-none print:p-0 print:shadow-none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Top Header Actions (hidden when printing) */}
