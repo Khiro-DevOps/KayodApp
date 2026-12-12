@@ -1839,6 +1839,7 @@ export async function acceptAndSignJobOfferAction(
     revalidatePath(`/hr/offers/${offerId}`);
     revalidatePath(`/hr/offers/${applicationId}`);
     revalidatePath(`/applicant/applications`);
+    revalidatePath(`/applicant/dashboard`);
     revalidatePath(`/applicant/applications/${applicationId}`);
     revalidatePath(`/applicant/offer/${applicationId}`);
     revalidatePath(`/applicant/offer/${applicationId}/sign`);
@@ -2572,6 +2573,7 @@ export async function countersignAndConfirmHireAction(
     revalidatePath("/hr/employees");
     revalidatePath("/employee/dashboard");
     revalidatePath(`/applicant/applications`);
+    revalidatePath(`/applicant/dashboard`);
     revalidatePath(`/applicant/applications/${applicationId}`);
     revalidatePath(`/applicant/offer/${applicationId}`);
     revalidatePath(`/job-offer/${normalizedOfferId}`);
@@ -2880,6 +2882,7 @@ export async function extendOrReissueOfferAction(
     revalidatePath("/hr/offers");
     revalidatePath(`/hr/offers/${normalizedOfferId}`);
     revalidatePath(`/applicant/applications`);
+    revalidatePath(`/applicant/dashboard`);
     revalidatePath(`/applicant/applications/${applicationId}`);
     revalidatePath(`/applicant/offer/${applicationId}`);
     revalidatePath(`/job-offer/${normalizedOfferId}`);

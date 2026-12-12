@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { createClient } from "@/lib/supabase/server";
+import { Suspense } from "react";
+import { getCachedProfile, getCachedRoutingContext, getCachedUser } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
   title: "Profile",
@@ -8,10 +9,8 @@ import { getAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import PageContainer from "@/components/ui/page-container";
 import { PwaSignOutButton } from "@/components/layout/pwa-shell";
-import type { Profile } from "@/lib/types";
 import Link from "next/link";
 import { roleLabel, isCandidateRole } from "@/lib/roles";
-import { resolveUserRoutingContext } from "@/lib/offboarding-server";
 import ProfileDetailsForm from "./profile-details-form";
 import { ArrowRight, FileText, UserCheck } from "lucide-react";
 import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
@@ -36,12 +35,54 @@ function deriveMetadataName(metadata: Record<string, unknown>, rawMetadata: Reco
   return normalizeName((email ?? "").split("@")[0]).replace(/[._-]+/g, " ") || "";
 }
 
-export default async function ProfilePage() {
-  const supabase = await createClient();
+async function SeparationRecordsSection({ userId }: { userId: string }) {
+  let separationRecords: SeparationRecordItem[] = [];
+  try {
+    const admin = getAdminClient();
+    const { data: pastCases } = await admin
+      .from("offboarding_cases")
+      .select(
+        `
+        id, last_working_day, final_pay_breakdown, final_pay_pdf_path, coe_pdf_path, coe_include_compensation,
+        tenant:tenants!tenant_id(name),
+        employee:employees!employee_id(job_title, start_date, end_date)
+      `
+      )
+      .eq("user_id", userId)
+      .eq("status", "completed")
+      .order("completed_at", { ascending: false });
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+    separationRecords = (pastCases ?? []).map((raw) => {
+      const r = raw as Record<string, unknown>;
+      const tenantObj = (Array.isArray(r.tenant) ? r.tenant[0] : r.tenant) as
+        | { name?: string | null }
+        | null;
+      const empObj = (Array.isArray(r.employee) ? r.employee[0] : r.employee) as
+        | { job_title?: string | null; start_date?: string | null; end_date?: string | null }
+        | null;
+      const fp = r.final_pay_breakdown as { net_final_pay?: number } | null;
+
+      return {
+        caseId: String(r.id),
+        companyName: tenantObj?.name?.trim() || "Former Employer",
+        position: empObj?.job_title?.trim() || "Former Employee",
+        startDate: empObj?.start_date ?? null,
+        endDate: empObj?.end_date || String(r.last_working_day),
+        netFinalPay: typeof fp?.net_final_pay === "number" ? fp.net_final_pay : null,
+        finalPayPdfPath: (r.final_pay_pdf_path as string | null) ?? null,
+        coePdfPath: (r.coe_pdf_path as string | null) ?? null,
+        coeIncludeCompensation: Boolean(r.coe_include_compensation),
+      };
+    });
+  } catch {
+    separationRecords = [];
+  }
+
+  return <SeparationRecordsVault records={separationRecords} />;
+}
+
+export default async function ProfilePage() {
+  const user = await getCachedUser();
 
   if (!user) {
     redirect("/login");
@@ -49,11 +90,10 @@ export default async function ProfilePage() {
 
   const rawMetadata = ((user as { raw_user_meta_data?: Record<string, unknown> }).raw_user_meta_data ?? {}) as Record<string, unknown>;
   const authRole = (user.user_metadata?.role ?? rawMetadata.role) as string | undefined;
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("*")
-    .eq("id", user.id)
-    .maybeSingle<Profile>();
+  const [profile, routing] = await Promise.all([
+    getCachedProfile(user.id),
+    getCachedRoutingContext(user.id, authRole),
+  ]);
 
   const metadata = (user.user_metadata ?? {}) as Record<string, unknown>;
   const authPhone = ((user.user_metadata?.phone ?? rawMetadata.phone) as string | undefined) ?? "";
@@ -109,7 +149,6 @@ export default async function ProfilePage() {
   const displayName = profileName || metadataName || displayEmail.split("@")[0] || "Unknown User";
   const displayPhone = resolvedProfile?.phone || authPhone || "No phone number";
 
-  const routing = await resolveUserRoutingContext(user.id, authRole);
   const effective = routing.role;
 
   if (effective === "employee") {
@@ -117,48 +156,6 @@ export default async function ProfilePage() {
   }
   if (!isCandidateRole(effective)) {
     redirect("/hr");
-  }
-
-  let separationRecords: SeparationRecordItem[] = [];
-  try {
-    const admin = getAdminClient();
-    const { data: pastCases } = await admin
-      .from("offboarding_cases")
-      .select(
-        `
-        id, last_working_day, final_pay_breakdown, final_pay_pdf_path, coe_pdf_path, coe_include_compensation,
-        tenant:tenants!tenant_id(name),
-        employee:employees!employee_id(job_title, start_date, end_date)
-      `
-      )
-      .eq("user_id", user.id)
-      .eq("status", "completed")
-      .order("completed_at", { ascending: false });
-
-    separationRecords = (pastCases ?? []).map((raw) => {
-      const r = raw as Record<string, unknown>;
-      const tenantObj = (Array.isArray(r.tenant) ? r.tenant[0] : r.tenant) as
-        | { name?: string | null }
-        | null;
-      const empObj = (Array.isArray(r.employee) ? r.employee[0] : r.employee) as
-        | { job_title?: string | null; start_date?: string | null; end_date?: string | null }
-        | null;
-      const fp = r.final_pay_breakdown as { net_final_pay?: number } | null;
-
-      return {
-        caseId: String(r.id),
-        companyName: tenantObj?.name?.trim() || "Former Employer",
-        position: empObj?.job_title?.trim() || "Former Employee",
-        startDate: empObj?.start_date ?? null,
-        endDate: empObj?.end_date || String(r.last_working_day),
-        netFinalPay: typeof fp?.net_final_pay === "number" ? fp.net_final_pay : null,
-        finalPayPdfPath: (r.final_pay_pdf_path as string | null) ?? null,
-        coePdfPath: (r.coe_pdf_path as string | null) ?? null,
-        coeIncludeCompensation: Boolean(r.coe_include_compensation),
-      };
-    });
-  } catch {
-    separationRecords = [];
   }
 
   return (
@@ -222,25 +219,30 @@ export default async function ProfilePage() {
         </div>
 
         {/* Bottom Links & Alumni Vault */}
-        {(isCandidateRole(effective) || separationRecords.length > 0) && (
-          <div className="space-y-6 min-w-0">
-            {isCandidateRole(effective) && (
-              <Link
-                href="/applicant/resume"
-                className="flex items-center justify-between rounded-[24px] border border-[#1E1B4B]/[0.08] bg-white p-4 text-sm font-semibold text-[#1E1B4B] shadow-[0_12px_32px_-8px_rgba(30,27,75,0.06)] transition-colors hover:border-[#1E1B4B]/30"
-              >
-                <div className="flex items-center gap-3">
-                  <WorkspaceIconBadge tone="indigo">
-                    <FileText className="h-4 w-4" />
-                  </WorkspaceIconBadge>
-                  <span>My Resumes</span>
-                </div>
-                <ArrowRight className="h-4 w-4 text-[#5B5896]" />
-              </Link>
-            )}
-            <SeparationRecordsVault records={separationRecords} />
-          </div>
-        )}
+        <div className="space-y-6 min-w-0">
+          {isCandidateRole(effective) && (
+            <Link
+              href="/applicant/resume"
+              prefetch={true}
+              className="flex items-center justify-between rounded-[24px] border border-[#1E1B4B]/[0.08] bg-white p-4 text-sm font-semibold text-[#1E1B4B] shadow-[0_12px_32px_-8px_rgba(30,27,75,0.06)] transition-colors hover:border-[#1E1B4B]/30"
+            >
+              <div className="flex items-center gap-3">
+                <WorkspaceIconBadge tone="indigo">
+                  <FileText className="h-4 w-4" />
+                </WorkspaceIconBadge>
+                <span>My Resumes</span>
+              </div>
+              <ArrowRight className="h-4 w-4 text-[#5B5896]" />
+            </Link>
+          )}
+          <Suspense
+            fallback={
+              <div className="h-24 animate-pulse rounded-[24px] border border-[#1E1B4B]/[0.08] bg-white p-5 shadow-[0_12px_32px_-8px_rgba(30,27,75,0.06)]" />
+            }
+          >
+            <SeparationRecordsSection userId={user.id} />
+          </Suspense>
+        </div>
       </div>
     </PageContainer>
   );

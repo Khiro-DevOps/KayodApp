@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useState } from "react";
 import { WithdrawModal } from "./WithdrawModal";
 import { getDisplayMatchScore } from "@/lib/match-scoring";
@@ -72,7 +72,6 @@ export function ApplicationTrackerCard({
   isSelected = false,
   onSelect,
 }: ApplicationTrackerCardProps) {
-  const router = useRouter();
   const [isWithdrawOpen, setIsWithdrawOpen] = useState(false);
 
   const normalizedStatus = application.status.toLowerCase();
@@ -100,33 +99,30 @@ export function ApplicationTrackerCard({
     );
   };
 
-  const navigateToDetail = () => {
-    if (onSelect && typeof window !== "undefined" && window.innerWidth >= 1280) {
-      onSelect();
-      return;
-    }
-    router.push(`/applicant/applications/${application.id}`);
-  };
+  const detailHref = `/applicant/applications/${application.id}`;
 
   return (
     <>
       <div
-        role="link"
-        tabIndex={0}
-        onClick={navigateToDetail}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            navigateToDetail();
-          }
-        }}
-        className={`w-full min-w-0 rounded-[24px] border bg-white p-5 transition-all cursor-pointer ${
+        className={`relative w-full min-w-0 rounded-[24px] border bg-white p-5 transition-all cursor-pointer ${
           isSelected
             ? "xl:border-[#1E1B4B] xl:ring-2 xl:ring-[#1E1B4B]/15 xl:shadow-[0_14px_34px_-8px_rgba(30,27,75,0.14)] border-[#1E1B4B]/[0.08] shadow-[0_12px_32px_-8px_rgba(30,27,75,0.06)]"
             : "border-[#1E1B4B]/[0.08] shadow-[0_12px_32px_-8px_rgba(30,27,75,0.06)] hover:border-[#1E1B4B]/30 hover:shadow-[0_14px_34px_-8px_rgba(30,27,75,0.10)]"
         }`}
       >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <Link
+          href={detailHref}
+          prefetch={true}
+          aria-label={`View application for ${application.job.title}`}
+          onClick={(e) => {
+            if (onSelect && typeof window !== "undefined" && window.innerWidth >= 1280) {
+              e.preventDefault();
+              onSelect();
+            }
+          }}
+          className="absolute inset-0 z-0 rounded-[24px] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1E1B4B]"
+        />
+        <div className="relative z-10 pointer-events-none flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="min-w-0 flex-1 space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-base font-bold text-slate-900 truncate">
@@ -166,7 +162,7 @@ export function ApplicationTrackerCard({
                   e.stopPropagation();
                   setIsWithdrawOpen(true);
                 }}
-                className="text-xs font-semibold text-slate-500 hover:text-red-600 transition-colors py-1 px-2.5 rounded-lg hover:bg-red-50"
+                className="pointer-events-auto relative z-20 text-xs font-semibold text-slate-500 hover:text-red-600 transition-colors py-1 px-2.5 rounded-lg hover:bg-red-50 cursor-pointer"
               >
                 Withdraw Application
               </button>

@@ -87,6 +87,8 @@ export async function withdrawApplication(applicationId: string): Promise<Withdr
 
     // 3. Revalidate applicant applications page path
     revalidatePath("/applicant/applications");
+    revalidatePath(`/applicant/applications/${applicationId}`);
+    revalidatePath("/applicant/dashboard");
     revalidatePath("/hr", "layout");
 
     return { success: true };

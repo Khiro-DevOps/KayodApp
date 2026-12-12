@@ -1,9 +1,8 @@
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getCachedRoutingContext, getCachedUser } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { Briefcase, Layers, Send } from "lucide-react";
-import { resolveUserRoutingContext } from "@/lib/offboarding-server";
 import {
   ApplicationsMasterDetail,
   type MasterDetailApplicationItem,
@@ -121,27 +120,15 @@ interface FormattedApplication {
 }
 
 export default async function ApplicantApplicationsPage() {
-  const supabase = await createClient();
-
-  // ============================================================
-  // 1. Authenticate user
-  // ============================================================
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [supabase, user] = await Promise.all([createClient(), getCachedUser()]);
 
   if (!user) {
     redirect("/login");
   }
 
-  // ============================================================
-  // 2. Get user role
-  // ============================================================
-
   const authRole = user.user_metadata?.role as string | undefined;
 
-  const routing = await resolveUserRoutingContext(user.id, authRole);
+  const routing = await getCachedRoutingContext(user.id, authRole);
   const role = routing.role;
 
   if (role === "employee") {

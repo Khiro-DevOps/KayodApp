@@ -297,6 +297,7 @@ export async function submitWfhLocationAction(input: {
 
   revalidatePath("/employee/profile");
   revalidatePath("/employee/schedule");
+  revalidatePath("/employee/dashboard");
   revalidatePath("/hr/employees");
   revalidatePath(`/hr/employees/${employee.id}`);
 
@@ -454,6 +455,7 @@ export async function reviewWfhLocationAction(input: {
   revalidatePath(`/hr/employees/${input.employeeId}`);
   revalidatePath("/employee/profile");
   revalidatePath("/employee/schedule");
+  revalidatePath("/employee/dashboard");
 
   return { success: true };
 }

@@ -1,11 +1,10 @@
 import { redirect } from "next/navigation";
 
-import { createClient } from "@/lib/supabase/server";
+import { getCachedEmployee, getCachedProfile, getCachedUser } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { effectiveRole } from "@/lib/roles";
 import { normalizeJobLevel } from "@/lib/workforce-hierarchy";
 import { enforceEffectiveSeparationIfDue } from "@/lib/offboarding-server";
-import type { Profile } from "@/lib/types";
 
 import PwaShell from "@/components/layout/pwa-shell";
 
@@ -14,25 +13,47 @@ export default async function EmployeeLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getCachedUser();
 
   if (!user) {
     redirect("/login");
   }
 
-  // Automatic Cutoff on/after last_working_day
-  await enforceEffectiveSeparationIfDue(user.id);
+  // Run separation cutoff check, profile lookup, and employee lookup in parallel
+  const [wasSeparatedNow, initialProfile, initialEmployee] = await Promise.all([
+    enforceEffectiveSeparationIfDue(user.id),
+    getCachedProfile(user.id),
+    getCachedEmployee(user.id),
+  ]);
+
+  let profile = initialProfile;
+  let myEmployee = initialEmployee;
+  if (wasSeparatedNow) {
+    const admin = getAdminClient();
+    const [{ data: freshProfile }, { data: freshEmp }] = await Promise.all([
+      admin
+        .from("profiles")
+        .select("id, role, first_name, last_name, avatar_url, tenant_id")
+        .eq("id", user.id)
+        .maybeSingle(),
+      admin
+        .from("employees")
+        .select("id, tenant_id, job_level, employment_status")
+        .eq("profile_id", user.id)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+    ]);
+    if (freshProfile) {
+      profile = { ...(profile ?? ({} as NonNullable<typeof profile>)), ...freshProfile };
+    }
+    if (freshEmp) {
+      myEmployee = { ...(myEmployee ?? ({} as NonNullable<typeof myEmployee>)), ...freshEmp };
+    }
+  }
 
   const rawMetadata = ((user as { raw_user_meta_data?: Record<string, unknown> }).raw_user_meta_data ?? {}) as Record<string, unknown>;
   const authRole = (user.user_metadata?.role ?? rawMetadata.role) as string | undefined;
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("role, first_name, last_name, avatar_url, tenant_id")
-    .eq("id", user.id)
-    .maybeSingle<Pick<Profile, "role" | "first_name" | "last_name" | "avatar_url" | "tenant_id">>();
 
   let role = effectiveRole(profile?.role, authRole);
 
@@ -43,15 +64,8 @@ export default async function EmployeeLayout({
   // Activation safety net: promote applicant/candidate with an active employee record
   if (String(role) === "applicant" || role === "candidate") {
     try {
-      const admin = getAdminClient();
-      const { data: activeEmployee } = await admin
-        .from("employees")
-        .select("id")
-        .eq("profile_id", user.id)
-        .eq("employment_status", "active")
-        .maybeSingle();
-
-      if (activeEmployee) {
+      if (myEmployee?.employment_status === "active") {
+        const admin = getAdminClient();
         await admin
           .from("profiles")
           .update({ role: "employee", updated_at: new Date().toISOString() })
@@ -66,15 +80,7 @@ export default async function EmployeeLayout({
   let allowSeparatedReadOnly = false;
   if (role !== "employee") {
     if (String(role) === "applicant" || role === "candidate") {
-      const admin = getAdminClient();
-      const { data: separatedEmp } = await admin
-        .from("employees")
-        .select("id")
-        .eq("profile_id", user.id)
-        .eq("employment_status", "separated")
-        .limit(1)
-        .maybeSingle();
-      allowSeparatedReadOnly = Boolean(separatedEmp);
+      allowSeparatedReadOnly = myEmployee?.employment_status === "separated";
     }
     if (!allowSeparatedReadOnly) {
       redirect("/applicant/dashboard");
@@ -95,60 +101,44 @@ export default async function EmployeeLayout({
 
   let companyName: string | null = null;
   let showMyTeamNav = false;
-  let isSeparated = false;
+  const isSeparated = myEmployee?.employment_status === "separated";
   try {
     const admin = getAdminClient();
-    let tenantId = profile?.tenant_id?.trim() || "";
-
-    const { data: myEmployee } = await admin
-      .from("employees")
-      .select("id, tenant_id, job_level, employment_status")
-      .eq("profile_id", user.id)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle<{
-        id: string;
-        tenant_id?: string | null;
-        job_level?: string | null;
-        employment_status?: string | null;
-      }>();
-
-    isSeparated = myEmployee?.employment_status === "separated";
-
-    if (!tenantId) {
-      tenantId = myEmployee?.tenant_id?.trim() || "";
-    }
+    const tenantId = profile?.tenant_id?.trim() || myEmployee?.tenant_id?.trim() || "";
 
     const isLeadOrAbove =
       !isSeparated && myEmployee?.job_level
         ? normalizeJobLevel(myEmployee.job_level) !== "staff"
         : false;
 
-    if (isLeadOrAbove) {
-      showMyTeamNav = true;
-    } else if (!isSeparated && myEmployee?.id) {
-      const [{ count: reportsCount }, { count: interviewsCount }] = await Promise.all([
-        admin
-          .from("employees")
-          .select("id", { count: "exact", head: true })
-          .eq("reports_to", myEmployee.id)
-          .eq("employment_status", "active"),
-        admin
-          .from("interview_schedules")
-          .select("id", { count: "exact", head: true })
-          .eq("panelist_user_id", user.id),
-      ]);
-      showMyTeamNav = (reportsCount ?? 0) > 0 || (interviewsCount ?? 0) > 0;
-    }
+    const needsTeamCountCheck = !isLeadOrAbove && !isSeparated && Boolean(myEmployee?.id);
 
-    if (tenantId) {
-      const { data: tenantRow } = await admin
-        .from("tenants")
-        .select("name")
-        .eq("id", tenantId)
-        .maybeSingle<{ name?: string | null }>();
-      companyName = tenantRow?.name?.trim() || null;
-    }
+    const [tenantRes, reportsRes, interviewsRes] = await Promise.all([
+      tenantId
+        ? admin
+            .from("tenants")
+            .select("name")
+            .eq("id", tenantId)
+            .maybeSingle<{ name?: string | null }>()
+        : Promise.resolve({ data: null }),
+      needsTeamCountCheck && myEmployee?.id
+        ? admin
+            .from("employees")
+            .select("id", { count: "exact", head: true })
+            .eq("reports_to", myEmployee.id)
+            .eq("employment_status", "active")
+        : Promise.resolve({ count: 0 }),
+      needsTeamCountCheck
+        ? admin
+            .from("interview_schedules")
+            .select("id", { count: "exact", head: true })
+            .eq("panelist_user_id", user.id)
+        : Promise.resolve({ count: 0 }),
+    ]);
+
+    companyName = tenantRes.data?.name?.trim() || null;
+    showMyTeamNav =
+      isLeadOrAbove || (reportsRes.count ?? 0) > 0 || (interviewsRes.count ?? 0) > 0;
   } catch {
     companyName = null;
     showMyTeamNav = false;

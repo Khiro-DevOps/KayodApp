@@ -11,6 +11,7 @@ import {
 import type { Profile, UserRole } from "@/lib/types";
 
 import ApplicantDashboardView from "./applicant-dashboard-view";
+import { ApplicantDashboardSkeleton } from "@/components/pwa/PwaLoadingSkeletons";
 
 type DashboardProfile = Pick<
   Profile,
@@ -141,11 +142,7 @@ export default function DashboardPage() {
   }
 
   if (isLoading || !identity) {
-    return (
-      <div className="rounded-2xl border border-[#1E1B4B]/[0.08] bg-white px-5 py-6 text-sm text-[#5B5896]">
-        Loading dashboard...
-      </div>
-    );
+    return <ApplicantDashboardSkeleton />;
   }
 
   if (

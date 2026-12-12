@@ -948,6 +948,7 @@ export async function clockInAction(payload: ClockInPayload): Promise<ClockInRes
   }
 
   revalidatePath("/employee/schedule");
+  revalidatePath("/employee/dashboard");
   const hasSupervisorFlag = isOutOfZone || isGpsUnavailable || isUnscheduledDay;
   const missingRegularShiftHint =
     plan.shiftKind === "post_shift_ot" && !hasRegularHoursForTargetDate
@@ -1368,6 +1369,7 @@ export async function clockOutAction(logId: string): Promise<{ success: true; me
   }
 
   revalidatePath("/employee/schedule");
+  revalidatePath("/employee/dashboard");
   revalidatePath("/employee/team");
   revalidatePath("/hr/attendance");
   return { success: true, message: "Clocked out successfully!" };
@@ -1494,6 +1496,7 @@ export async function toggleLunchAction(
     });
 
     revalidatePath("/employee/schedule");
+  revalidatePath("/employee/dashboard");
     revalidatePath("/hr/schedules");
     revalidatePath("/hr/attendance");
     return {
@@ -1594,6 +1597,7 @@ export async function toggleLunchAction(
   }
 
   revalidatePath("/employee/schedule");
+  revalidatePath("/employee/dashboard");
   revalidatePath("/hr/schedules");
   revalidatePath("/hr/attendance");
   return {
@@ -1702,6 +1706,7 @@ export async function toggleShortBreakAction(
     });
 
     revalidatePath("/employee/schedule");
+  revalidatePath("/employee/dashboard");
     revalidatePath("/hr/schedules");
     revalidatePath("/hr/attendance");
     return {
@@ -1790,6 +1795,7 @@ export async function toggleShortBreakAction(
   }
 
   revalidatePath("/employee/schedule");
+  revalidatePath("/employee/dashboard");
   revalidatePath("/hr/schedules");
   revalidatePath("/hr/attendance");
   return {
@@ -2123,6 +2129,7 @@ export async function reopenShiftAction(logId: string): Promise<ReopenShiftResul
     .eq("attendance_log_id", logId);
 
   revalidatePath("/employee/schedule");
+  revalidatePath("/employee/dashboard");
   revalidatePath("/hr/attendance");
   return {
     success: true,
@@ -2315,6 +2322,7 @@ export async function submitAttendanceCorrectionAction(
   }
 
   revalidatePath("/employee/schedule");
+  revalidatePath("/employee/dashboard");
   revalidatePath("/hr/attendance");
   return {
     success: true,
@@ -2530,6 +2538,7 @@ export async function submitOvertimeRequestAction(
   }
 
   revalidatePath("/employee/schedule");
+  revalidatePath("/employee/dashboard");
   revalidatePath("/employee/team");
   revalidatePath("/hr/attendance");
   return {
@@ -2589,6 +2598,7 @@ export async function cancelOvertimeRequestAction(
   }
 
   revalidatePath("/employee/schedule");
+  revalidatePath("/employee/dashboard");
   revalidatePath("/hr/attendance");
   return { success: true, message: "Overtime request cancelled." };
 }
@@ -2737,6 +2747,7 @@ export async function submitWorkModeRequestAction(
   }
 
   revalidatePath("/employee/schedule");
+  revalidatePath("/employee/dashboard");
   revalidatePath("/employee/team");
   revalidatePath("/hr/attendance");
   return {
@@ -2798,6 +2809,7 @@ export async function cancelWorkModeRequestAction(
   }
 
   revalidatePath("/employee/schedule");
+  revalidatePath("/employee/dashboard");
   revalidatePath("/employee/team");
   revalidatePath("/hr/attendance");
   return {
