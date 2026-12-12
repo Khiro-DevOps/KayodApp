@@ -148,7 +148,7 @@ export default async function JobsPage({ searchParams }: Props) {
     getCachedProfile(user.id),
     supabase
       .from("resumes")
-      .select("id, candidate_id, title, content_text, input_data, generated_content, pdf_url, is_primary, gemini_model, created_at, updated_at")
+      .select("id, candidate_id, title, content_text, input_data, generated_content, pdf_url, is_primary, gemini_model, embedding, created_at, updated_at")
       .eq("candidate_id", user.id)
       .order("created_at", { ascending: false })
       .returns<Resume[]>(),
@@ -246,7 +246,6 @@ export default async function JobsPage({ searchParams }: Props) {
   const { appliedJobIds, applicationsMap } =
     buildAppliedJobsState(userApplications);
 
-<<<<<<< HEAD
   const isDefaultResume = Boolean(
     selectedResume && (!resumeId || selectedResume.id === resumes?.[0]?.id)
   );
@@ -345,35 +344,6 @@ export default async function JobsPage({ searchParams }: Props) {
         };
       })
       : [];
-=======
-  const scoredJobs: Array<{ job: JobPosting; score: number; matchResult: CanonicalMatchResult }> = selectedResume
-    ? filteredJobs.map((job) => {
-      const j = job as JobPosting;
-      const matchResult = computeCanonicalJobMatch({
-        resume: selectedResume,
-        job: j,
-        candidate: {
-          city_id: profile?.city_id ?? null,
-          province_id: profile?.province_id ?? null,
-          preferred_work_setup: work_setup || profile?.work_setup || null,
-          location: profile?.city ?? null,
-        },
-      });
-
-      const appliedInfo = applicationsMap[j.id];
-      const effectiveScore =
-        appliedInfo?.hasApplied && typeof appliedInfo.matchScore === "number" && appliedInfo.matchScore > 0
-          ? Math.round(Number(appliedInfo.matchScore))
-          : matchResult.score;
-
-      return {
-        job: j,
-        score: effectiveScore,
-        matchResult,
-      };
-    })
-    : [];
->>>>>>> pwa-fix
 
   // Persist only uncached canonical match scores in background cache
   if (uncachedToPersist.length > 0) {
@@ -390,11 +360,7 @@ export default async function JobsPage({ searchParams }: Props) {
     ? scoredJobs
       .filter((item) => item.score >= 50)
       .sort((a, b) => b.score - a.score)
-<<<<<<< HEAD
       .map(({ job, score, fitMeta }) => {
-=======
-      .map(({ job, score, matchResult }) => {
->>>>>>> pwa-fix
         const appliedInfo = applicationsMap[job.id];
         const isApplied = Boolean(appliedInfo?.hasApplied);
         const displayScore = getDisplayMatchScore({
@@ -406,17 +372,10 @@ export default async function JobsPage({ searchParams }: Props) {
           job,
           fit: {
             fit_score: displayScore.value ?? score,
-<<<<<<< HEAD
             match_level: fitMeta.match_level,
             top_reasons: fitMeta.top_reasons,
             gap_analysis: fitMeta.gap_analysis,
             card_color_hex: fitMeta.card_color_hex,
-=======
-            match_level: matchResult.match_level,
-            top_reasons: matchResult.top_reasons,
-            gap_analysis: matchResult.gap_analysis,
-            card_color_hex: matchResult.card_color_hex,
->>>>>>> pwa-fix
           },
         };
       })
