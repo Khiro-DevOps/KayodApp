@@ -236,13 +236,16 @@ export default function Home() {
       <section
         id="overview"
         data-nav-theme="dark"
-        className="snap-section relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-[#1E1B4B] px-4 pt-20 pb-8 text-center text-white sm:px-6 sm:pt-24 sm:pb-16 lg:px-8"
+        className="snap-section relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-[#1E1B4B] px-4 pt-24 pb-8 text-center text-white sm:px-6 sm:pt-28 sm:pb-16 lg:px-8"
       >
-        {/* Two subtle radial ambient glows */}
+        {/* Two subtle radial ambient glows visible through the transparent navbar */}
         <div className="pointer-events-none absolute -left-1/4 -top-1/4 h-[640px] w-[640px] rounded-full bg-indigo-500 opacity-20 blur-[160px]" />
         <div className="pointer-events-none absolute -bottom-1/4 -right-1/4 h-[640px] w-[640px] rounded-full bg-blue-600 opacity-20 blur-[160px]" />
 
-        <div className="relative z-10 mx-auto flex w-full max-w-5xl min-w-0 flex-1 flex-col items-center justify-center py-4 sm:py-8">
+        <div
+          data-nav-content
+          className="relative z-10 mx-auto flex w-full max-w-5xl min-w-0 flex-1 flex-col items-center justify-center py-4 sm:py-8"
+        >
           <h1 className="max-w-4xl font-[family-name:var(--font-poppins)] text-3xl font-bold leading-tight tracking-tight text-white sm:text-5xl lg:text-6xl xl:text-7xl">
             Hire top talent. Run compliant PH payroll.
           </h1>
@@ -337,7 +340,7 @@ export default function Home() {
           <div className="absolute left-1/2 top-0 h-[420px] w-[720px] -translate-x-1/2 rounded-full bg-[#5B5896]/25 blur-3xl" />
         </div>
 
-        <div className="relative mx-auto w-full max-w-7xl">
+        <div data-nav-content className="relative mx-auto w-full max-w-7xl">
           <div className="max-w-2xl">
             <span className="inline-flex rounded-full border border-white/15 bg-white/10 px-3.5 py-1 text-xs font-semibold uppercase tracking-[0.06em] text-indigo-100">
               Core HR &amp; PH Compliance
@@ -409,7 +412,10 @@ export default function Home() {
           <div className="absolute -right-28 bottom-36 h-[520px] w-[520px] rounded-full border border-[#1E1B4B]/[0.045]" />
         </div>
 
-        <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-1 flex-col justify-center">
+        <div
+          data-nav-content
+          className="relative z-10 mx-auto flex w-full max-w-7xl flex-1 flex-col justify-center"
+        >
           <div className="max-w-2xl">
             <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#5B5896]">
               How It Works
@@ -477,7 +483,9 @@ export default function Home() {
           </div>
         </div>
 
-        <PublicFooter />
+        <div data-nav-content className="relative z-10">
+          <PublicFooter />
+        </div>
       </section>
     </div>
   );

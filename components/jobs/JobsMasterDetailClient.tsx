@@ -144,7 +144,7 @@ export default function JobsMasterDetailClient({
     <>
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
         {/* Left Column (5/12): Sticky Independently Scrollable Job Listings on Desktop + Expandable Cards on Mobile */}
-        <div className="modern-scrollbar space-y-3.5 lg:sticky lg:top-6 lg:col-span-5 lg:max-h-[calc(100dvh-3rem)] lg:overflow-y-auto lg:overscroll-contain lg:pr-1.5 lg:pb-2">
+        <div className="modern-scrollbar space-y-3.5 lg:sticky lg:top-[88px] lg:col-span-5 lg:max-h-[calc(100dvh-6.5rem)] lg:overflow-y-auto lg:overscroll-contain lg:pr-1.5 lg:pb-2">
           {jobs.map((job) => {
             const isSelected = job.id === selectedJob.id;
             const isExpanded = expandedJobId === job.id;
@@ -441,7 +441,7 @@ export default function JobsMasterDetailClient({
         </div>
 
         {/* Right Column (7/12): Clean Single-Column Sticky Detail Card (no internal scroll) */}
-        <aside className="hidden min-w-0 overflow-visible lg:sticky lg:top-6 lg:col-span-7 lg:block lg:self-start">
+        <aside className="hidden min-w-0 overflow-visible lg:sticky lg:top-[88px] lg:col-span-7 lg:block lg:self-start">
           <WorkspaceCard variant="glass" className="flex min-w-0 flex-col overflow-visible p-7 lg:p-8">
             <div className="space-y-6">
               {/* Header: Top Meta Line + Title + Inline Pills + Apply CTA */}

@@ -165,7 +165,7 @@ export default function TalentAcquisitionSection() {
         <div className="absolute -left-56 -bottom-48 h-[680px] w-[680px] rounded-full border border-[#1E1B4B]/[0.05]" />
       </div>
 
-      <div className="relative z-10 mx-auto w-full max-w-7xl">
+      <div data-nav-content className="relative z-10 mx-auto w-full max-w-7xl">
         <div className="max-w-2xl">
           <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#5B5896]">
             Talent Acquisition

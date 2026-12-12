@@ -128,19 +128,22 @@ export default async function PublicJobsPage({ searchParams }: JobsPageProps) {
       <div className="flex min-h-screen flex-col bg-[#F5F6FB] text-[#1E1B4B]">
         <PublicNavbar
           defaultTheme="dark"
-          sticky={false}
+          sticky
           activePath="/jobs"
         />
 
         {/* Top Navy Hero Band tuned so #1E1B4B ends precisely at the midpoint of the search card */}
         <section
           data-nav-theme="dark"
-          className="relative shrink-0 overflow-hidden bg-[#1E1B4B] pb-24 pt-8 text-white lg:pb-12 lg:pt-3"
+          className="relative shrink-0 overflow-hidden bg-[#1E1B4B] pb-24 pt-24 text-white lg:pb-16 lg:pt-24"
         >
           <div className="pointer-events-none absolute -left-40 -top-40 h-[520px] w-[520px] rounded-full border border-white/[0.07]" />
           <div className="pointer-events-none absolute -bottom-56 right-12 h-[640px] w-[640px] rounded-full border border-white/[0.07]" />
 
-          <div className="relative mx-auto flex w-full max-w-7xl flex-wrap items-end justify-between gap-4 px-4 sm:px-6 lg:px-8">
+          <div
+            data-nav-content
+            className="relative mx-auto flex w-full max-w-7xl flex-wrap items-end justify-between gap-4 px-4 sm:px-6 lg:px-8"
+          >
             <div>
               <span className="inline-flex items-center rounded-full border border-white/15 bg-white/10 px-3 py-0.5 text-[11px] font-semibold text-indigo-100">
                 {totalCount === 1 ? "1 open role" : `${totalCount} open roles`}
@@ -162,14 +165,20 @@ export default async function PublicJobsPage({ searchParams }: JobsPageProps) {
         </section>
 
           {/* Clean #F5F6FB Lower Canvas with Ultra-Light Orbital Rings */}
-          <div className="relative flex flex-1 flex-col overflow-x-clip bg-[#F5F6FB] pb-10">
+          <div
+            data-nav-theme="light"
+            className="relative flex flex-1 flex-col overflow-x-clip bg-[#F5F6FB] pb-10"
+          >
             <div className="pointer-events-none absolute inset-0 overflow-hidden">
               <div className="absolute left-1/2 top-20 h-[920px] w-[920px] -translate-x-1/2 rounded-full border border-[#1E1B4B]/[0.05]" />
               <div className="absolute -bottom-64 -left-40 h-[680px] w-[680px] rounded-full border border-[#1E1B4B]/[0.05]" />
             </div>
 
             {/* Overlapping Floating Search & Filter Bar (Tier 1 WorkspaceCard) */}
-            <div className="relative z-20 mx-auto -mt-16 w-full max-w-7xl shrink-0 px-4 sm:px-6 lg:-mt-8 lg:px-8">
+            <div
+              data-nav-content
+              className="relative z-20 mx-auto -mt-16 w-full max-w-7xl shrink-0 px-4 sm:px-6 lg:-mt-8 lg:px-8"
+            >
                 <section className="space-y-3 rounded-[24px] border border-[#1E1B4B]/[0.08] bg-white/95 p-4 shadow-[0_20px_40px_-15px_rgba(30,27,75,0.08)] backdrop-blur-xl sm:p-5 lg:space-y-2 lg:px-5 lg:py-3">
                   <form
                     method="get"
@@ -271,7 +280,10 @@ export default async function PublicJobsPage({ searchParams }: JobsPageProps) {
             </div>
 
             {/* Master-Detail Container (Independent Sticky Left List + Natural Page Scroll Right Card) */}
-            <main className="relative z-10 mx-auto mt-6 flex w-full max-w-7xl flex-1 flex-col px-4 pb-8 sm:px-6 lg:mt-4 lg:px-8">
+            <main
+              data-nav-content
+              className="relative z-10 mx-auto mt-6 flex w-full max-w-7xl flex-1 flex-col px-4 pb-8 sm:px-6 lg:mt-4 lg:px-8"
+            >
               {jobs.length === 0 ? (
                 <div className="rounded-[26px] border border-white/90 bg-white/75 p-12 text-center shadow-[0_16px_36px_-10px_rgba(30,27,75,0.08)] backdrop-blur-xl">
                   <Briefcase className="mx-auto h-10 w-10 text-[#5B5896]" />
@@ -312,7 +324,7 @@ export default async function PublicJobsPage({ searchParams }: JobsPageProps) {
               )}
             </main>
 
-            <div className="relative z-10 shrink-0 px-4 sm:px-6 lg:px-8">
+            <div data-nav-content className="relative z-10 shrink-0 px-4 sm:px-6 lg:px-8">
               <PublicFooter />
             </div>
           </div>
