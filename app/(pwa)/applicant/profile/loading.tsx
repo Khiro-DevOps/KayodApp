@@ -1,5 +1,5 @@
-import { ProfileSkeleton } from "@/components/pwa/PwaLoadingSkeletons";
+import { ApplicantProfileSkeleton } from "@/components/pwa/PwaLoadingSkeletons";
 
 export default function ApplicantProfileLoading() {
-  return <ProfileSkeleton />;
+  return <ApplicantProfileSkeleton />;
 }

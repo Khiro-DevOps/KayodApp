@@ -4,6 +4,20 @@ import Link from "next/link";
 import { KayodLogo } from "@/components/brand/KayodLogo";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useState, useEffect, useRef, type ReactNode } from "react";
+import {
+  Banknote,
+  Briefcase,
+  CalendarCheck,
+  CalendarDays,
+  ClipboardList,
+  FileText,
+  Home,
+  LogOut,
+  User,
+  Users,
+  Video,
+  type LucideIcon,
+} from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import NotificationBell from "@/components/notifications/notification-bell";
 import { NotificationsProvider } from "@/components/shared/NotificationsProvider";
@@ -17,10 +31,41 @@ export const pwaAppFrame =
   "relative flex flex-1 min-h-0 min-w-0 w-full lg:pl-[220px] overflow-hidden";
 
 export const pwaNavBase =
-  "fixed bottom-[max(1rem,env(safe-area-inset-bottom))] inset-x-3.5 z-40 rounded-full border border-[#1E1B4B]/10 bg-white/85 backdrop-blur-xl shadow-[0_12px_32px_-8px_rgba(30,27,75,0.18)] px-2.5 py-2 flex items-center justify-around gap-1";
+  "fixed bottom-[calc(0.75rem+env(safe-area-inset-bottom))] inset-x-3 z-50 flex items-center justify-between gap-1 rounded-full border border-[#1E1B4B]/10 bg-white/95 p-1.5 shadow-[0_12px_32px_-8px_rgba(30,27,75,0.18)] backdrop-blur-md";
 
 export const pwaNavItemBase =
-  "flex min-h-[54px] flex-1 flex-col items-center justify-center gap-1 rounded-full px-1.5 py-1.5 text-[10px] transition-all duration-200";
+  "relative flex h-11 flex-1 items-center justify-center rounded-full transition-all duration-150";
+
+const PWA_NAV_ICON_MAP: Record<string, LucideIcon> = {
+  home: Home,
+  calendar_today: CalendarDays,
+  event_note: CalendarCheck,
+  groups: Users,
+  payments: Banknote,
+  person: User,
+  work: Briefcase,
+  assignment: ClipboardList,
+  description: FileText,
+  event: Video,
+  exit_to_app: LogOut,
+};
+
+export function PwaNavLucideIcon({
+  icon,
+  isActive,
+}: {
+  icon: string;
+  isActive: boolean;
+}) {
+  const IconComponent = PWA_NAV_ICON_MAP[icon] ?? Home;
+  return (
+    <IconComponent
+      className="h-5 w-5"
+      strokeWidth={isActive ? 2.25 : 1.85}
+      aria-hidden="true"
+    />
+  );
+}
 
 export type PwaVariant = "applicant" | "employee";
 
@@ -190,24 +235,22 @@ function PwaMobileNav({
             key={`${item.label}-${item.href}`}
             href={item.href}
             prefetch={true}
+            aria-label={item.label}
+            title={item.label}
+            aria-current={isActive ? "page" : undefined}
             onClick={() => onNavigate(item.href)}
-            className={`${pwaNavItemBase} text-center ${isActive ? "bg-[#ECEAF9] text-[#1E1B4B] font-bold" : "text-[#5B5896] font-medium hover:text-[#1E1B4B]"
-              }`}
+            className={`${pwaNavItemBase} ${
+              isActive
+                ? "bg-[#ECEAF9] text-[#1E1B4B] ring-1 ring-inset ring-[#1E1B4B]/[0.06]"
+                : "text-[#5B5896] hover:bg-[#F5F6FB] hover:text-[#1E1B4B]"
+            }`}
           >
-            <span className="relative flex h-5 w-5 items-center justify-center">
-              <span
-                className="material-symbols-outlined text-[20px] leading-none"
-                style={{ fontVariationSettings: isActive ? "'FILL' 1" : "'FILL' 0" }}
-              >
-                {item.icon}
+            <PwaNavLucideIcon icon={item.icon} isActive={isActive} />
+            {item.showBadge && item.badge ? (
+              <span className="absolute right-1.5 top-1 min-w-4 rounded-full border border-white bg-[#ef4444] px-1 py-0.5 text-[9px] font-semibold leading-none text-white">
+                {item.badge}
               </span>
-              {item.showBadge && item.badge ? (
-                <span className="absolute -right-2 -top-1 min-w-5 rounded-full border border-[#e6e4f0] bg-[#ef4444] px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white">
-                  {item.badge}
-                </span>
-              ) : null}
-            </span>
-            <span className="truncate leading-none">{item.label}</span>
+            ) : null}
           </Link>
         );
       })}
@@ -669,7 +712,7 @@ export default function PwaShell({
                   ? "p-0"
                   : isNotificationsRoute
                     ? "px-4 pt-4 pb-8 space-y-4 lg:px-8 lg:py-7 lg:space-y-6"
-                    : "px-4 pt-0 pb-32 space-y-4 lg:px-8 lg:pt-7 lg:pb-8 lg:space-y-6"
+                    : "px-4 pt-0 pb-20 space-y-4 lg:px-8 lg:pt-7 lg:pb-8 lg:space-y-6"
                   }`}
               >
                 {children}

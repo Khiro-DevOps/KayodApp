@@ -9,7 +9,13 @@ import NotificationBell from "@/components/notifications/notification-bell";
 import InterviewReminderListener from "@/components/notifications/interview-reminder-listener";
 import { NotificationsProvider } from "@/components/shared/NotificationsProvider";
 import { AmbientCanvas } from "@/components/ui/option-b-surfaces";
-import { PwaShellContext, type PwaNavItem } from "@/components/layout/pwa-shell";
+import {
+  PwaNavLucideIcon,
+  PwaShellContext,
+  pwaNavBase,
+  pwaNavItemBase,
+  type PwaNavItem,
+} from "@/components/layout/pwa-shell";
 
 const APPLICANT_NAV_ITEMS: PwaNavItem[] = [
   { label: "Home", href: "/applicant/dashboard", icon: "home" },
@@ -308,18 +314,18 @@ export default function ApplicantShell({
               className={`relative z-10 w-full min-w-0 px-4 space-y-4 lg:px-8 lg:pt-7 lg:pb-8 lg:space-y-6 ${
                 isNotificationsRoute
                   ? "pt-4 pb-8"
-                  : "pt-0 pb-32 lg:pb-8"
+                  : "pt-0 pb-20 lg:pb-8"
               }`}
             >
               {children}
             </div>
           </main>
 
-          {/* Floating Frosted Glass Bottom Navigation Dock (< lg, hidden on /notifications) */}
+          {/* Compact Icon-Only Floating Pill Bottom Navigation (< lg, hidden on /notifications) */}
           {!isNotificationsRoute && (
             <nav
               aria-label="Mobile navigation"
-              className="lg:hidden fixed bottom-[max(1rem,env(safe-area-inset-bottom))] inset-x-3.5 z-40 rounded-full border border-[#1E1B4B]/10 bg-white/85 backdrop-blur-xl shadow-[0_12px_32px_-8px_rgba(30,27,75,0.18)] px-2.5 py-2 flex items-center justify-around gap-1"
+              className={`${pwaNavBase} lg:hidden`}
             >
               {APPLICANT_NAV_ITEMS.map((item) => {
                 const isActive = isActiveNavItem(activePathname, item);
@@ -328,22 +334,17 @@ export default function ApplicantShell({
                     key={item.href}
                     href={item.href}
                     prefetch={true}
+                    aria-label={item.label}
+                    title={item.label}
+                    aria-current={isActive ? "page" : undefined}
                     onClick={() => setPendingHref(item.href)}
-                    className={`flex min-h-[54px] flex-1 flex-col items-center justify-center gap-1 rounded-full px-1.5 py-1.5 text-[10px] transition-all duration-200 ${
+                    className={`${pwaNavItemBase} ${
                       isActive
-                        ? "bg-[#ECEAF9] text-[#1E1B4B] font-bold"
-                        : "text-[#5B5896] font-medium hover:text-[#1E1B4B]"
+                        ? "bg-[#ECEAF9] text-[#1E1B4B] ring-1 ring-inset ring-[#1E1B4B]/[0.06]"
+                        : "text-[#5B5896] hover:bg-[#F5F6FB] hover:text-[#1E1B4B]"
                     }`}
                   >
-                    <span className="relative flex h-5 w-5 items-center justify-center">
-                      <span
-                        className="material-symbols-outlined text-[20px] leading-none"
-                        style={{ fontVariationSettings: isActive ? "'FILL' 1" : "'FILL' 0" }}
-                      >
-                        {item.icon}
-                      </span>
-                    </span>
-                    <span className="truncate leading-none">{item.label}</span>
+                    <PwaNavLucideIcon icon={item.icon} isActive={isActive} />
                   </Link>
                 );
               })}

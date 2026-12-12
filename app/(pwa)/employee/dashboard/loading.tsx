@@ -1,5 +1,5 @@
-import { DashboardSkeleton } from "@/components/pwa/PwaLoadingSkeletons";
+import { EmployeeDashboardSkeleton } from "@/components/pwa/PwaLoadingSkeletons";
 
 export default function EmployeeDashboardLoading() {
-  return <DashboardSkeleton />;
+  return <EmployeeDashboardSkeleton />;
 }

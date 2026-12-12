@@ -1,5 +1,5 @@
-import { ScheduleSkeleton } from "@/components/pwa/PwaLoadingSkeletons";
+import { EmployeeScheduleSkeleton } from "@/components/pwa/PwaLoadingSkeletons";
 
 export default function EmployeeScheduleLoading() {
-  return <ScheduleSkeleton />;
+  return <EmployeeScheduleSkeleton />;
 }

@@ -1,5 +1,5 @@
-import { MasterDetailSkeleton } from "@/components/pwa/PwaLoadingSkeletons";
+import { ApplicantJobsSkeleton } from "@/components/pwa/PwaLoadingSkeletons";
 
 export default function ApplicantJobsLoading() {
-  return <MasterDetailSkeleton />;
+  return <ApplicantJobsSkeleton />;
 }

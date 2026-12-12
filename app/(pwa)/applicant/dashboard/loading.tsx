@@ -1,5 +1,5 @@
-import { DashboardSkeleton } from "@/components/pwa/PwaLoadingSkeletons";
+import { ApplicantDashboardSkeleton } from "@/components/pwa/PwaLoadingSkeletons";
 
 export default function ApplicantDashboardLoading() {
-  return <DashboardSkeleton />;
+  return <ApplicantDashboardSkeleton />;
 }
