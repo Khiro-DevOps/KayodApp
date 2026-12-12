@@ -5,7 +5,7 @@ export const metadata: Metadata = {
   title: "Interviews",
 };
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { getCachedUser } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { SlotBookingCard, type InterviewScheduleItem } from "./_components/SlotBookingCard";
 import ApplicantNegotiationCard, {
@@ -24,14 +24,9 @@ import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard
 import { PortalHeroBanner, PortalHeroStatTile } from "@/components/pwa/PortalHeroBanner";
 
 export default async function ApplicantInterviewsPage({ searchParams }: { searchParams?: Promise<{ view?: string; tab?: string; q?: string }> }) {
-  const params = await searchParams;
+  const [params, user] = await Promise.all([searchParams, getCachedUser()]);
   const view = params?.view === "history" || params?.tab === "history" ? "history" : "upcoming";
   const query = params?.q?.trim().toLowerCase() ?? "";
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
 
   if (!user) {
     redirect("/login");
@@ -128,7 +123,7 @@ export default async function ApplicantInterviewsPage({ searchParams }: { search
   if (techScheduleIds.length > 0) {
     const { data: proposalRows } = await admin
       .from("interview_schedule_proposals")
-      .select("*")
+      .select("id, tenant_id, interview_schedule_id, round_number, proposed_by, actor_user_id, proposed_slots, proposed_modality, note, is_active, accepted_slot, created_at")
       .in("interview_schedule_id", techScheduleIds)
       .order("round_number", { ascending: true });
     for (const row of (proposalRows ?? []) as InterviewProposalRound[]) {

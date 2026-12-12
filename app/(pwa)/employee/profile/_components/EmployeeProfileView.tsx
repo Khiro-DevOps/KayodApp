@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { Profile, Employee, OfficeBranch, EmployeeRemoteResidence, Department } from "@/lib/types";
 import { WorkspaceCard } from "@/components/hr/WorkspaceCard";
@@ -59,6 +60,7 @@ export default function EmployeeProfileView({
   resolvedWorkSetupLabel: resolvedWorkSetupLabelProp,
   resolvedAssignedLocation: resolvedAssignedLocationProp,
 }: EmployeeProfileViewProps) {
+  const router = useRouter();
   const [phone, setPhone] = useState(profile?.phone || "");
   const [emergencyContact, setEmergencyContact] = useState(
     profile?.emergency_contact || ""
@@ -86,6 +88,7 @@ export default function EmployeeProfileView({
         toast.error(payload.error || "Failed to update profile details");
       } else {
         toast.success("Personal information updated successfully");
+        router.refresh();
       }
     } catch {
       toast.error("An error occurred while saving details");

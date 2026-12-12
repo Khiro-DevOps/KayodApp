@@ -19,6 +19,8 @@ export async function markNotificationRead(formData: FormData) {
     .eq("recipient_id", user.id); // ← fixed from user_id
 
   revalidatePath("/notifications");
+  revalidatePath("/applicant/notifications");
+  revalidatePath("/employee/notifications");
 }
 
 export async function markAllNotificationsRead() {
@@ -33,4 +35,6 @@ export async function markAllNotificationsRead() {
     .eq("is_read", false);
 
   revalidatePath("/notifications");
+  revalidatePath("/applicant/notifications");
+  revalidatePath("/employee/notifications");
 }

@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { getCachedUser } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import PageContainer from "@/components/ui/page-container";
@@ -71,22 +71,21 @@ export const metadata = {
 };
 
 export default async function EmployeeSchedulePage() {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getCachedUser();
   if (!user) redirect("/login");
 
   const admin = getAdminClient();
 
-  const { data: employee, error: empError } = await admin
-    .from("employees")
-    .select("*")
-    .eq("profile_id", user.id)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  const [{ data: employee, error: empError }, linkedJob] = await Promise.all([
+    admin
+      .from("employees")
+      .select("*")
+      .eq("profile_id", user.id)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    getJobPostingPositionForProfile(user.id),
+  ]);
 
   if (!employee) {
     return (
@@ -109,7 +108,6 @@ export default async function EmployeeSchedulePage() {
     );
   }
 
-  const linkedJob = await getJobPostingPositionForProfile(user.id);
   const sourceOfTruth = resolveEmployeeSourceOfTruth({
     employee: {
       job_title: employee.job_title,

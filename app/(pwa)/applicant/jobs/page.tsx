@@ -8,10 +8,10 @@ export const metadata: Metadata = {
   title: "Browse Jobs",
 };
 
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getCachedProfile, getCachedUser } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
-import type { JobPosting, Profile, Resume } from "@/lib/types";
+import type { JobPosting, Resume } from "@/lib/types";
 import {
   computeCanonicalJobMatch,
   getDisplayMatchScore,
@@ -116,35 +116,18 @@ function formatIndustry(industry: string | null): string | null {
 }
 
 export default async function JobsPage({ searchParams }: Props) {
-  const supabase = await createClient();
-  const { resume_id: resumeId, payMin: payMinStr, payMax: payMaxStr, location, work_setup, q } = await searchParams;
+  const [supabase, user, resolvedSearchParams] = await Promise.all([
+    createClient(),
+    getCachedUser(),
+    searchParams,
+  ]);
+  const { resume_id: resumeId, payMin: payMinStr, payMax: payMaxStr, location, work_setup, q } = resolvedSearchParams;
   const searchQuery = q?.trim() ?? "";
 
   const payMin = payMinStr ? parseInt(payMinStr) : null;
   const payMax = payMaxStr ? parseInt(payMaxStr) : null;
 
-  const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
-
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("role, city_id, province_id, work_setup, city")
-    .eq("id", user.id)
-    .single<Pick<Profile, "role" | "city_id" | "province_id" | "work_setup" | "city">>();
-
-  const isHR = profile?.role === "hr_manager" || profile?.role === "admin";
-  if (isHR) redirect("/hr/jobs");
-
-  const { data: resumes } = await supabase
-    .from("resumes")
-    .select("*")
-    .eq("candidate_id", user.id)
-    .order("created_at", { ascending: false })
-    .returns<Resume[]>();
-
-  const selectedResume = (resumeId
-    ? resumes?.find((resume) => resume.id === resumeId)
-    : resumes?.[0]) ?? null;
 
   let query = supabase
     .from("job_postings")
@@ -159,7 +142,23 @@ export default async function JobsPage({ searchParams }: Props) {
     query = query.eq("work_setup", work_setup);
   }
 
-  const { data: jobs } = await query.order("created_at", { ascending: false });
+  const [profile, { data: resumes }, { data: jobs }] = await Promise.all([
+    getCachedProfile(user.id),
+    supabase
+      .from("resumes")
+      .select("id, candidate_id, title, content_text, input_data, generated_content, pdf_url, is_primary, gemini_model, created_at, updated_at")
+      .eq("candidate_id", user.id)
+      .order("created_at", { ascending: false })
+      .returns<Resume[]>(),
+    query.order("created_at", { ascending: false }),
+  ]);
+
+  const isHR = profile?.role === "hr_manager" || profile?.role === "admin";
+  if (isHR) redirect("/hr/jobs");
+
+  const selectedResume = (resumeId
+    ? resumes?.find((resume) => resume.id === resumeId)
+    : resumes?.[0]) ?? null;
 
   // Server-side admin lookup for tenant names (bypasses tenants RLS for applicants)
   const tenantMap = new Map<string, string>();
@@ -247,30 +246,30 @@ export default async function JobsPage({ searchParams }: Props) {
 
   const scoredJobs: Array<{ job: JobPosting; score: number; matchResult: CanonicalMatchResult }> = selectedResume
     ? filteredJobs.map((job) => {
-        const j = job as JobPosting;
-        const matchResult = computeCanonicalJobMatch({
-          resume: selectedResume,
-          job: j,
-          candidate: {
-            city_id: profile?.city_id ?? null,
-            province_id: profile?.province_id ?? null,
-            preferred_work_setup: work_setup || profile?.work_setup || null,
-            location: profile?.city ?? null,
-          },
-        });
+      const j = job as JobPosting;
+      const matchResult = computeCanonicalJobMatch({
+        resume: selectedResume,
+        job: j,
+        candidate: {
+          city_id: profile?.city_id ?? null,
+          province_id: profile?.province_id ?? null,
+          preferred_work_setup: work_setup || profile?.work_setup || null,
+          location: profile?.city ?? null,
+        },
+      });
 
-        const appliedInfo = applicationsMap[j.id];
-        const effectiveScore =
-          appliedInfo?.hasApplied && typeof appliedInfo.matchScore === "number" && appliedInfo.matchScore > 0
-            ? Math.round(Number(appliedInfo.matchScore))
-            : matchResult.score;
+      const appliedInfo = applicationsMap[j.id];
+      const effectiveScore =
+        appliedInfo?.hasApplied && typeof appliedInfo.matchScore === "number" && appliedInfo.matchScore > 0
+          ? Math.round(Number(appliedInfo.matchScore))
+          : matchResult.score;
 
-        return {
-          job: j,
-          score: effectiveScore,
-          matchResult,
-        };
-      })
+      return {
+        job: j,
+        score: effectiveScore,
+        matchResult,
+      };
+    })
     : [];
 
   // Persist canonical match scores in background cache for zero discrepancy on application
@@ -289,27 +288,27 @@ export default async function JobsPage({ searchParams }: Props) {
   // "Jobs For You · Top Matches" strictly shows roles with score >= 50, sorted descending
   const recommendedJobs: Array<{ job: JobPosting; fit: JobFitAnalysisOutput }> = selectedResume
     ? scoredJobs
-        .filter((item) => item.score >= 50)
-        .sort((a, b) => b.score - a.score)
-        .map(({ job, score, matchResult }) => {
-          const appliedInfo = applicationsMap[job.id];
-          const isApplied = Boolean(appliedInfo?.hasApplied);
-          const displayScore = getDisplayMatchScore({
-            applied: isApplied,
-            stored: appliedInfo?.matchScore ?? null,
-            estimate: score,
-          });
-          return {
-            job,
-            fit: {
-              fit_score: displayScore.value ?? score,
-              match_level: matchResult.match_level,
-              top_reasons: matchResult.top_reasons,
-              gap_analysis: matchResult.gap_analysis,
-              card_color_hex: matchResult.card_color_hex,
-            },
-          };
-        })
+      .filter((item) => item.score >= 50)
+      .sort((a, b) => b.score - a.score)
+      .map(({ job, score, matchResult }) => {
+        const appliedInfo = applicationsMap[job.id];
+        const isApplied = Boolean(appliedInfo?.hasApplied);
+        const displayScore = getDisplayMatchScore({
+          applied: isApplied,
+          stored: appliedInfo?.matchScore ?? null,
+          estimate: score,
+        });
+        return {
+          job,
+          fit: {
+            fit_score: displayScore.value ?? score,
+            match_level: matchResult.match_level,
+            top_reasons: matchResult.top_reasons,
+            gap_analysis: matchResult.gap_analysis,
+            card_color_hex: matchResult.card_color_hex,
+          },
+        };
+      })
     : [];
   const allJobs: JobPosting[] = selectedResume
     ? [...scoredJobs].sort((a, b) => b.score - a.score).map((s) => s.job)

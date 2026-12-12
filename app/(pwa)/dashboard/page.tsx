@@ -1,20 +1,15 @@
 import type { Metadata } from "next";
-import { createClient } from "@/lib/supabase/server";
+import { getCachedRoutingContext, getCachedUser } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
   title: "Dashboard",
 };
 import { isHRRole } from "@/lib/roles";
 import { getDefaultHrLandingPath } from "@/lib/rbac/permissions";
-import { resolveUserRoutingContext } from "@/lib/offboarding-server";
 import { redirect } from "next/navigation";
 
 export default async function DashboardRedirectPage() {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getCachedUser();
 
   if (!user) {
     redirect("/login");
@@ -26,7 +21,7 @@ export default async function DashboardRedirectPage() {
     | string
     | undefined;
 
-  const routing = await resolveUserRoutingContext(user.id, authRole);
+  const routing = await getCachedRoutingContext(user.id, authRole);
 
   if (routing.role === "employee") {
     redirect("/employee/dashboard");

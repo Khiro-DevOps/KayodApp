@@ -75,9 +75,17 @@ function isActiveNavItem(pathname: string, item: PwaNavItem) {
   return pathname === item.href || pathname.startsWith(`${item.href}/`);
 }
 
-function PwaDesktopNav({ variant, navItems }: { variant: PwaVariant; navItems: PwaNavItem[] }) {
-  const pathname = usePathname() ?? "";
-
+function PwaDesktopNav({
+  variant,
+  navItems,
+  activePathname,
+  onNavigate,
+}: {
+  variant: PwaVariant;
+  navItems: PwaNavItem[];
+  activePathname: string;
+  onNavigate: (href: string) => void;
+}) {
   return (
     <aside className="hidden lg:flex lg:flex-col lg:justify-between lg:absolute lg:inset-y-0 lg:left-0 lg:top-0 lg:z-10 lg:w-[220px] border-r border-indigo-100/80 bg-white/75 p-4 backdrop-blur-xl">
       <nav className="flex-1 space-y-1 overflow-y-auto scrollbar-none">
@@ -85,22 +93,22 @@ function PwaDesktopNav({ variant, navItems }: { variant: PwaVariant; navItems: P
           {variant === "employee" ? "Employee Portal" : "Applicant Portal"}
         </p>
         {navItems.map((item) => {
-          const isActive = isActiveNavItem(pathname, item);
+          const isActive = isActiveNavItem(activePathname, item);
 
           return (
             <Link
               key={`${item.label}-${item.href}`}
               href={item.href}
-              className={`flex items-center gap-3 rounded-xl my-0.5 px-3.5 py-2.5 text-sm transition-colors ${
-                isActive
-                  ? "bg-[#EDE9F9] text-[#1E1B4B] font-semibold"
-                  : "text-slate-600 hover:bg-white/80 hover:text-[#1E1B4B] font-medium"
-              }`}
+              prefetch={true}
+              onClick={() => onNavigate(item.href)}
+              className={`flex items-center gap-3 rounded-xl my-0.5 px-3.5 py-2.5 text-sm transition-colors ${isActive
+                ? "bg-[#EDE9F9] text-[#1E1B4B] font-semibold"
+                : "text-slate-600 hover:bg-white/80 hover:text-[#1E1B4B] font-medium"
+                }`}
             >
               <span
-                className={`material-symbols-outlined text-[20px] ${
-                  isActive ? "text-[#1E1B4B]" : "text-slate-500"
-                }`}
+                className={`material-symbols-outlined text-[20px] ${isActive ? "text-[#1E1B4B]" : "text-slate-500"
+                  }`}
               >
                 {item.icon}
               </span>
@@ -114,22 +122,24 @@ function PwaDesktopNav({ variant, navItems }: { variant: PwaVariant; navItems: P
         <div className="pt-2 border-t border-indigo-100/80 space-y-0.5 shrink-0">
           <Link
             href="/employee/onboarding"
-            className={`rounded-xl flex items-center gap-3 px-3.5 py-2.5 text-sm transition-colors ${
-              pathname.startsWith("/employee/onboarding")
-                ? "bg-[#EDE9F9] text-[#1E1B4B] font-semibold"
-                : "text-slate-600 hover:bg-white/80 hover:text-[#1E1B4B] font-medium"
-            }`}
+            prefetch={true}
+            onClick={() => onNavigate("/employee/onboarding")}
+            className={`rounded-xl flex items-center gap-3 px-3.5 py-2.5 text-sm transition-colors ${activePathname.startsWith("/employee/onboarding")
+              ? "bg-[#EDE9F9] text-[#1E1B4B] font-semibold"
+              : "text-slate-600 hover:bg-white/80 hover:text-[#1E1B4B] font-medium"
+              }`}
           >
             <span className="material-symbols-outlined text-[20px]">checklist</span>
             <span>Onboarding</span>
           </Link>
           <Link
             href="/employee/notices"
-            className={`rounded-xl flex items-center gap-3 px-3.5 py-2.5 text-sm transition-colors ${
-              pathname.startsWith("/employee/notices")
-                ? "bg-[#EDE9F9] text-[#1E1B4B] font-semibold"
-                : "text-slate-600 hover:bg-white/80 hover:text-[#1E1B4B] font-medium"
-            }`}
+            prefetch={true}
+            onClick={() => onNavigate("/employee/notices")}
+            className={`rounded-xl flex items-center gap-3 px-3.5 py-2.5 text-sm transition-colors ${activePathname.startsWith("/employee/notices")
+              ? "bg-[#EDE9F9] text-[#1E1B4B] font-semibold"
+              : "text-slate-600 hover:bg-white/80 hover:text-[#1E1B4B] font-medium"
+              }`}
           >
             <span className="material-symbols-outlined text-[20px]">campaign</span>
             <span>Notices</span>
@@ -147,24 +157,42 @@ export function RoleSidebar({
   variant: PwaVariant;
   navItems?: PwaNavItem[];
 }) {
-  return <PwaDesktopNav variant={variant} navItems={navItems ?? defaultPwaShellConfigByVariant[variant].navItems} />;
+  const pathname = usePathname() ?? "";
+  const [pendingNav, setPendingNav] = useState<{ href: string; fromPathname: string } | null>(null);
+  const activePathname =
+    pendingNav && pendingNav.fromPathname === pathname ? pendingNav.href : pathname;
+  return (
+    <PwaDesktopNav
+      variant={variant}
+      navItems={navItems ?? defaultPwaShellConfigByVariant[variant].navItems}
+      activePathname={activePathname}
+      onNavigate={(href) => setPendingNav({ href, fromPathname: pathname })}
+    />
+  );
 }
 
-function PwaMobileNav({ navItems }: { navItems: PwaNavItem[] }) {
-  const pathname = usePathname() ?? "";
-
+function PwaMobileNav({
+  navItems,
+  activePathname,
+  onNavigate,
+}: {
+  navItems: PwaNavItem[];
+  activePathname: string;
+  onNavigate: (href: string) => void;
+}) {
   return (
     <nav aria-label="Mobile navigation" className={`${pwaNavBase} lg:hidden`}>
       {navItems.map((item) => {
-        const isActive = isActiveNavItem(pathname, item);
+        const isActive = isActiveNavItem(activePathname, item);
 
         return (
           <Link
             key={`${item.label}-${item.href}`}
             href={item.href}
-            className={`${pwaNavItemBase} text-center ${
-              isActive ? "bg-[#ECEAF9] text-[#1E1B4B] font-bold" : "text-[#5B5896] font-medium hover:text-[#1E1B4B]"
-            }`}
+            prefetch={true}
+            onClick={() => onNavigate(item.href)}
+            className={`${pwaNavItemBase} text-center ${isActive ? "bg-[#ECEAF9] text-[#1E1B4B] font-bold" : "text-[#5B5896] font-medium hover:text-[#1E1B4B]"
+              }`}
           >
             <span className="relative flex h-5 w-5 items-center justify-center">
               <span
@@ -188,7 +216,17 @@ function PwaMobileNav({ navItems }: { navItems: PwaNavItem[] }) {
 }
 
 export function BottomNav({ navItems }: { navItems?: PwaNavItem[] }) {
-  return <PwaMobileNav navItems={navItems ?? defaultPwaShellConfigByVariant.applicant.navItems} />;
+  const pathname = usePathname() ?? "";
+  const [pendingNav, setPendingNav] = useState<{ href: string; fromPathname: string } | null>(null);
+  const activePathname =
+    pendingNav && pendingNav.fromPathname === pathname ? pendingNav.href : pathname;
+  return (
+    <PwaMobileNav
+      navItems={navItems ?? defaultPwaShellConfigByVariant.applicant.navItems}
+      activePathname={activePathname}
+      onNavigate={(href) => setPendingNav({ href, fromPathname: pathname })}
+    />
+  );
 }
 
 export function PwaSignOutButton({
@@ -226,21 +264,21 @@ export function PwaSignOutButton({
 function getPageHeader(pathname: string, variant: PwaVariant) {
   const pageHeaders = variant === "employee"
     ? [
-        { prefix: "/employee/schedule", title: "My Schedule", description: "Review your upcoming shifts and work schedule." },
-        { prefix: "/employee/leaves", title: "Leave Requests", description: "Review and manage your leave requests." },
-        { prefix: "/employee/team", title: "My Team", description: "View your direct reports, approvals, and technical interviews." },
-        { prefix: "/employee/payslips", title: "My Payslips", description: "View and download your pay statements." },
-        { prefix: "/employee/profile", title: "My Profile", description: "Keep your personal details up to date." },
-        { prefix: "/employee/dashboard", title: "Employee Dashboard", description: "Review schedules, leave requests, payslips, and daily work updates." },
-      ]
+      { prefix: "/employee/schedule", title: "My Schedule", description: "Review your upcoming shifts and work schedule." },
+      { prefix: "/employee/leaves", title: "Leave Requests", description: "Review and manage your leave requests." },
+      { prefix: "/employee/team", title: "My Team", description: "View your direct reports, approvals, and technical interviews." },
+      { prefix: "/employee/payslips", title: "My Payslips", description: "View and download your pay statements." },
+      { prefix: "/employee/profile", title: "My Profile", description: "Keep your personal details up to date." },
+      { prefix: "/employee/dashboard", title: "Employee Dashboard", description: "Review schedules, leave requests, payslips, and daily work updates." },
+    ]
     : [
-        { prefix: "/applicant/jobs", title: "Browse Jobs", description: "Explore open roles and find your next opportunity." },
-        { prefix: "/applicant/applications", title: "My Applications", description: "Track your applications and interview progress." },
-        { prefix: "/applicant/interviews", title: "My Interviews", description: "Review upcoming and completed interviews." },
-        { prefix: "/applicant/resume", title: "Resume", description: "Manage the resumes you use for applications." },
-        { prefix: "/applicant/profile", title: "My Profile", description: "Keep your personal details up to date." },
-        { prefix: "/applicant/dashboard", title: "Applicant Dashboard", description: "Track jobs, applications, interviews, and your resume from one place." },
-      ];
+      { prefix: "/applicant/jobs", title: "Browse Jobs", description: "Explore open roles and find your next opportunity." },
+      { prefix: "/applicant/applications", title: "My Applications", description: "Track your applications and interview progress." },
+      { prefix: "/applicant/interviews", title: "My Interviews", description: "Review upcoming and completed interviews." },
+      { prefix: "/applicant/resume", title: "Resume", description: "Manage the resumes you use for applications." },
+      { prefix: "/applicant/profile", title: "My Profile", description: "Keep your personal details up to date." },
+      { prefix: "/applicant/dashboard", title: "Applicant Dashboard", description: "Track jobs, applications, interviews, and your resume from one place." },
+    ];
 
   return pageHeaders.find((page) => pathname === page.prefix || pathname.startsWith(`${page.prefix}/`)) ?? {
     title: variant === "employee" ? "Employee Portal" : "Applicant Portal",
@@ -292,8 +330,14 @@ export default function PwaShell({
   const [initials, setInitials] = useState<string>(userInitials || "U");
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
+  const [pendingNav, setPendingNav] = useState<{ href: string; fromPathname: string } | null>(null);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
   const mainScrollRef = useRef<HTMLElement | null>(null);
+
+  const activePathname =
+    pendingNav && pendingNav.fromPathname === pathname ? pendingNav.href : pathname;
+  const handleOptimisticNavigate = (href: string) =>
+    setPendingNav({ href, fromPathname: pathname });
 
   useEffect(() => {
     const rafId = requestAnimationFrame(() => {
@@ -334,6 +378,14 @@ export default function PwaShell({
   };
 
   useEffect(() => {
+    // Skip redundant client-side profile/tenant round-trips when server layout already hydrated them
+    if (
+      initialDisplayName &&
+      userInitials &&
+      (variant !== "employee" || initialCompanyName !== undefined)
+    ) {
+      return;
+    }
     let isMounted = true;
     const supabase = createClient();
     async function loadUserContext() {
@@ -436,7 +488,7 @@ export default function PwaShell({
     return () => {
       isMounted = false;
     };
-  }, [variant, userInitials, initialCompanyName]);
+  }, [variant, userInitials, initialDisplayName, initialCompanyName]);
 
   const isInterviewRoom =
     /^\/applicant\/interviews\/[^/]+\/room(?:\/|$)/.test(pathname ?? "") ||
@@ -451,180 +503,188 @@ export default function PwaShell({
 
   return (
     <NotificationsProvider userId={userId} portalScope={variant === "employee" ? "employee" : "applicant"}>
-    <PwaShellContext.Provider value>
-      <div className={`pwa-portal-shell ${pwaShellBackground}`} data-pwa-shell={variant}>
-        {/* HEADER: #1E1B4B unified top bar (Solid #1E1B4B at all scroll positions) */}
-        <header
-          className={`${
-            isInterviewRoom ? "hidden lg:flex" : "flex"
-          } sticky top-0 z-40 shrink-0 h-[56px] w-full items-center justify-between gap-2 sm:gap-4 bg-[#1E1B4B] px-3 sm:px-6 text-white transition-shadow duration-200 ${
-            isScrolled
-              ? "border-b border-white/10 shadow-[0_10px_28px_-8px_rgba(15,12,41,0.38)]"
-              : "border-b-0 shadow-none"
-          }`}
-        >
-          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
-            <Link
-              href={variant === "employee" ? "/employee/dashboard" : "/applicant/dashboard"}
-              aria-label="Kayod"
-              className="shrink-0 transition-opacity hover:opacity-90"
-            >
-              <KayodLogo variant="badge" size="sm" showWordmark={false} />
-            </Link>
-            <div className="h-4 w-px shrink-0 bg-white/20" />
-            <div
-              className="flex min-w-0 max-w-[140px] sm:max-w-[220px] lg:max-w-xs items-center rounded-md border border-white/10 bg-white/10 px-2.5 sm:px-3 py-1 text-xs font-medium text-white/90"
-              title={
-                variant === "employee"
-                  ? companyName
-                    ? `${companyName} Employee Portal`
-                    : "Employee Portal"
-                  : resolvedConfig.label
-              }
-            >
-              <span className="truncate">
-                {variant === "employee"
-                  ? companyName || "Employee Portal"
-                  : resolvedConfig.label}
-              </span>
-            </div>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            <InterviewReminderListener />
-            <NotificationBell />
-            <Link
-              href={profileHref}
-              className="hidden lg:inline-flex p-2 text-white/80 hover:bg-white/10 rounded-full transition-colors"
-              title="Settings"
-              aria-label="Profile settings"
-            >
-              <span className="material-symbols-outlined text-[20px]">settings</span>
-            </Link>
-
-            <div
-              ref={dropdownRef}
-              className="relative flex items-center gap-2.5 ml-1 pl-3 border-l border-white/20"
-            >
-              <button
-                type="button"
-                onClick={() => setIsDropdownOpen((prev) => !prev)}
-                aria-haspopup="menu"
-                aria-expanded={isDropdownOpen}
-                className="flex items-center gap-2.5 text-left rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-white/40 cursor-pointer"
+      <PwaShellContext.Provider value>
+        <div className={`pwa-portal-shell ${pwaShellBackground}`} data-pwa-shell={variant}>
+          {/* HEADER: #1E1B4B unified top bar (Solid #1E1B4B at all scroll positions) */}
+          <header
+            className={`${isInterviewRoom ? "hidden lg:flex" : "flex"
+              } sticky top-0 z-40 shrink-0 h-[56px] w-full items-center justify-between gap-2 sm:gap-4 bg-[#1E1B4B] px-3 sm:px-6 text-white transition-shadow duration-200 ${isScrolled
+                ? "border-b border-white/10 shadow-[0_10px_28px_-8px_rgba(15,12,41,0.38)]"
+                : "border-b-0 shadow-none"
+              }`}
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+              <Link
+                href={variant === "employee" ? "/employee/dashboard" : "/applicant/dashboard"}
+                aria-label="Kayod"
+                className="shrink-0 transition-opacity hover:opacity-90"
               >
-                <div className="text-right mr-0.5 hidden lg:block">
-                  <p className="text-xs font-semibold text-white leading-tight max-w-[160px] truncate">
-                    {displayName}
-                  </p>
-                  <p className="text-[10px] text-white/70 font-medium uppercase tracking-wider">
-                    {roleLabelText}
-                  </p>
-                </div>
-                {avatarUrl ? (
-                  <img
-                    alt={displayName}
-                    className="w-8 h-8 rounded-full object-cover border border-white/20"
-                    src={avatarUrl}
-                  />
-                ) : (
-                  <div className="w-8 h-8 rounded-full bg-white text-[#1E1B4B] border border-white/20 flex items-center justify-center text-xs font-bold">
-                    {initials}
-                  </div>
-                )}
-              </button>
+                <KayodLogo variant="badge" size="sm" showWordmark={false} />
+              </Link>
+              <div className="h-4 w-px shrink-0 bg-white/20" />
+              <div
+                className="flex min-w-0 max-w-[140px] sm:max-w-[220px] lg:max-w-xs items-center rounded-md border border-white/10 bg-white/10 px-2.5 sm:px-3 py-1 text-xs font-medium text-white/90"
+                title={
+                  variant === "employee"
+                    ? companyName
+                      ? `${companyName} Employee Portal`
+                      : "Employee Portal"
+                    : resolvedConfig.label
+                }
+              >
+                <span className="truncate">
+                  {variant === "employee"
+                    ? companyName || "Employee Portal"
+                    : resolvedConfig.label}
+                </span>
+              </div>
+            </div>
 
-              {isDropdownOpen && (
-                <div
-                  role="menu"
-                  className="absolute right-0 top-full mt-2 w-60 z-50 rounded-[20px] border border-[#1E1B4B]/[0.08] bg-white p-2.5 shadow-[0_20px_44px_-12px_rgba(30,27,75,0.18)] text-[#1E1B4B]"
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              <InterviewReminderListener />
+              <NotificationBell />
+              <Link
+                href={profileHref}
+                className="hidden lg:inline-flex p-2 text-white/80 hover:bg-white/10 rounded-full transition-colors"
+                title="Settings"
+                aria-label="Profile settings"
+              >
+                <span className="material-symbols-outlined text-[20px]">settings</span>
+              </Link>
+
+              <div
+                ref={dropdownRef}
+                className="relative flex items-center gap-2.5 ml-1 pl-3 border-l border-white/20"
+              >
+                <button
+                  type="button"
+                  onClick={() => setIsDropdownOpen((prev) => !prev)}
+                  aria-haspopup="menu"
+                  aria-expanded={isDropdownOpen}
+                  className="flex items-center gap-2.5 text-left rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-white/40 cursor-pointer"
                 >
-                  <div className="px-3 py-2 border-b border-slate-100 mb-1.5">
-                    <p className="text-[10px] font-bold text-[#5B5896] uppercase tracking-wider">
-                      {roleLabelText}
-                    </p>
-                    <p className="text-[13px] font-semibold text-[#1E1B4B] truncate">
+                  <div className="text-right mr-0.5 hidden lg:block">
+                    <p className="text-xs font-semibold text-white leading-tight max-w-[160px] truncate">
                       {displayName}
                     </p>
-                    {variant === "employee" && companyName && (
-                      <p className="mt-0.5 text-[11px] font-medium text-slate-500 break-words">
-                        {companyName}
-                      </p>
-                    )}
+                    <p className="text-[10px] text-white/70 font-medium uppercase tracking-wider">
+                      {roleLabelText}
+                    </p>
                   </div>
-                  <div className="space-y-0.5">
-                    <Link
-                      href={profileHref}
-                      role="menuitem"
-                      onClick={() => setIsDropdownOpen(false)}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-medium rounded-xl hover:bg-[#F5F6FB] text-[#1E1B4B] transition-colors text-left"
-                    >
-                      <span className="material-symbols-outlined text-[18px] text-[#5B5896]">person</span>
-                      My Profile
-                    </Link>
-                    {variant === "employee" ? (
-                      <Link
-                        href="/employee/onboarding"
-                        role="menuitem"
-                        onClick={() => setIsDropdownOpen(false)}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-medium rounded-xl hover:bg-[#F5F6FB] text-[#1E1B4B] transition-colors text-left"
-                      >
-                        <span className="material-symbols-outlined text-[18px] text-[#5B5896]">checklist</span>
-                        Onboarding &amp; Docs
-                      </Link>
-                    ) : (
-                      <Link
-                        href="/applicant/resume"
-                        role="menuitem"
-                        onClick={() => setIsDropdownOpen(false)}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-medium rounded-xl hover:bg-[#F5F6FB] text-[#1E1B4B] transition-colors text-left"
-                      >
-                        <span className="material-symbols-outlined text-[18px] text-[#5B5896]">description</span>
-                        My Resumes
-                      </Link>
-                    )}
-                  </div>
-                  <div className="my-1.5 border-t border-slate-100" />
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={handleSignOut}
-                    className="w-full flex items-center gap-2.5 px-3 py-2.5 text-[13px] font-semibold rounded-xl hover:bg-rose-50 text-rose-600 transition-colors text-left cursor-pointer"
+                  {avatarUrl ? (
+                    <img
+                      alt={displayName}
+                      className="w-8 h-8 rounded-full object-cover border border-white/20"
+                      src={avatarUrl}
+                    />
+                  ) : (
+                    <div className="w-8 h-8 rounded-full bg-white text-[#1E1B4B] border border-white/20 flex items-center justify-center text-xs font-bold">
+                      {initials}
+                    </div>
+                  )}
+                </button>
+
+                {isDropdownOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 top-full mt-2 w-60 z-50 rounded-[20px] border border-[#1E1B4B]/[0.08] bg-white p-2.5 shadow-[0_20px_44px_-12px_rgba(30,27,75,0.18)] text-[#1E1B4B]"
                   >
-                    <span className="material-symbols-outlined text-[18px]">logout</span>
-                    Sign Out
-                  </button>
-                </div>
-              )}
+                    <div className="px-3 py-2 border-b border-slate-100 mb-1.5">
+                      <p className="text-[10px] font-bold text-[#5B5896] uppercase tracking-wider">
+                        {roleLabelText}
+                      </p>
+                      <p className="text-[13px] font-semibold text-[#1E1B4B] truncate">
+                        {displayName}
+                      </p>
+                      {variant === "employee" && companyName && (
+                        <p className="mt-0.5 text-[11px] font-medium text-slate-500 break-words">
+                          {companyName}
+                        </p>
+                      )}
+                    </div>
+                    <div className="space-y-0.5">
+                      <Link
+                        href={profileHref}
+                        role="menuitem"
+                        onClick={() => setIsDropdownOpen(false)}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-medium rounded-xl hover:bg-[#F5F6FB] text-[#1E1B4B] transition-colors text-left"
+                      >
+                        <span className="material-symbols-outlined text-[18px] text-[#5B5896]">person</span>
+                        My Profile
+                      </Link>
+                      {variant === "employee" ? (
+                        <Link
+                          href="/employee/onboarding"
+                          role="menuitem"
+                          onClick={() => setIsDropdownOpen(false)}
+                          className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-medium rounded-xl hover:bg-[#F5F6FB] text-[#1E1B4B] transition-colors text-left"
+                        >
+                          <span className="material-symbols-outlined text-[18px] text-[#5B5896]">checklist</span>
+                          Onboarding &amp; Docs
+                        </Link>
+                      ) : (
+                        <Link
+                          href="/applicant/resume"
+                          role="menuitem"
+                          onClick={() => setIsDropdownOpen(false)}
+                          className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-medium rounded-xl hover:bg-[#F5F6FB] text-[#1E1B4B] transition-colors text-left"
+                        >
+                          <span className="material-symbols-outlined text-[18px] text-[#5B5896]">description</span>
+                          My Resumes
+                        </Link>
+                      )}
+                    </div>
+                    <div className="my-1.5 border-t border-slate-100" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={handleSignOut}
+                      className="w-full flex items-center gap-2.5 px-3 py-2.5 text-[13px] font-semibold rounded-xl hover:bg-rose-50 text-rose-600 transition-colors text-left cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">logout</span>
+                      Sign Out
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-        </header>
+          </header>
 
-        <div className={pwaAppFrame}>
-          <PwaDesktopNav variant={variant} navItems={resolvedConfig.navItems} />
+          <div className={pwaAppFrame}>
+            <PwaDesktopNav
+              variant={variant}
+              navItems={resolvedConfig.navItems}
+              activePathname={activePathname}
+              onNavigate={handleOptimisticNavigate}
+            />
 
-          <main
-            ref={mainScrollRef}
-            onScroll={(e) => setIsScrolled(e.currentTarget.scrollTop > 8)}
-            className="relative flex-1 w-full min-w-0 min-h-0 overflow-y-auto overflow-x-hidden bg-[#F5F6FB] scrollbar-none"
-          >
-            <AmbientCanvas />
-            <div
-              className={`relative z-10 w-full min-w-0 ${
-                isInterviewRoom
+            <main
+              ref={mainScrollRef}
+              onScroll={(e) => setIsScrolled(e.currentTarget.scrollTop > 8)}
+              className="relative flex-1 w-full min-w-0 min-h-0 overflow-y-auto overflow-x-hidden bg-[#F5F6FB] scrollbar-none"
+            >
+              <AmbientCanvas />
+              <div
+                className={`relative z-10 w-full min-w-0 ${isInterviewRoom
                   ? "p-0"
                   : isNotificationsRoute
                     ? "px-4 pt-4 pb-8 space-y-4 lg:px-8 lg:py-7 lg:space-y-6"
                     : "px-4 pt-0 pb-32 space-y-4 lg:px-8 lg:pt-7 lg:pb-8 lg:space-y-6"
-              }`}
-            >
-              {children}
-            </div>
-          </main>
-          {!isInterviewRoom && !isNotificationsRoute && <PwaMobileNav navItems={resolvedConfig.navItems} />}
+                  }`}
+              >
+                {children}
+              </div>
+            </main>
+            {!isInterviewRoom && !isNotificationsRoute && (
+              <PwaMobileNav
+                navItems={resolvedConfig.navItems}
+                activePathname={activePathname}
+                onNavigate={handleOptimisticNavigate}
+              />
+            )}
+          </div>
         </div>
-      </div>
-    </PwaShellContext.Provider>
+      </PwaShellContext.Provider>
     </NotificationsProvider>
   );
 }

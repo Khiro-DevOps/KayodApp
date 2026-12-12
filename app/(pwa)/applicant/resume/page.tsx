@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { createClient } from "@/lib/supabase/server";
+import { getCachedRoutingContext, getCachedUser } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
   title: "Resume",
@@ -12,7 +12,6 @@ import ResumeListClient from "./resume-list-client";
 import ResumeUploadClient from "./resume-upload-client";
 import ResumeBuilderModal, { type ResumePrefill } from "./resume-builder-modal";
 import { isCandidateRole } from "@/lib/roles";
-import { resolveUserRoutingContext } from "@/lib/offboarding-server";
 import { PH_CITIES, PH_PROVINCES } from "@/lib/ph-locations";
 
 function getAuthPhone(user: { user_metadata?: unknown; raw_user_meta_data?: unknown }) {
@@ -74,11 +73,7 @@ function extractParsedSkills(resumes: Resume[]): string[] {
 export const dynamic = "force-dynamic";
 
 export default async function ResumePage() {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getCachedUser();
   if (!user) redirect("/login");
 
   const rawUser = user as {
@@ -93,11 +88,25 @@ export default async function ResumePage() {
   const authRole = meta.role as string | undefined;
   const admin = getAdminClient();
 
-  const { data: profileData } = await admin
-    .from("profiles")
-    .select("*")
-    .eq("id", user.id)
-    .maybeSingle();
+  const [{ data: profileData }, routing, { data: resumes }] = await Promise.all([
+    admin
+      .from("profiles")
+      .select("id, role, first_name, last_name, email, phone, avatar_url, date_of_birth, address, city, country, city_id, province_id, ai_resume_generations_used, created_at, updated_at")
+      .eq("id", user.id)
+      .maybeSingle(),
+    getCachedRoutingContext(user.id, authRole),
+    admin
+      .from("resumes")
+      .select("id, candidate_id, title, content_text, input_data, generated_content, pdf_url, is_primary, gemini_model, created_at, updated_at")
+      .eq("candidate_id", user.id)
+      .order("created_at", { ascending: false })
+      .returns<Resume[]>(),
+  ]);
+
+  const role = routing.role;
+  if (!isCandidateRole(role)) {
+    redirect(role === "employee" ? "/employee/dashboard" : "/hr");
+  }
 
   const profileRecord = (profileData ?? null) as (Partial<Profile> & {
     full_name?: string | null;
@@ -210,20 +219,6 @@ export default async function ResumePage() {
     phone: resolvedPhone,
     location: resolvedLocation,
   };
-
-  const routing = await resolveUserRoutingContext(user.id, authRole);
-  const role = routing.role;
-  if (!isCandidateRole(role)) {
-    redirect(role === "employee" ? "/employee/dashboard" : "/hr");
-  }
-
-  // Fetch user's resumes
-  const { data: resumes } = await admin
-    .from("resumes")
-    .select("*")
-    .eq("candidate_id", user.id)
-    .order("created_at", { ascending: false })
-    .returns<Resume[]>();
 
   const resumeList = resumes ?? [];
   const resumeCount = resumeList.length;

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getCachedEmployee, getCachedProfile, getCachedUser } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
   title: "Leaves",
@@ -7,7 +7,7 @@ export const metadata: Metadata = {
 import { getAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import PageContainer from "@/components/ui/page-container";
-import type { LeaveRequest, LeaveBalance, Profile } from "@/lib/types";
+import type { LeaveRequest, LeaveBalance } from "@/lib/types";
 import { LEAVE_STATUS_COLORS } from "@/lib/types";
 import Link from "next/link";
 import { reviewLeaveRequest, cancelLeaveRequest } from "./actions";
@@ -24,21 +24,21 @@ interface Props {
 }
 
 export default async function LeavesPage({ searchParams }: Props) {
-  const supabase = await createClient();
-
-  const { data: { user } } = await supabase.auth.getUser();
+  const [supabase, user, params] = await Promise.all([
+    createClient(),
+    getCachedUser(),
+    searchParams,
+  ]);
   if (!user) redirect("/login");
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .single<Profile>();
+  const [profile, employee] = await Promise.all([
+    getCachedProfile(user.id),
+    getCachedEmployee(user.id),
+  ]);
 
   const isHR = profile?.role === "hr_manager" || profile?.role === "admin";
 
-  const params  = await searchParams;
-  const error   = params.error ?? null;
+  const error = params.error ?? null;
   const success = params.success ?? null;
 
   let leaveRequests: LeaveRequest[] = [];
@@ -63,14 +63,6 @@ export default async function LeavesPage({ searchParams }: Props) {
     leaveRequests = (data as LeaveRequest[]) ?? [];
   } else {
     const admin = getAdminClient();
-    const { data: employee } = await admin
-      .from("employees")
-      .select("id, reports_to, tenant_id")
-      .eq("profile_id", user.id)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle<{ id: string; reports_to?: string | null; tenant_id?: string | null }>();
-
     if (!employee) redirect("/applicant/dashboard");
     hasSupervisor = Boolean(employee.reports_to);
 
@@ -78,7 +70,7 @@ export default async function LeavesPage({ searchParams }: Props) {
     const [{ data: leaves }, { data: ledger }, { data: bal }, fetchedCustomHolidays] = await Promise.all([
       admin
         .from("leave_requests")
-        .select("*")
+        .select("id, employee_id, leave_type, start_date, end_date, total_days, is_half_day, half_day_period, reason, status, filed_at, reviewed_by, reviewed_at, hr_remarks, review_notes, supervisor_notes, attachment_url, updated_at")
         .eq("employee_id", employee.id)
         .order("filed_at", { ascending: false }),
       admin
@@ -89,7 +81,7 @@ export default async function LeavesPage({ searchParams }: Props) {
         .eq("is_active", true),
       supabase
         .from("leave_balances")
-        .select("*")
+        .select("id, employee_id, leave_type, year, total_credits, used_credits, remaining, updated_at")
         .eq("employee_id", employee.id)
         .eq("year", currentYear),
       fetchTenantHolidays(employee.tenant_id, admin),
@@ -110,8 +102,8 @@ export default async function LeavesPage({ searchParams }: Props) {
     Math.max(
       0,
       Number(row.entitled_days ?? 0) -
-        Number(row.used_days ?? 0) -
-        Number(row.pending_days ?? 0)
+      Number(row.used_days ?? 0) -
+      Number(row.pending_days ?? 0)
     );
 
   const totalLeaveCredits =
@@ -175,69 +167,69 @@ export default async function LeavesPage({ searchParams }: Props) {
 
         <div className="space-y-5 min-w-0">
 
-        {/* ── Toast banners ── */}
-        {error && (
-          <div className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3">
-            <span className="material-symbols-outlined mt-0.5 shrink-0 text-[18px] text-red-500">error</span>
-            <p className="text-sm text-red-700">{decodeURIComponent(error)}</p>
-          </div>
-        )}
-        {success && (
-          <div className="flex items-start gap-3 rounded-2xl border border-green-200 bg-green-50 px-4 py-3">
-            <span className="material-symbols-outlined mt-0.5 shrink-0 text-[18px] text-green-500">check_circle</span>
-            <p className="text-sm text-green-700">{decodeURIComponent(success)}</p>
-          </div>
-        )}
-
-        {/* ── HR: pending banner ── */}
-        {isHR && pending.length > 0 && (
-          <div className="flex items-center justify-between rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3">
-            <div className="flex items-center gap-2">
-              <span className="material-symbols-outlined text-[18px] text-amber-600">pending_actions</span>
-              <p className="text-sm font-medium text-amber-800">
-                {pending.length} request{pending.length > 1 ? "s" : ""} awaiting approval
-              </p>
+          {/* ── Toast banners ── */}
+          {error && (
+            <div className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3">
+              <span className="material-symbols-outlined mt-0.5 shrink-0 text-[18px] text-red-500">error</span>
+              <p className="text-sm text-red-700">{decodeURIComponent(error)}</p>
             </div>
-            <span className="rounded-full bg-amber-200 px-2.5 py-1 text-xs font-bold text-amber-800">
-              {pending.length}
-            </span>
-          </div>
-        )}
+          )}
+          {success && (
+            <div className="flex items-start gap-3 rounded-2xl border border-green-200 bg-green-50 px-4 py-3">
+              <span className="material-symbols-outlined mt-0.5 shrink-0 text-[18px] text-green-500">check_circle</span>
+              <p className="text-sm text-green-700">{decodeURIComponent(success)}</p>
+            </div>
+          )}
 
-        {/* ── Leave list ── */}
-        {!isHR ? (
-          <EmployeeLeavesView
-            leaveRequests={leaveRequests}
-            credits={{
-              vlRemaining,
-              slRemaining,
-              silRemaining,
-              hasVl: Boolean(vlRow),
-              hasSl: Boolean(slRow),
-              hasSil: Boolean(silRow),
-            }}
-            hasSupervisor={hasSupervisor}
-            todayPhtIso={new Date().toLocaleDateString("en-CA", {
-              timeZone: "Asia/Manila",
-            })}
-            customHolidays={customHolidays}
-          />
-        ) : (
-          <div className="space-y-3">
-            {leaveRequests.length === 0 ? (
-              <SolidSurfaceCard className="border-dashed p-8 text-center">
-                <span className="material-symbols-outlined mb-2 text-[32px] text-text-secondary opacity-40">
-                  event_note
-                </span>
-                <p className="text-sm font-medium text-[#1E1B4B]">No leave requests yet</p>
-              </SolidSurfaceCard>
-            ) : (
-              leaveRequests.map((leave) => (
-                <LeaveCard key={leave.id} leave={leave} isHR={isHR} />
-              ))
-            )}
-          </div>
-        )}
+          {/* ── HR: pending banner ── */}
+          {isHR && pending.length > 0 && (
+            <div className="flex items-center justify-between rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3">
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-[18px] text-amber-600">pending_actions</span>
+                <p className="text-sm font-medium text-amber-800">
+                  {pending.length} request{pending.length > 1 ? "s" : ""} awaiting approval
+                </p>
+              </div>
+              <span className="rounded-full bg-amber-200 px-2.5 py-1 text-xs font-bold text-amber-800">
+                {pending.length}
+              </span>
+            </div>
+          )}
+
+          {/* ── Leave list ── */}
+          {!isHR ? (
+            <EmployeeLeavesView
+              leaveRequests={leaveRequests}
+              credits={{
+                vlRemaining,
+                slRemaining,
+                silRemaining,
+                hasVl: Boolean(vlRow),
+                hasSl: Boolean(slRow),
+                hasSil: Boolean(silRow),
+              }}
+              hasSupervisor={hasSupervisor}
+              todayPhtIso={new Date().toLocaleDateString("en-CA", {
+                timeZone: "Asia/Manila",
+              })}
+              customHolidays={customHolidays}
+            />
+          ) : (
+            <div className="space-y-3">
+              {leaveRequests.length === 0 ? (
+                <SolidSurfaceCard className="border-dashed p-8 text-center">
+                  <span className="material-symbols-outlined mb-2 text-[32px] text-text-secondary opacity-40">
+                    event_note
+                  </span>
+                  <p className="text-sm font-medium text-[#1E1B4B]">No leave requests yet</p>
+                </SolidSurfaceCard>
+              ) : (
+                leaveRequests.map((leave) => (
+                  <LeaveCard key={leave.id} leave={leave} isHR={isHR} />
+                ))
+              )}
+            </div>
+          )}
         </div>
       </div>
     </PageContainer>
@@ -245,7 +237,7 @@ export default async function LeavesPage({ searchParams }: Props) {
 }
 
 function LeaveCard({ leave, isHR }: { leave: LeaveRequest; isHR: boolean }) {
-  const emp  = leave.employees as unknown as {
+  const emp = leave.employees as unknown as {
     profiles?: { first_name: string; last_name: string };
     job_title?: string;
   };

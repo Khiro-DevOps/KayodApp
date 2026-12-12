@@ -224,5 +224,7 @@ export async function withdrawApplication(formData: FormData) {
   }
 
   revalidatePath("/applications");
+  revalidatePath("/applicant/applications");
+  revalidatePath("/applicant/dashboard");
   redirect("/applications?success=Application+withdrawn+successfully");
 }

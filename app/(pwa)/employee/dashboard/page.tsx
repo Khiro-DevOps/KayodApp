@@ -10,7 +10,7 @@ import { Palmtree, Banknote, Calendar, CheckCircle2, ClipboardCheck, ShieldAlert
 import { getNteCountdown } from "@/lib/incident-reports";
 
 import { getEmployeeOnboardingProgress } from "@/app/actions/onboarding-documents";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getCachedEmployee, getCachedProfile, getCachedUser } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import PageContainer from "@/components/ui/page-container";
 import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
@@ -18,7 +18,7 @@ import { PortalHeroBanner, PortalHeroStatTile } from "@/components/pwa/PortalHer
 import { formatPhtDate, formatPhtTime } from "@/lib/interview-date";
 import { isPastConfirmedInterview } from "@/lib/interview-guardrails";
 import { formatInterviewType, formatModality } from "@/lib/interview-labels";
-import type { LeaveBalance, LeaveRequest, Payslip, Profile, TimeLog } from "@/lib/types";
+import type { LeaveBalance, LeaveRequest, Payslip, TimeLog } from "@/lib/types";
 import { LEAVE_STATUS_COLORS, PAYROLL_STATUS_COLORS } from "@/lib/types";
 
 type EmployeePayslip = Payslip & {
@@ -61,52 +61,33 @@ export default async function EmployeeDashboardPage({
 } = {}) {
   const resolvedSearchParams = searchParams ? await searchParams : {};
   const showWelcome = resolvedSearchParams.welcome === "1";
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [supabase, user] = await Promise.all([createClient(), getCachedUser()]);
 
   if (!user) redirect("/login");
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("role, first_name, last_name")
-    .eq("id", user.id)
-    .single<Pick<Profile, "role" | "first_name" | "last_name">>();
-
   const admin = getAdminClient();
 
-  const { data: employee } = await admin
-    .from("employees")
-    .select("*, departments(name)")
-    .eq("profile_id", user.id)
-    .eq("employment_status", "active")
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  const [profile, cachedEmployee] = await Promise.all([
+    getCachedProfile(user.id),
+    getCachedEmployee(user.id),
+  ]);
+
+  const employee =
+    cachedEmployee && cachedEmployee.employment_status === "active"
+      ? cachedEmployee
+      : null;
 
   if (profile && profile.role !== "employee" && !employee) {
-    const { data: separatedCheck } = await admin
-      .from("employees")
-      .select("id")
-      .eq("profile_id", user.id)
-      .eq("employment_status", "separated")
-      .limit(1)
-      .maybeSingle();
-    if (!separatedCheck) {
+    if (cachedEmployee?.employment_status !== "separated") {
       redirect("/applicant/dashboard");
     }
   }
 
   if (!employee) {
-    const { data: separatedEmp } = await admin
-      .from("employees")
-      .select("id, end_date")
-      .eq("profile_id", user.id)
-      .eq("employment_status", "separated")
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle<{ id: string; end_date: string | null }>();
+    const separatedEmp =
+      cachedEmployee && cachedEmployee.employment_status === "separated"
+        ? { id: cachedEmployee.id, end_date: cachedEmployee.end_date ?? null }
+        : null;
 
     if (separatedEmp) {
       return (
@@ -157,7 +138,16 @@ export default async function EmployeeDashboardPage({
   });
   const currentYear =
     Number.parseInt(todayPhtStr.slice(0, 4), 10) || new Date().getFullYear();
-  const [ledgerBalanceResult, balanceResult, payslipResult, leaveResult, timeLogResult, onboardingResult, openNteResult] = await Promise.all([
+  const [
+    ledgerBalanceResult,
+    balanceResult,
+    payslipResult,
+    leaveResult,
+    timeLogResult,
+    onboardingResult,
+    openNteResult,
+    upcomingInterviewsResult,
+  ] = await Promise.all([
     admin
       .from("employee_leave_balances")
       .select("id, leave_type, year, entitled_days, used_days, pending_days, eligibility, is_active")
@@ -172,7 +162,9 @@ export default async function EmployeeDashboardPage({
       .returns<LeaveBalance[]>(),
     supabase
       .from("payslips")
-      .select("*, payroll_periods(*)")
+      .select(
+        "id, employee_id, basic_pay, gross_pay, net_pay, total_deductions, status, created_at, payroll_periods(period_start, period_end, pay_date, status)"
+      )
       .eq("employee_id", employee.id)
       .order("created_at", { ascending: false })
       .limit(1)
@@ -205,6 +197,39 @@ export default async function EmployeeDashboardPage({
         offense_category: string;
         nte_deadline_at: string | null;
       }>(),
+    admin
+      .from("interview_schedules")
+      .select(
+        `
+      id,
+      status,
+      interview_type,
+      modality,
+      meeting_type,
+      scheduled_at,
+      confirmed_slot,
+      negotiation_status,
+      application:job_applications!interview_schedules_application_id_fkey (
+        applicant:profiles!job_applications_applicant_id_fkey (
+          first_name,
+          last_name,
+          email
+        )
+      ),
+      job:job_postings!interview_schedules_job_id_fkey (
+        title
+      )
+    `
+      )
+      .or(`panelist_user_id.eq.${user.id},interviewer_id.eq.${user.id}`)
+      .in("status", [
+        "confirmed",
+        "scheduled",
+        "rescheduled",
+        "awaiting_panelist_schedule",
+        "counter_proposed_by_applicant",
+      ])
+      .order("scheduled_at", { ascending: true, nullsFirst: false }),
   ]);
 
   const onboardingProgress = onboardingResult.success ? onboardingResult.data ?? null : null;
@@ -226,54 +251,21 @@ export default async function EmployeeDashboardPage({
   const totalLeaveRemaining =
     ledgerBalances.length > 0
       ? ledgerBalances.reduce(
-          (sum, row) =>
-            sum +
-            Math.max(
-              0,
-              Number(row.entitled_days ?? 0) -
-                Number(row.used_days ?? 0) -
-                Number(row.pending_days ?? 0)
-            ),
-          0
-        )
+        (sum, row) =>
+          sum +
+          Math.max(
+            0,
+            Number(row.entitled_days ?? 0) -
+            Number(row.used_days ?? 0) -
+            Number(row.pending_days ?? 0)
+          ),
+        0
+      )
       : balances.reduce((sum, balance) => sum + balance.remaining, 0);
   const latestTimeLog = recentTimeLogs[0] ?? null;
   const firstName = profile?.first_name || "there";
   const todayLabel = formatLongDate(new Date().toISOString());
-
-  const { data: rawUpcomingInterviews } = await admin
-    .from("interview_schedules")
-    .select(
-      `
-      id,
-      status,
-      interview_type,
-      modality,
-      meeting_type,
-      scheduled_at,
-      confirmed_slot,
-      negotiation_status,
-      application:job_applications!interview_schedules_application_id_fkey (
-        applicant:profiles!job_applications_applicant_id_fkey (
-          first_name,
-          last_name,
-          email
-        )
-      ),
-      job:job_postings!interview_schedules_job_id_fkey (
-        title
-      )
-    `
-    )
-    .or(`panelist_user_id.eq.${user.id},interviewer_id.eq.${user.id}`)
-    .in("status", [
-      "confirmed",
-      "scheduled",
-      "rescheduled",
-      "awaiting_panelist_schedule",
-      "counter_proposed_by_applicant",
-    ])
-    .order("scheduled_at", { ascending: true, nullsFirst: false });
+  const rawUpcomingInterviews = upcomingInterviewsResult.data;
 
   const activeMeetingRows = (rawUpcomingInterviews ?? []).filter(
     (row) => !isPastConfirmedInterview(row)
@@ -304,8 +296,8 @@ export default async function EmployeeDashboardPage({
     : null;
   const featuredCandidateName = featuredApplicant
     ? `${featuredApplicant.first_name ?? ""} ${featuredApplicant.last_name ?? ""}`.trim() ||
-      featuredApplicant.email ||
-      "Candidate"
+    featuredApplicant.email ||
+    "Candidate"
     : "Candidate";
   const featuredJobTitle = (featuredJob as { title?: string } | null)?.title ?? "Open Role";
 
@@ -580,7 +572,7 @@ export default async function EmployeeDashboardPage({
 
                   <div className="flex flex-wrap items-center gap-2">
                     {(nextConfirmedMeeting.modality ?? "ONLINE").toUpperCase() !== "ONSITE" &&
-                    nextConfirmedMeeting.meeting_type !== "in_person" ? (
+                      nextConfirmedMeeting.meeting_type !== "in_person" ? (
                       <Link
                         href={`/employee/team/interviews/${encodeURIComponent(nextConfirmedMeeting.id)}`}
                         className="inline-flex items-center gap-2 rounded-xl bg-[#1C1A4E] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#15133D] shadow-xs"

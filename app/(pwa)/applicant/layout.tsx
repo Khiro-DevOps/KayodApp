@@ -1,8 +1,6 @@
 import { redirect } from "next/navigation";
 
-import { createClient } from "@/lib/supabase/server";
-import { resolveUserRoutingContext } from "@/lib/offboarding-server";
-import type { Profile } from "@/lib/types";
+import { getCachedProfile, getCachedRoutingContext, getCachedUser } from "@/lib/supabase/server";
 
 import ApplicantShell from "./applicant-shell";
 
@@ -11,10 +9,7 @@ export default async function ApplicantLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getCachedUser();
 
   if (!user) {
     redirect("/login");
@@ -22,13 +17,9 @@ export default async function ApplicantLayout({
 
   const rawMetadata = ((user as { raw_user_meta_data?: Record<string, unknown> }).raw_user_meta_data ?? {}) as Record<string, unknown>;
   const authRole = (user.user_metadata?.role ?? rawMetadata.role) as string | undefined;
-  const [{ data: profile }, routing] = await Promise.all([
-    supabase
-      .from("profiles")
-      .select("role, first_name, last_name, avatar_url")
-      .eq("id", user.id)
-      .maybeSingle<Pick<Profile, "role" | "first_name" | "last_name" | "avatar_url">>(),
-    resolveUserRoutingContext(user.id, authRole),
+  const [profile, routing] = await Promise.all([
+    getCachedProfile(user.id),
+    getCachedRoutingContext(user.id, authRole),
   ]);
 
   const role = routing.role;

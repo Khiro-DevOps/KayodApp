@@ -3,6 +3,7 @@
 import { DatePicker } from "@/components/ui/DatePicker";
 
 import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import type { Profile } from "@/lib/types";
 
 type Props = {
@@ -29,6 +30,7 @@ function calculateAgeFromBirthdate(value: string): string {
 }
 
 export default function ProfileDetailsForm({ profile }: Props) {
+  const router = useRouter();
   const [age, setAge] = useState(() => {
     if (profile?.date_of_birth) return calculateAgeFromBirthdate(profile.date_of_birth);
     return "";
@@ -75,6 +77,7 @@ export default function ProfileDetailsForm({ profile }: Props) {
 
       setStatus("saved");
       setMessage("Profile details updated");
+      router.refresh();
     } catch {
       setStatus("error");
       setMessage("Unexpected error while updating profile");

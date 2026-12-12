@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getCachedProfile, getCachedUser } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
   title: "Application Details",
@@ -70,58 +70,56 @@ export default async function ApplicantApplicationDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const { id } = await params;
-  const supabase = await createClient();
-
-  const { data: { user } } = await supabase.auth.getUser();
+  const [{ id }, supabase, user] = await Promise.all([
+    params,
+    createClient(),
+    getCachedUser(),
+  ]);
   if (!user) redirect("/login");
 
   const authRole = (user.user_metadata?.role) as string | undefined;
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .single<Pick<Profile, "role">>();
+  const admin = getAdminClient();
+
+  const [profile, { data: rawApplication }] = await Promise.all([
+    getCachedProfile(user.id),
+    admin
+      .from("job_applications")
+      .select(`
+        id,
+        job_id,
+        contract_offer_id,
+        applicant_id,
+        resume_id,
+        status,
+        cover_letter,
+        match_score,
+        hr_notes,
+        created_at,
+        updated_at,
+        profiles!job_applications_applicant_id_fkey ( id, first_name, last_name, email, phone, avatar_url, city, country ),
+        resumes ( id, title, pdf_url, content_text ),
+        job_postings!job_applications_job_id_fkey (
+          id,
+          title,
+          location,
+          work_setup,
+          is_strict_onsite,
+          description,
+          salary_min,
+          salary_max,
+          currency,
+          employment_type,
+          profiles!job_postings_created_by_fkey (
+            tenants ( name )
+          )
+        )
+      `)
+      .eq("id", id)
+      .single(),
+  ]);
 
   const role = effectiveRole(profile?.role, authRole);
   const isHR = isHRRole(role);
-
-  // Fetch application with all related data (admin client + explicit ownership check below)
-  const admin = getAdminClient();
-  const { data: rawApplication } = await admin
-    .from("job_applications")
-    .select(`
-      id,
-      job_id,
-      contract_offer_id,
-      applicant_id,
-      resume_id,
-      status,
-      cover_letter,
-      match_score,
-      hr_notes,
-      created_at,
-      updated_at,
-      profiles!job_applications_applicant_id_fkey ( id, first_name, last_name, email, phone, avatar_url, city, country ),
-      resumes ( id, title, pdf_url, content_text ),
-      job_postings!job_applications_job_id_fkey (
-        id,
-        title,
-        location,
-        work_setup,
-        is_strict_onsite,
-        description,
-        salary_min,
-        salary_max,
-        currency,
-        employment_type,
-        profiles!job_postings_created_by_fkey (
-          tenants ( name )
-        )
-      )
-    `)
-    .eq("id", id)
-    .single();
 
   if (!rawApplication) {
     redirect("/applicant/applications");
@@ -142,7 +140,7 @@ export default async function ApplicantApplicationDetailPage({
     redirect("/applicant/applications");
   }
 
-  // Repair candidate profile names from auth metadata when stale/missing.
+  // Repair candidate profile names from auth metadata when stale/missing (avoid extra admin auth call when viewing own application).
   try {
     const candidateId = rawApplication.applicant_id;
     const candidateProfile = (application.profiles ?? {}) as {
@@ -150,13 +148,17 @@ export default async function ApplicantApplicationDetailPage({
       last_name?: string | null;
     };
 
-    const { data: authData } = await admin.auth.admin.getUserById(candidateId);
-    const authUser = authData?.user;
+    const currentFirst = normalizeName(candidateProfile.first_name);
+    const currentLast = normalizeName(candidateProfile.last_name);
+    const authUser =
+      candidateId === user.id
+        ? user
+        : !currentFirst && !currentLast
+          ? (await admin.auth.admin.getUserById(candidateId)).data?.user
+          : null;
 
     if (authUser) {
       const { firstName, lastName } = deriveNamesFromUser(authUser);
-      const currentFirst = normalizeName(candidateProfile.first_name);
-      const currentLast = normalizeName(candidateProfile.last_name);
 
       if ((firstName || lastName) && (currentFirst !== firstName || currentLast !== lastName)) {
         await admin
@@ -172,8 +174,32 @@ export default async function ApplicantApplicationDetailPage({
     // Non-blocking
   }
 
-  // Fetch interviews for this application (both legacy interviews & Phase 4A.1 interview_schedules)
-  const [{ data: interviews }, { data: scheduleRows }] = await Promise.all([
+  const jobOfferColumns =
+    "id, status, salary, start_date, work_setup, work_mode, work_location_id, department, probation_days, latest_docuseal_url, contract_template_id, job_metadata, metadata, is_active, created_at, updated_at";
+
+  const offerSelect = `
+          id,
+          status,
+          signing_method,
+          docuseal_submission_url,
+          contract_template_id,
+          signed_at,
+          contract_templates (
+            id,
+            template_name,
+            docuseal_template_id
+          )
+        `;
+
+  // Fetch interviews, templates, offers, and signed docs in a single parallel wave
+  const [
+    { data: interviews },
+    { data: scheduleRows },
+    { data: contractTemplates },
+    { data: jobOffer },
+    { data: latestJobOffer },
+    { data: activeSignedDocumentById },
+  ] = await Promise.all([
     admin
       .from("interviews")
       .select(`
@@ -210,6 +236,33 @@ export default async function ApplicantApplicationDetailPage({
       )
       .eq("application_id", id)
       .order("created_at", { ascending: false }),
+    supabase
+      .from("contract_templates")
+      .select("id, template_name, docuseal_template_id")
+      .eq("job_posting_id", rawApplication.job_id)
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("job_offer_applications")
+      .select("id")
+      .eq("application_id", application.id)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    admin
+      .from("job_offers")
+      .select(jobOfferColumns)
+      .eq("application_id", application.id)
+      .eq("is_active", true)
+      .order("updated_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    application.contract_offer_id
+      ? admin
+          .from("signed_documents")
+          .select(offerSelect)
+          .eq("id", application.contract_offer_id)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
   ]);
 
   const resolvedSchedules = resolveApplicationInterviews(
@@ -289,7 +342,7 @@ export default async function ApplicantApplicationDetailPage({
   if (scheduleIds.length > 0) {
     const { data: proposalRows } = await admin
       .from("interview_schedule_proposals")
-      .select("*")
+      .select("id, tenant_id, interview_schedule_id, round_number, proposed_by, actor_user_id, proposed_slots, proposed_modality, note, is_active, accepted_slot, created_at")
       .in("interview_schedule_id", scheduleIds)
       .order("round_number", { ascending: true });
     for (const row of (proposalRows ?? []) as InterviewProposalRound[]) {
@@ -377,32 +430,6 @@ export default async function ApplicantApplicationDetailPage({
       })()
     : [];
 
-  const { data: contractTemplates } = await supabase
-    .from("contract_templates")
-    .select("id, template_name, docuseal_template_id")
-    .eq("job_posting_id", rawApplication.job_id)
-    .order("created_at", { ascending: false });
-
-  const { data: jobOffer } = await supabase
-    .from("job_offer_applications")
-    .select("id")
-    .eq("application_id", application.id)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  const jobOfferColumns =
-    "id, status, salary, start_date, work_setup, work_mode, work_location_id, department, probation_days, latest_docuseal_url, contract_template_id, job_metadata, metadata, is_active, created_at, updated_at";
-
-  const { data: latestJobOffer } = await admin
-    .from("job_offers")
-    .select(jobOfferColumns)
-    .eq("application_id", application.id)
-    .eq("is_active", true)
-    .order("updated_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
   const { data: latestJobOfferFallback } = latestJobOffer
     ? { data: null }
     : await admin
@@ -441,59 +468,40 @@ export default async function ApplicantApplicationDetailPage({
     if (!resolvedCompanyName && typeof meta.company_name === "string" && meta.company_name.trim()) {
       resolvedCompanyName = meta.company_name.trim();
     }
-
-    if (targetJobOffer.work_location_id) {
-      const { data: branchRow } = await admin
-        .from("office_branches")
-        .select("name, address")
-        .eq("id", targetJobOffer.work_location_id)
-        .maybeSingle();
-      if (branchRow) {
-        resolvedOfferLocation = [branchRow.name, branchRow.address].filter(Boolean).join(", ");
-      }
-    }
   }
 
-  const { data: latestJobOfferTemplate } = latestJobOffer?.contract_template_id
-    ? await admin
-      .from("contract_templates")
-      .select("id, template_name, docuseal_template_id")
-      .eq("id", latestJobOffer.contract_template_id)
-      .maybeSingle()
-    : { data: null };
+  const [branchRes, latestJobOfferTemplateRes, latestSignedDocumentByApplicationRes] = await Promise.all([
+    targetJobOffer?.work_location_id
+      ? admin
+          .from("office_branches")
+          .select("name, address")
+          .eq("id", targetJobOffer.work_location_id)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+    latestJobOffer?.contract_template_id
+      ? admin
+          .from("contract_templates")
+          .select("id, template_name, docuseal_template_id")
+          .eq("id", latestJobOffer.contract_template_id)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+    activeSignedDocumentById
+      ? Promise.resolve({ data: null })
+      : admin
+          .from("signed_documents")
+          .select(offerSelect)
+          .eq("application_id", application.id)
+          .in("status", ["sent", "pending"])
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+  ]);
 
-  const offerSelect = `
-          id,
-          status,
-          signing_method,
-          docuseal_submission_url,
-          contract_template_id,
-          signed_at,
-          contract_templates (
-            id,
-            template_name,
-            docuseal_template_id
-          )
-        `;
-
-  const { data: activeSignedDocumentById } = application.contract_offer_id
-    ? await admin
-      .from("signed_documents")
-      .select(offerSelect)
-      .eq("id", application.contract_offer_id)
-      .maybeSingle()
-    : { data: null };
-
-  const { data: latestSignedDocumentByApplication } = activeSignedDocumentById
-    ? { data: null }
-    : await admin
-      .from("signed_documents")
-      .select(offerSelect)
-      .eq("application_id", application.id)
-      .in("status", ["sent", "pending"])
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+  if (branchRes.data) {
+    resolvedOfferLocation = [branchRes.data.name, branchRes.data.address].filter(Boolean).join(", ");
+  }
+  const latestJobOfferTemplate = latestJobOfferTemplateRes.data;
+  const latestSignedDocumentByApplication = latestSignedDocumentByApplicationRes.data;
 
   const activeContractOffer = (latestJobOffer && latestJobOffer.latest_docuseal_url)
     ? {

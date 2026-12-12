@@ -50,9 +50,13 @@ export default function ApplicantShell({
   const avatarUrl = initialAvatarUrl ?? null;
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
+  const [pendingNav, setPendingNav] = useState<{ href: string; fromPathname: string } | null>(null);
 
   const dropdownRef = useRef<HTMLDivElement | null>(null);
   const mainScrollRef = useRef<HTMLElement | null>(null);
+  const activePathname =
+    pendingNav && pendingNav.fromPathname === pathname ? pendingNav.href : pathname;
+  const setPendingHref = (href: string) => setPendingNav({ href, fromPathname: pathname });
 
   useEffect(() => {
     const rafId = requestAnimationFrame(() => {
@@ -237,11 +241,13 @@ export default function ApplicantShell({
                 Applicant Portal
               </p>
               {APPLICANT_NAV_ITEMS.map((item) => {
-                const isActive = isActiveNavItem(pathname, item);
+                const isActive = isActiveNavItem(activePathname, item);
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
+                    prefetch={true}
+                    onClick={() => setPendingHref(item.href)}
                     className={`rounded-xl my-0.5 flex items-center gap-3 px-3.5 py-2.5 text-sm transition-colors ${
                       isActive
                         ? "bg-[#EDE9F9] text-[#1E1B4B] font-semibold"
@@ -264,8 +270,10 @@ export default function ApplicantShell({
             <div className="pt-2 border-t border-indigo-100/80 space-y-0.5 shrink-0">
               <Link
                 href="/applicant/interviews"
+                prefetch={true}
+                onClick={() => setPendingHref("/applicant/interviews")}
                 className={`rounded-xl flex items-center gap-3 px-3.5 py-2.5 text-sm transition-colors ${
-                  pathname.startsWith("/applicant/interviews")
+                  activePathname.startsWith("/applicant/interviews")
                     ? "bg-[#EDE9F9] text-[#1E1B4B] font-semibold"
                     : "text-slate-600 hover:bg-white/80 hover:text-[#1E1B4B] font-medium"
                 }`}
@@ -275,8 +283,10 @@ export default function ApplicantShell({
               </Link>
               <Link
                 href="/applicant/notifications"
+                prefetch={true}
+                onClick={() => setPendingHref("/applicant/notifications")}
                 className={`rounded-xl flex items-center gap-3 px-3.5 py-2.5 text-sm transition-colors ${
-                  pathname.startsWith("/applicant/notifications")
+                  activePathname.startsWith("/applicant/notifications")
                     ? "bg-[#EDE9F9] text-[#1E1B4B] font-semibold"
                     : "text-slate-600 hover:bg-white/80 hover:text-[#1E1B4B] font-medium"
                 }`}
@@ -312,11 +322,13 @@ export default function ApplicantShell({
               className="lg:hidden fixed bottom-[max(1rem,env(safe-area-inset-bottom))] inset-x-3.5 z-40 rounded-full border border-[#1E1B4B]/10 bg-white/85 backdrop-blur-xl shadow-[0_12px_32px_-8px_rgba(30,27,75,0.18)] px-2.5 py-2 flex items-center justify-around gap-1"
             >
               {APPLICANT_NAV_ITEMS.map((item) => {
-                const isActive = isActiveNavItem(pathname, item);
+                const isActive = isActiveNavItem(activePathname, item);
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
+                    prefetch={true}
+                    onClick={() => setPendingHref(item.href)}
                     className={`flex min-h-[54px] flex-1 flex-col items-center justify-center gap-1 rounded-full px-1.5 py-1.5 text-[10px] transition-all duration-200 ${
                       isActive
                         ? "bg-[#ECEAF9] text-[#1E1B4B] font-bold"

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getCachedUser } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
   title: "Notifications",
@@ -11,16 +11,12 @@ import { filterNotificationsForPortal } from "@/lib/notification-scope";
 import PortalNotificationsView from "@/components/notifications/PortalNotificationsView";
 
 export default async function ApplicantNotificationsPage() {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [supabase, user] = await Promise.all([createClient(), getCachedUser()]);
   if (!user) redirect("/login");
 
   const { data: rawNotifications } = await supabase
     .from("notifications")
-    .select("*")
+    .select("id, recipient_id, sender_id, type, portal_scope, metadata, title, body, action_url, is_read, read_at, created_at")
     .eq("recipient_id", user.id)
     .order("created_at", { ascending: false })
     .returns<Notification[]>();
