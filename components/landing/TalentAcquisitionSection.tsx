@@ -4,8 +4,8 @@ import { useState } from "react";
 import {
   BadgeCheck,
   CheckCircle2,
+  FileSearch,
   FileSignature,
-  Sparkles,
   Video,
   type LucideIcon,
 } from "lucide-react";
@@ -30,16 +30,16 @@ interface TalentTab {
 const TALENT_TABS: TalentTab[] = [
   {
     id: "matching",
-    label: "AI Hybrid Resume Matching",
+    label: "AI Resume Matching",
     shortLabel: "AI Matching",
-    icon: Sparkles,
-    eyebrow: "Hybrid Scoring Engine",
-    title: "Rank applicants with transparent skill & experience signals",
+    icon: FileSearch,
+    eyebrow: "Smart Shortlisting",
+    title: "Spot your best-fit applicants in seconds",
     description:
-      "Combine structured skill extraction with semantic resume matching so recruiters see why a candidate fits in seconds.",
+      "Automatically score and rank incoming resumes by skills, experience, and location so your team interviews top candidates first.",
     highlights: [
-      "Weighted skills, location, and role-fit breakdown",
-      "Instant shortlist ranking for high-volume PH hiring",
+      "Clear skill and role-fit match scores",
+      "Instant ranking for high-volume hiring",
       "Zero manual spreadsheet screening",
     ],
     previewHeader: "Senior React Engineer — Match Shortlist",
@@ -69,17 +69,17 @@ const TALENT_TABS: TalentTab[] = [
   },
   {
     id: "webrtc",
-    label: "Built-In WebRTC Interviews",
-    shortLabel: "WebRTC Interviews",
+    label: "Built-In Interview Room",
+    shortLabel: "Interview Room",
     icon: Video,
-    eyebrow: "Native Video Rooms",
-    title: "Run structured interviews right inside Kayod",
+    eyebrow: "Live Interview Room",
+    title: "Host interviews right inside Kayod",
     description:
-      "No third-party meeting links or expired invites. Launch low-latency WebRTC interviews with live rubric notes attached to the applicant record.",
+      "Skip third-party meeting links. Launch browser-based video calls with live evaluation scorecards saved directly to each candidate’s profile.",
     highlights: [
-      "One-click browser interview room for HR & candidates",
-      "Synced interview calendar & automated reminders",
-      "Scorecards saved directly to the hiring pipeline",
+      "One-click interview rooms for HR and applicants",
+      "Automated schedules and 10-minute reminders",
+      "Live scorecards attached to every candidate",
     ],
     previewHeader: "Live Technical Interview — Room #04",
     previewBadge: "HD Connected",
@@ -108,17 +108,17 @@ const TALENT_TABS: TalentTab[] = [
   },
   {
     id: "offers",
-    label: "Digital Offer & Countersigning",
+    label: "Digital Offers & Onboarding",
     shortLabel: "Digital Offers",
     icon: FileSignature,
-    eyebrow: "Dual-Sign Offer Chain",
-    title: "Send, sign, and auto-hire from one compliant flow",
+    eyebrow: "Paperless Offers",
+    title: "Send, sign, and onboard in a single click",
     description:
-      "Generate PH-ready offer letters with allowances, track candidate acceptance, and countersign digitally to trigger instant onboarding.",
+      "Generate Philippine-compliant offer contracts, capture e-signatures from both sides, and convert hired applicants into active employees automatically.",
     highlights: [
-      "Tamper-evident e-signatures for candidate & HR",
-      "Automatic compensation & allowance breakdown",
-      "Countersignature promotes applicant to employee",
+      "Built-in e-signatures for candidates and HR",
+      "Clear salary and allowance breakdowns",
+      "Countersigned offers auto-create employee records",
     ],
     previewHeader: "Employment Offer — #OFF-2026-089",
     previewBadge: "Countersigned",
@@ -171,11 +171,11 @@ export default function TalentAcquisitionSection() {
             Talent Acquisition
           </p>
           <h2 className="mt-1.5 font-[family-name:var(--font-poppins)] text-2xl font-bold tracking-tight text-[#1E1B4B] sm:text-3xl">
-            Every hiring stage in one unified workspace
+            Hire from application to signed offer in one tab
           </h2>
           <p className="mt-1 text-sm leading-relaxed text-[#4E4B73]">
-            Switch between AI screening, native video interviews, and dual-signed offers without
-            duct-taping separate tools.
+            Post openings, shortlist top applicants, host video interviews, and close candidates
+            without switching tools.
           </p>
         </div>
 
@@ -317,7 +317,7 @@ export default function TalentAcquisitionSection() {
                   Live Pipeline
                 </p>
                 <p className="truncate text-xs font-semibold text-white/95 sm:text-sm">
-                  Auto-ranked against role rubric &amp; synced to PH HRIS
+                  Auto-ranked and synced straight to your hiring pipeline
                 </p>
               </div>
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/10 text-[#ECEAF9]">

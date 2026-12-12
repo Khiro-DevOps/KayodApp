@@ -9,7 +9,7 @@ import {
   Clock,
   FileCheck2,
   MapPinCheck,
-  Sparkles,
+  UserCheck,
   Users,
 } from "lucide-react";
 
@@ -60,24 +60,24 @@ const COMPLIANCE_CARDS = [
     badge: "GPS + Geofence",
     title: "Geofenced Attendance",
     description:
-      "Verify on-site and hybrid clock-ins with configurable branch geofences, shift schedules, and real-time late/undertime flags.",
-    points: ["Branch radius verification", "Photo & timestamp audit trail"],
+      "Verify on-site and WFH clock-ins with branch radius boundaries, shift schedules, and real-time late or undertime tracking.",
+    points: ["Office & WFH pin-drop verification", "Real-time shift and break status logs"],
   },
   {
     icon: Clock,
-    badge: "Labor Code Ready",
-    title: "DOLE Overtime & Leave",
+    badge: "DOLE Compliant",
+    title: "Overtime & Leave Management",
     description:
-      "Automated regular, rest-day, and holiday overtime multipliers paired with multi-level leave approvals and balance tracking.",
-    points: ["Regular & special holiday rates", "SIL, VL, SL & NTE workflows"],
+      "Automate regular, rest-day, and holiday overtime rates alongside multi-level leave approvals and live credit balances.",
+    points: ["Automatic PH holiday & OT multipliers", "SIL, VL, SL, and NTE workflows"],
   },
   {
     icon: Calculator,
-    badge: "PH Statutory",
-    title: "BIR TRAIN Payroll",
+    badge: "BIR & Statutory Ready",
+    title: "Automated PH Payroll",
     description:
-      "Compute SSS, PhilHealth, Pag-IBIG, and BIR TRAIN withholding taxes accurately with downloadable payslips per cutoff.",
-    points: ["Auto-computed 2026 tax brackets", "13th-month & separation pay"],
+      "Compute SSS, PhilHealth, Pag-IBIG, and BIR withholding taxes accurately—with downloadable payslips ready every cutoff.",
+    points: ["Updated 2026 tax & contribution tables", "13th-month and separation pay support"],
   },
 ];
 
@@ -87,21 +87,21 @@ const PROGRESSION_STEPS = [
     icon: Users,
     title: "Launch your workspace",
     description:
-      "Claim your kayod.ph company URL, invite HR specialists with scoped roles, and publish verified openings in minutes.",
+      "Set up your company workspace, assign HR team roles, and publish open jobs in minutes.",
   },
   {
     step: "02",
-    icon: Sparkles,
+    icon: UserCheck,
     title: "Screen, interview & offer",
     description:
-      "Let hybrid AI rank applicants, run built-in WebRTC interviews, and send dual-signed digital offers with PH allowances.",
+      "Shortlist applicants with AI matching, meet in the built-in interview room, and send e-signable offers.",
   },
   {
     step: "03",
     icon: FileCheck2,
-    title: "Onboard to compliant HRIS",
+    title: "Manage & pay your team",
     description:
-      "Countersigned candidates convert into active employees with geofenced attendance, DOLE leave rules, and BIR TRAIN payroll.",
+      "Signed hires move straight into your HRIS for geofenced attendance, leave tracking, and compliant payroll.",
   },
 ];
 
@@ -246,13 +246,13 @@ export default function Home() {
           data-nav-content
           className="relative z-10 mx-auto flex w-full max-w-5xl min-w-0 flex-1 flex-col items-center justify-center py-4 sm:py-8"
         >
-          <h1 className="max-w-4xl font-[family-name:var(--font-poppins)] text-3xl font-bold leading-tight tracking-tight text-white sm:text-5xl lg:text-6xl xl:text-7xl">
-            Hire top talent. Run compliant PH payroll.
+          <h1 className="max-w-4xl text-balance font-[family-name:var(--font-poppins)] text-3xl font-bold leading-tight tracking-tight text-white sm:text-5xl lg:text-6xl">
+            Every hire. Every shift. Every payslip. One platform.
           </h1>
 
-          <p className="mt-3 max-w-2xl text-sm leading-relaxed text-white/70 sm:mt-5 sm:text-base lg:text-lg">
-            Kayod unifies AI hybrid resume matching, built-in WebRTC interviews, digital
-            countersigned offers, and DOLE/BIR-compliant HR operations in one platform.
+          <p className="mt-3 max-w-2xl text-balance text-sm leading-relaxed text-white/70 sm:mt-5 sm:text-base lg:text-lg">
+            Kayod brings your job board, ATS, interview room, HRIS, and compliant Philippine
+            payroll into a single workspace.
           </p>
 
           <div className="mt-5 flex w-full flex-col items-stretch justify-center gap-2.5 sm:mt-6 sm:w-auto sm:flex-row sm:items-center sm:gap-3">
@@ -343,14 +343,14 @@ export default function Home() {
         <div data-nav-content className="relative mx-auto w-full max-w-7xl">
           <div className="max-w-2xl">
             <span className="inline-flex rounded-full border border-white/15 bg-white/10 px-3.5 py-1 text-xs font-semibold uppercase tracking-[0.06em] text-indigo-100">
-              Core HR &amp; PH Compliance
+              Core HRIS &amp; PH Compliance
             </span>
             <h2 className="mt-2.5 font-[family-name:var(--font-poppins)] text-2xl font-bold tracking-tight text-white sm:text-3xl lg:text-4xl">
               Built for Philippine labor laws from day one
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-indigo-100/80 sm:text-base">
-              Once a candidate signs their offer, their record flows directly into attendance,
-              DOLE-compliant leave &amp; overtime, and BIR TRAIN payroll.
+              Once a candidate signs their offer, their profile flows straight into daily
+              attendance, leave management, and compliant payroll.
             </p>
           </div>
 
@@ -421,7 +421,7 @@ export default function Home() {
               How It Works
             </p>
             <h2 className="mt-2 font-[family-name:var(--font-poppins)] text-2xl font-bold tracking-tight text-[#1E1B4B] sm:text-3xl lg:text-4xl">
-              From job post to compliant payroll in 3 steps
+              From job post to payday in 3 simple steps
             </h2>
           </div>
 
@@ -457,11 +457,11 @@ export default function Home() {
             <div className="flex flex-col items-start justify-between gap-5 lg:flex-row lg:items-center">
               <div className="max-w-2xl">
                 <h3 className="font-[family-name:var(--font-poppins)] text-xl font-bold tracking-tight sm:text-2xl">
-                  Ready to modernize your hiring and HR operations?
+                  Ready to unify your entire HR workflow?
                 </h3>
                 <p className="mt-1.5 text-sm leading-relaxed text-indigo-100/80">
-                  Launch a company workspace in under two minutes or explore open opportunities
-                  across the Philippines.
+                  Launch your company workspace in under two minutes or explore open jobs across
+                  the Philippines.
                 </p>
               </div>
               <div className="flex flex-col gap-3 sm:flex-row">
