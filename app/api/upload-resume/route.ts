@@ -15,6 +15,11 @@ import {
 } from "@/lib/kayod-resume-pdf";
 import { consumeAiResumeGeneration, getAiResumeQuota } from "@/lib/resume-quota";
 import { invalidateStaleMatchScores } from "@/lib/matching-cache";
+import {
+  buildResumeEmbeddingText,
+  formatPgVector,
+  generateDocumentEmbedding,
+} from "@/lib/matching/embeddings";
 
 function deriveFallbackFirstName(email: string | null | undefined): string {
   const localPart = (email ?? "").split("@")[0]?.trim() ?? "";
@@ -127,19 +132,30 @@ export async function POST(request: Request) {
       data: { publicUrl },
     } = supabase.storage.from(resumeBucketName).getPublicUrl(storagePath);
 
+    const staticInputData = {
+      source: "static_upload",
+      file_name: cleanFileName,
+    };
+    const staticEmbeddingVector = await generateDocumentEmbedding(
+      buildResumeEmbeddingText({
+        title: cleanFileName,
+        content_text: extractedRawText,
+        input_data: staticInputData,
+      })
+    );
+    const formattedStaticEmbedding = formatPgVector(staticEmbeddingVector);
+
     const { data: resume, error: dbError } = await supabase
       .from("resumes")
       .insert({
         candidate_id: user.id,
         title: cleanFileName,
-        input_data: {
-          source: "static_upload",
-          file_name: cleanFileName,
-        },
+        input_data: staticInputData,
         generated_content: {},
         content_text: extractedRawText,
         pdf_url: publicUrl,
         gemini_model: null,
+        ...(formattedStaticEmbedding ? { embedding: formattedStaticEmbedding } : {}),
       })
       .select()
       .single();
@@ -274,25 +290,39 @@ export async function POST(request: Request) {
     .filter(Boolean)
     .join("\n\n");
 
+  const aiInputData = {
+    source: "ai_upload",
+    file_name: file.name,
+    extracted_raw: extracted,
+  };
+  const aiGeneratedContent = {
+    template: "kayod-signature",
+    html: resumeHTML,
+    ai_sections: enhancedData,
+    verification,
+  };
+  const aiResumeTitle = `${extracted.name || file.name} - Kayod Resume`;
+  const aiEmbeddingVector = await generateDocumentEmbedding(
+    buildResumeEmbeddingText({
+      title: aiResumeTitle,
+      content_text: fullTextContent,
+      input_data: aiInputData,
+      generated_content: aiGeneratedContent,
+    })
+  );
+  const formattedAiEmbedding = formatPgVector(aiEmbeddingVector);
+
   const { data: resume, error: dbError } = await supabase
     .from("resumes")
     .insert({
       candidate_id: user.id,
-      title: `${extracted.name || file.name} - Kayod Resume`,
-      input_data: {
-        source: "ai_upload",
-        file_name: file.name,
-        extracted_raw: extracted,
-      },
-      generated_content: {
-        template: "kayod-signature",
-        html: resumeHTML,
-        ai_sections: enhancedData,
-        verification,
-      },
+      title: aiResumeTitle,
+      input_data: aiInputData,
+      generated_content: aiGeneratedContent,
       content_text: fullTextContent,
       pdf_url: publicUrl,
       gemini_model: GEMINI_MODEL,
+      ...(formattedAiEmbedding ? { embedding: formattedAiEmbedding } : {}),
     })
     .select()
     .single();

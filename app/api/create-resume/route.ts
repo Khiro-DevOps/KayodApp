@@ -15,6 +15,11 @@ import {
 } from "@/lib/kayod-resume-pdf";
 import { consumeAiResumeGeneration, getAiResumeQuota } from "@/lib/resume-quota";
 import { invalidateStaleMatchScores } from "@/lib/matching-cache";
+import {
+  buildResumeEmbeddingText,
+  formatPgVector,
+  generateDocumentEmbedding,
+} from "@/lib/matching/embeddings";
 
 interface ResumeInput {
   resumeName: string;
@@ -325,22 +330,35 @@ export async function POST(request: Request) {
       data: { publicUrl },
     } = supabase.storage.from(resumeBucketName).getPublicUrl(storagePath);
 
+    const generatedContentPayload = {
+      template: "kayod-signature",
+      ats_text: atsResumeText,
+      html: resumeHTML,
+      ai_sections: aiGeneratedSections,
+      verification,
+    };
+
+    const resumeEmbeddingVector = await generateDocumentEmbedding(
+      buildResumeEmbeddingText({
+        title: body.resumeName,
+        content_text: atsResumeText,
+        input_data: resumeData,
+        generated_content: generatedContentPayload,
+      })
+    );
+    const formattedResumeEmbedding = formatPgVector(resumeEmbeddingVector);
+
     const { error, data } = await supabase
       .from("resumes")
       .insert({
         candidate_id: user.id,
         title: body.resumeName,
         input_data: resumeData,
-        generated_content: {
-          template: "kayod-signature",
-          ats_text: atsResumeText,
-          html: resumeHTML,
-          ai_sections: aiGeneratedSections,
-          verification,
-        },
+        generated_content: generatedContentPayload,
         content_text: atsResumeText,
         pdf_url: publicUrl,
         gemini_model: usedModel,
+        ...(formattedResumeEmbedding ? { embedding: formattedResumeEmbedding } : {}),
       })
       .select();
 

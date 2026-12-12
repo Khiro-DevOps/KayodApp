@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { invalidateStaleMatchScores } from "@/lib/matching-cache";
+import {
+  buildResumeEmbeddingText,
+  formatPgVector,
+  generateDocumentEmbedding,
+} from "@/lib/matching/embeddings";
 
 export async function PATCH(
   req: NextRequest,
@@ -46,6 +51,18 @@ export async function PATCH(
     }
     if (!data) {
       return NextResponse.json({ error: "Resume not found" }, { status: 404 });
+    }
+
+    const updatedEmbeddingVector = await generateDocumentEmbedding(
+      buildResumeEmbeddingText(data)
+    );
+    const formattedUpdatedEmbedding = formatPgVector(updatedEmbeddingVector);
+    if (formattedUpdatedEmbedding) {
+      await supabase
+        .from("resumes")
+        .update({ embedding: formattedUpdatedEmbedding })
+        .eq("id", resumeId)
+        .eq("candidate_id", user.id);
     }
 
     await invalidateStaleMatchScores({

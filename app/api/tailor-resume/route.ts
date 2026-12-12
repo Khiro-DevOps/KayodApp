@@ -3,6 +3,11 @@ import { NextResponse } from "next/server";
 import { tailorResume } from "@/lib/gemini";
 import { consumeAiResumeGeneration, getAiResumeQuota } from "@/lib/resume-quota";
 import { invalidateStaleMatchScores } from "@/lib/matching-cache";
+import {
+  buildResumeEmbeddingText,
+  formatPgVector,
+  generateDocumentEmbedding,
+} from "@/lib/matching/embeddings";
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -155,6 +160,25 @@ export async function POST(request: Request) {
         { error: `Failed to save tailored resume: ${dbError.message}` },
         { status: 500 }
       );
+    }
+
+    // Refresh parent resume embedding so subsequent match reads reflect tailored content
+    const tailoredEmbeddingVector = await generateDocumentEmbedding(
+      buildResumeEmbeddingText({
+        title: resume.title,
+        content_text: tailoredResume,
+      })
+    );
+    const formattedTailoredEmbedding = formatPgVector(tailoredEmbeddingVector);
+    if (formattedTailoredEmbedding) {
+      await supabase
+        .from("resumes")
+        .update({
+          embedding: formattedTailoredEmbedding,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", resume_id)
+        .eq("candidate_id", user.id);
     }
 
     await invalidateStaleMatchScores({

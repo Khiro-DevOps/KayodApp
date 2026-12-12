@@ -19,6 +19,11 @@
  */
 
 import { getAdminClient } from "@/lib/supabase/admin";
+import {
+  computeRescaledEmbeddingScore,
+  parsePgVector,
+  type VectorInput,
+} from "@/lib/matching/embeddings";
 
 export type RoleDomain =
   | "software_engineering"
@@ -66,6 +71,7 @@ export interface CanonicalResumeInput {
   input_data?: Record<string, unknown> | null;
   generated_content?: Record<string, unknown> | null;
   total_years_experience?: number | null;
+  embedding?: VectorInput;
 }
 
 export interface CanonicalJobInput {
@@ -84,6 +90,7 @@ export interface CanonicalJobInput {
   min_experience?: number | null;
   target_job_level?: string | null;
   employment_type?: string | null;
+  embedding?: VectorInput;
 }
 
 export interface CanonicalCandidateContext {
@@ -97,6 +104,9 @@ export interface CanonicalMatchInput {
   resume: CanonicalResumeInput | string | null | undefined;
   job: CanonicalJobInput;
   candidate?: CanonicalCandidateContext | null;
+  jobEmbedding?: VectorInput;
+  resumeEmbedding?: VectorInput;
+  embeddingScore?: number | null;
   geminiSemanticScore?: number | null;
   aiSeniorityFit?: SeniorityFitLabel | null;
 }
@@ -287,6 +297,7 @@ const DOMAIN_SIGNATURES: DomainSignature[] = [
     titleKeywords: [
       "data engineer", "ai engineer", "machine learning", "ml engineer", "data scientist",
       "data pipeline", "ai & data", "llm", "analytics engineer", "data analyst",
+      "data analytics", "business intelligence", "bi analyst", "bi lead",
     ],
     skillKeywords: [
       "python", "llm orchestration", "gemini api", "pgvector", "data pipelines",
@@ -1150,9 +1161,125 @@ function extractSignificantTokens(text: string): string[] {
     .filter((w) => w.length > 1 && !STOP_WORDS.has(w));
 }
 
-function estimateYearsOfExperience(
+const MONTH_NAME_MAP: Record<string, number> = {
+  jan: 0, january: 0,
+  feb: 1, february: 1,
+  mar: 2, march: 2,
+  apr: 3, april: 3,
+  may: 4,
+  jun: 5, june: 5,
+  jul: 6, july: 6,
+  aug: 7, august: 7,
+  sep: 8, sept: 8, september: 8,
+  oct: 9, october: 9,
+  nov: 10, november: 10,
+  dec: 11, december: 11,
+};
+
+function parseDateEndpointToMonthIndex(
+  token: string,
+  now: Date
+): number | null {
+  const cleaned = token.trim().toLowerCase();
+  if (!cleaned) return null;
+
+  if (/^(present|current|now|ongoing|date)$/.test(cleaned)) {
+    return now.getFullYear() * 12 + now.getMonth();
+  }
+
+  // Month name + year, e.g. "Aug 2019", "September 2023", "Jan. 2021"
+  const monthNameMatch = cleaned.match(
+    /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s*,?\s*((?:19|20)\d{2})\b/i
+  );
+  if (monthNameMatch) {
+    const month = MONTH_NAME_MAP[monthNameMatch[1].toLowerCase()];
+    const year = Number.parseInt(monthNameMatch[2], 10);
+    if (month !== undefined && year >= 1960 && year <= now.getFullYear() + 1) {
+      return year * 12 + month;
+    }
+  }
+
+  // Numeric MM/YYYY or YYYY-MM, e.g. "08/2019" or "2019-08"
+  const mmYyyyMatch = cleaned.match(/\b(0?[1-9]|1[0-2])[/-]((?:19|20)\d{2})\b/);
+  if (mmYyyyMatch) {
+    const month = Number.parseInt(mmYyyyMatch[1], 10) - 1;
+    const year = Number.parseInt(mmYyyyMatch[2], 10);
+    if (year >= 1960 && year <= now.getFullYear() + 1) {
+      return year * 12 + month;
+    }
+  }
+
+  const yyyyMmMatch = cleaned.match(/\b((?:19|20)\d{2})[/-](0?[1-9]|1[0-2])\b/);
+  if (yyyyMmMatch) {
+    const year = Number.parseInt(yyyyMmMatch[1], 10);
+    const month = Number.parseInt(yyyyMmMatch[2], 10) - 1;
+    if (year >= 1960 && year <= now.getFullYear() + 1) {
+      return year * 12 + month;
+    }
+  }
+
+  // Bare 4-digit year, e.g. "2020"
+  const yearOnlyMatch = cleaned.match(/\b((?:19|20)\d{2})\b/);
+  if (yearOnlyMatch) {
+    const year = Number.parseInt(yearOnlyMatch[1], 10);
+    if (year >= 1960 && year <= now.getFullYear() + 1) {
+      return year * 12;
+    }
+  }
+
+  return null;
+}
+
+const DATE_ENDPOINT_PATTERN =
+  "(?:(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?\\s*,?\\s*(?:19|20)\\d{2}|(?:0?[1-9]|1[0-2])[/-](?:19|20)\\d{2}|(?:19|20)\\d{2}[/-](?:0?[1-9]|1[0-2])|(?:19|20)\\d{2})";
+const DATE_RANGE_REGEX = new RegExp(
+  `(${DATE_ENDPOINT_PATTERN})\\s*(?:-|–|—|\\bto\\b)\\s*(present|current|now|ongoing|${DATE_ENDPOINT_PATTERN})`,
+  "gi"
+);
+
+function extractMergedDateRangeYears(texts: string[], now: Date): number {
+  const intervals: Array<[number, number]> = [];
+  const maxMonthIndex = now.getFullYear() * 12 + now.getMonth();
+
+  for (const text of texts) {
+    if (!text) continue;
+    DATE_RANGE_REGEX.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = DATE_RANGE_REGEX.exec(text)) !== null) {
+      const start = parseDateEndpointToMonthIndex(match[1], now);
+      const rawEnd = parseDateEndpointToMonthIndex(match[2], now);
+      if (start === null || rawEnd === null) continue;
+      const end = Math.min(rawEnd, maxMonthIndex);
+      if (end < start) continue;
+      // Same-year bare range (e.g. "2022 - 2022") counts as at least 6 months
+      const normalizedEnd = end === start ? start + 6 : end;
+      intervals.push([start, normalizedEnd]);
+    }
+  }
+
+  if (intervals.length === 0) return 0;
+
+  // Sort by start month and merge overlapping or contiguous intervals
+  intervals.sort((a, b) => a[0] - b[0]);
+  const merged: Array<[number, number]> = [];
+  for (const [start, end] of intervals) {
+    if (merged.length === 0 || start > merged[merged.length - 1][1]) {
+      merged.push([start, end]);
+    } else {
+      merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], end);
+    }
+  }
+
+  const totalMonths = merged.reduce(
+    (sum, [start, end]) => sum + Math.max(1, end - start),
+    0
+  );
+  return Math.min(40, Math.round((totalMonths / 12) * 10) / 10);
+}
+
+export function estimateYearsOfExperience(
   resume: CanonicalResumeInput | string | null | undefined,
-  fullText: string
+  fullText?: string
 ): number | null {
   if (
     resume &&
@@ -1164,44 +1291,37 @@ function estimateYearsOfExperience(
     return resume.total_years_experience;
   }
 
+  const resolvedFullText = fullText ?? extractResumeFullText(resume);
+  const now = new Date();
+
   const explicitMatches = Array.from(
-    fullText.matchAll(/(\d+(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)(?:\s+of\s+experience)?/gi)
+    resolvedFullText.matchAll(/(\d+(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)(?:\s+of\s+experience)?/gi)
   )
     .map((m) => Number.parseFloat(m[1]))
     .filter((v) => Number.isFinite(v) && v >= 0 && v <= 45);
 
   const maxExplicit: number | null =
-    explicitMatches.length > 0 ? Math.round(Math.max(...explicitMatches)) : null;
+    explicitMatches.length > 0 ? Math.round(Math.max(...explicitMatches) * 10) / 10 : null;
 
-  // Also check date ranges like "2020 - Present", "2019 - 2023", "Jan 2021 – Current"
-  const yearRanges = Array.from(
-    fullText.matchAll(/(?:19|20)\d{2}\s*(?:-|to|–|—)\s*(?:present|current|now|(?:19|20)\d{2})/gi)
-  );
-  let rangeTotal = 0;
-  if (yearRanges.length > 0) {
-    const currentYear = Math.min(2026, new Date().getFullYear());
-    for (const range of yearRanges) {
-      const years = range[0].match(/(?:19|20)\d{2}/g);
-      if (!years || years.length === 0) continue;
-      const startYear = Number.parseInt(years[0], 10);
-      const endYear = /present|current|now/i.test(range[0])
-        ? currentYear
-        : years.length > 1
-          ? Number.parseInt(years[1], 10)
-          : currentYear;
-      if (Number.isFinite(startYear) && Number.isFinite(endYear) && endYear >= startYear) {
-        rangeTotal += Math.max(1, endYear - startYear);
-      }
-    }
-  }
+  // Prefer structured work history date ranges to avoid counting education dates;
+  // fall back to full resume text when structured roles have no date ranges.
+  const sections = extractAnonymizedResumeSections(resume);
+  const roleDateTexts = sections.pastRoles
+    .map((r) => r.dateRange)
+    .filter((d) => typeof d === "string" && d.trim().length > 0);
+
+  const rangeTotal =
+    roleDateTexts.length > 0
+      ? extractMergedDateRangeYears(roleDateTexts, now)
+      : extractMergedDateRangeYears([resolvedFullText], now);
 
   if (maxExplicit !== null && rangeTotal > 0) {
-    return Math.max(maxExplicit, Math.min(20, rangeTotal));
+    return Math.max(maxExplicit, Math.min(30, rangeTotal));
   }
   if (maxExplicit !== null) return maxExplicit;
-  if (rangeTotal > 0) return Math.min(20, rangeTotal);
+  if (rangeTotal > 0) return Math.min(30, rangeTotal);
 
-  // Fallback: if resume has multiple experience entries, infer at least 3-5 years
+  // Fallback: if resume has multiple experience entries without dates, infer conservatively
   if (resume && typeof resume === "object") {
     const genExp = (resume.generated_content as Record<string, unknown> | null)?.experience;
     if (Array.isArray(genExp) && genExp.length > 0) {
@@ -1213,7 +1333,14 @@ function estimateYearsOfExperience(
 }
 
 function estimateRequiredYears(job: CanonicalJobInput): number {
-  if (typeof job.min_experience === "number" && Number.isFinite(job.min_experience) && job.min_experience >= 0) {
+  // Only treat min_experience === 0 as explicitly entry-level when the job title is junior/entry/intern;
+  // otherwise 0 is the DB column default and should fall back to requirements/title heuristics.
+  const titleRank = detectSeniorityRank(job.title ?? "");
+  if (
+    typeof job.min_experience === "number" &&
+    Number.isFinite(job.min_experience) &&
+    (job.min_experience > 0 || (job.min_experience === 0 && titleRank === 1))
+  ) {
     return job.min_experience;
   }
   const jobText = `${job.title ?? ""} ${job.requirements ?? ""} ${job.description ?? ""}`;
@@ -1418,15 +1545,27 @@ function detectSeniorityRank(text: string): number | null {
   return null;
 }
 
+function detectJobLevelRank(targetJobLevel?: string | null): number | null {
+  const level = (targetJobLevel ?? "").toLowerCase().trim();
+  if (!level) return null;
+  if (["director", "executive", "vp", "cxo"].includes(level)) return 4;
+  if (["manager", "supervisor", "team_lead", "senior", "lead"].includes(level)) return 3;
+  if (["staff", "mid", "intermediate", "associate"].includes(level)) return 2;
+  if (["entry", "junior", "intern", "trainee"].includes(level)) return 1;
+  return null;
+}
+
 export function evaluateSeniorityFit(
   resume: CanonicalResumeInput | string | null | undefined,
   fullText: string,
   job: CanonicalJobInput,
   candidateYears: number | null,
   requiredYears: number
-): { seniorityFit: SeniorityFitLabel; multiplier: number; ceilingCap: number | null } {
-  const jobTitleAndLevel = `${job.title ?? ""} ${job.target_job_level ?? ""} ${job.employment_type ?? ""}`;
-  const jobRank = detectSeniorityRank(jobTitleAndLevel);
+): { seniorityFit: SeniorityFitLabel; penaltyPoints: number } {
+  // Prioritize explicit seniority in the job title; fall back to target_job_level
+  // (where Kayod's default "staff" means regular IC = rank 2, not "Staff Engineer").
+  const titleRank = detectSeniorityRank(job.title ?? "");
+  const jobRank = titleRank ?? detectJobLevelRank(job.target_job_level) ?? detectSeniorityRank(job.employment_type ?? "");
   const resumeRank = detectSeniorityRank(
     typeof resume === "object" && resume ? `${resume.title ?? ""} ${fullText.slice(0, 800)}` : fullText.slice(0, 800)
   );
@@ -1436,47 +1575,52 @@ export function evaluateSeniorityFit(
     resume !== null &&
     Boolean((resume.input_data as Record<string, unknown> | undefined)?.isFreshGraduate);
 
-  // Overqualified check: e.g., Senior/Lead (rank >= 3) or >= 5 yrs applying to Junior/Entry/Intern (rank === 1 or requiredYears <= 1)
-  const isJobJunior = jobRank === 1 || requiredYears <= 1;
+  // Overqualified check: ONLY when the job is genuinely junior/entry (never when jobRank >= 2)
+  const isJobJunior = jobRank === 1 || (jobRank === null && requiredYears <= 1);
   const isCandidateSenior =
     !isFreshGradResume &&
     ((resumeRank !== null && resumeRank >= 3) || (candidateYears !== null && candidateYears >= 5));
 
   if (isJobJunior && isCandidateSenior) {
+    // Smooth proportional deduction (-5 to -8 pts) instead of a hard 76% ceiling cliff
+    const excessYears = Math.max(0, (candidateYears ?? 5) - Math.max(1, requiredYears));
+    const penaltyPoints = Math.min(8, 5 + Math.floor(excessYears / 3));
     return {
       seniorityFit: "Overqualified / Seniority Mismatch",
-      multiplier: 0.86,
-      ceilingCap: 76, // places strong overqualified matches in 70%–78% band instead of 98%
+      penaltyPoints,
     };
   }
 
-  // Underqualified check: e.g., Fresh Grad or < 1.5 yrs applying to Senior/Director (rank >= 3 or requiredYears >= 4)
+  // Underqualified check: e.g., Fresh Grad or < (requiredYears - 2) applying to Senior/Director.
+  // If date ranges are missing/unparsed (candidateYears === null) on a resume that explicitly
+  // holds a matching Senior/Lead/Manager title (resumeRank >= 3), do NOT penalize.
   const isJobSenior = (jobRank !== null && jobRank >= 3) || requiredYears >= 4;
+  const hasMatchingSeniorTitle = !isFreshGradResume && resumeRank !== null && resumeRank >= 3;
   const isCandidateJunior =
     isFreshGradResume ||
-    (candidateYears !== null && candidateYears + 2 <= requiredYears) ||
+    (!hasMatchingSeniorTitle && candidateYears !== null && candidateYears + 2 <= requiredYears) ||
     (resumeRank === 1 && isJobSenior);
 
   if (isJobSenior && isCandidateJunior) {
+    // Smooth proportional deduction (-8 to -14 pts) instead of a hard 72% ceiling cliff
+    const missingYears = Math.max(1, requiredYears - (candidateYears ?? 0));
+    const penaltyPoints = Math.min(14, 8 + Math.min(6, Math.round(missingYears * 1.5)));
     return {
       seniorityFit: "Underqualified / Experience Gap",
-      multiplier: 0.78,
-      ceilingCap: 72,
+      penaltyPoints,
     };
   }
 
   if (isFreshGradResume || resumeRank === 1) {
     return {
       seniorityFit: "Entry-Level / Transferable",
-      multiplier: 1.0,
-      ceilingCap: null,
+      penaltyPoints: 0,
     };
   }
 
   return {
     seniorityFit: "Aligned",
-    multiplier: 1.0,
-    ceilingCap: null,
+    penaltyPoints: 0,
   };
 }
 
@@ -1594,7 +1738,16 @@ export const MATCH_SCORING_VERSION = "v2-60pdf-40ai";
  *   and clean fallback to calibrated `pdfSimilarityScore` when AI is skipped/unavailable.
  */
 export function computeCanonicalJobMatch(input: CanonicalMatchInput): CanonicalMatchResult {
-  const { resume, job, candidate, geminiSemanticScore, aiSeniorityFit } = input;
+  const {
+    resume,
+    job,
+    candidate,
+    jobEmbedding,
+    resumeEmbedding,
+    embeddingScore,
+    geminiSemanticScore,
+    aiSeniorityFit,
+  } = input;
   const anonymizedSections = extractAnonymizedResumeSections(resume);
   const resumeFullText = anonymizedSections.anonymizedFullText;
 
@@ -1783,7 +1936,7 @@ export function computeCanonicalJobMatch(input: CanonicalMatchInput): CanonicalM
     pdfSimilarityScore = Math.min(46, Math.max(18, Math.round(pdfSimilarityScore * 0.72)));
   }
 
-  // 9. Bidirectional Seniority Calibration + 40% AI Role-Scope & Seniority Reasoning
+  // 9. Bidirectional Seniority Calibration + 40% Vector Embedding Semantic Score
   const seniorityEval = evaluateSeniorityFit(
     resume,
     resumeFullText,
@@ -1793,33 +1946,38 @@ export function computeCanonicalJobMatch(input: CanonicalMatchInput): CanonicalM
   );
   const seniorityFit: SeniorityFitLabel = aiSeniorityFit ?? seniorityEval.seniorityFit;
 
-  let aiReasoningScore: number;
-  if (typeof geminiSemanticScore === "number" && Number.isFinite(geminiSemanticScore)) {
-    const clampedAi = clampScore(geminiSemanticScore);
-    if (isDomainMismatch) {
-      aiReasoningScore = Math.min(24, clampedAi);
-    } else if (seniorityEval.ceilingCap !== null) {
-      aiReasoningScore = Math.min(seniorityEval.ceilingCap, clampedAi);
-    } else {
-      aiReasoningScore = clampedAi;
-    }
-  } else {
-    // Clean fallback to calibrated pdfSimilarityScore without inflating the ceiling
-    let calibratedFallback = pdfSimilarityScore;
-    if (!isDomainMismatch) {
-      calibratedFallback = Math.round(pdfSimilarityScore * seniorityEval.multiplier);
-      if (seniorityEval.ceilingCap !== null) {
-        calibratedFallback = Math.min(seniorityEval.ceilingCap, calibratedFallback);
-      }
-    }
-    aiReasoningScore = clampScore(calibratedFallback);
+  const resolvedJobVec = parsePgVector(jobEmbedding ?? job.embedding);
+  const resolvedResumeVec = parsePgVector(
+    resumeEmbedding ?? (typeof resume === "object" && resume ? resume.embedding : null)
+  );
+
+  let rawAiEmbeddingScore: number | null = null;
+  if (typeof embeddingScore === "number" && Number.isFinite(embeddingScore)) {
+    rawAiEmbeddingScore = clampScore(embeddingScore);
+  } else if (resolvedJobVec && resolvedResumeVec) {
+    rawAiEmbeddingScore = computeRescaledEmbeddingScore(resolvedJobVec, resolvedResumeVec);
+  } else if (typeof geminiSemanticScore === "number" && Number.isFinite(geminiSemanticScore)) {
+    rawAiEmbeddingScore = clampScore(geminiSemanticScore);
   }
 
-  // Final 60/40 Hybrid Score
-  let totalScore = Math.round(pdfSimilarityScore * 0.60 + aiReasoningScore * 0.40);
-  if (!isDomainMismatch && seniorityEval.ceilingCap !== null) {
-    totalScore = Math.min(seniorityEval.ceilingCap, totalScore);
+  let aiReasoningScore: number;
+  let totalScore: number;
+
+  if (isDomainMismatch) {
+    // Domain-Mismatch Gate: unrelated domains cannot ride a high embedding score into top matches
+    aiReasoningScore =
+      rawAiEmbeddingScore !== null ? Math.min(24, rawAiEmbeddingScore) : pdfSimilarityScore;
+    totalScore = Math.min(24, Math.round(pdfSimilarityScore * 0.60 + aiReasoningScore * 0.40));
+  } else if (rawAiEmbeddingScore !== null) {
+    aiReasoningScore = rawAiEmbeddingScore;
+    const fused = Math.round(pdfSimilarityScore * 0.60 + aiReasoningScore * 0.40);
+    totalScore = fused - seniorityEval.penaltyPoints;
+  } else {
+    // Clean fallback for legacy rows without embeddings (no artificial ceiling cliffs)
+    aiReasoningScore = pdfSimilarityScore;
+    totalScore = pdfSimilarityScore - seniorityEval.penaltyPoints;
   }
+
   const finalScore = Math.max(1, Math.min(98, totalScore));
   const matchLevel = resolveMatchLevel(finalScore);
 
@@ -2006,16 +2164,91 @@ export async function persistBatchCanonicalMatchCache(
   }
 }
 
+export interface CachedMatchScoreRow {
+  applicant_id: string;
+  job_id: string;
+  score_total: number;
+  score_skills: number | null;
+  score_title: number | null;
+  score_experience: number | null;
+  score_education: number | null;
+  score_setup: number | null;
+  reasons: string[] | null;
+  computed_at: string | null;
+}
+
+/**
+ * Fetches a single cached match_scores row for (applicantId, jobId).
+ * Returns null if not cached or if the lookup fails.
+ */
+export async function fetchCachedMatchScore(
+  applicantId: string,
+  jobId: string
+): Promise<CachedMatchScoreRow | null> {
+  if (!applicantId || !jobId) return null;
+  try {
+    const admin = getAdminClient();
+    const { data, error } = await admin
+      .from("match_scores")
+      .select(
+        "applicant_id, job_id, score_total, score_skills, score_title, score_experience, score_education, score_setup, reasons, computed_at"
+      )
+      .eq("applicant_id", applicantId)
+      .eq("job_id", jobId)
+      .maybeSingle<CachedMatchScoreRow>();
+    if (error || !data || typeof data.score_total !== "number") return null;
+    return data;
+  } catch (err) {
+    console.warn("fetchCachedMatchScore warning:", err);
+    return null;
+  }
+}
+
+/**
+ * Batch-fetches cached match_scores rows for a candidate across multiple job IDs.
+ */
+export async function fetchCachedMatchScoresMap(
+  applicantId: string,
+  jobIds: string[]
+): Promise<Map<string, CachedMatchScoreRow>> {
+  const map = new Map<string, CachedMatchScoreRow>();
+  if (!applicantId || jobIds.length === 0) return map;
+
+  try {
+    const admin = getAdminClient();
+    const uniqueJobIds = Array.from(new Set(jobIds.filter(Boolean)));
+    if (uniqueJobIds.length === 0) return map;
+
+    const { data, error } = await admin
+      .from("match_scores")
+      .select(
+        "applicant_id, job_id, score_total, score_skills, score_title, score_experience, score_education, score_setup, reasons, computed_at"
+      )
+      .eq("applicant_id", applicantId)
+      .in("job_id", uniqueJobIds)
+      .returns<CachedMatchScoreRow[]>();
+
+    if (error || !data) return map;
+    for (const row of data) {
+      if (row.job_id && typeof row.score_total === "number") {
+        map.set(row.job_id, row);
+      }
+    }
+  } catch (err) {
+    console.warn("fetchCachedMatchScoresMap warning:", err);
+  }
+  return map;
+}
+
 /**
  * Computes and stores the canonical match score for a `job_applications` row,
  * updating both `job_applications` (`match_score`, `technical_alignment`, `role_fit`)
- * and `match_scores` breakdown table.
+ * and `match_scores` breakdown table. Uses read-through cache when `forceRecompute` is false.
  */
 export async function computeAndStoreApplicationMatch(
   applicationId: string,
   forceRecompute = false
 ) {
-  void forceRecompute;
   const admin = getAdminClient();
 
   try {
@@ -2035,10 +2268,60 @@ export async function computeAndStoreApplicationMatch(
       return { success: false, error: "Application not found", status: 404 };
     }
 
+    // Read-through cache: reuse match_scores row unless forceRecompute is requested
+    if (!forceRecompute && application.applicant_id && application.job_id) {
+      const cached = await fetchCachedMatchScore(
+        application.applicant_id,
+        application.job_id
+      );
+      if (cached && typeof cached.score_total === "number") {
+        const subScores: CanonicalMatchSubScores = {
+          skills: cached.score_skills ?? cached.score_total,
+          title: cached.score_title ?? cached.score_total,
+          experience: cached.score_experience ?? cached.score_total,
+          education: cached.score_education ?? cached.score_total,
+          setup: cached.score_setup ?? 80,
+        };
+        const cachedRoleFit = clampScore(
+          subScores.title * 0.40 +
+          subScores.experience * 0.45 +
+          subScores.education * 0.15
+        );
+
+        const { error: syncError } = await admin
+          .from("job_applications")
+          .update({
+            match_score: cached.score_total,
+            technical_alignment: subScores.skills,
+            role_fit: cachedRoleFit,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", application.id);
+
+        if (syncError) {
+          await admin
+            .from("job_applications")
+            .update({
+              match_score: cached.score_total,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", application.id);
+        }
+
+        return {
+          success: true,
+          score: cached.score_total,
+          sub_scores: subScores,
+          reasons: cached.reasons ?? [],
+          recomputed: false,
+        };
+      }
+    }
+
     const { data: job, error: jobError } = await admin
       .from("job_postings")
       .select(
-        "id, title, description, requirements, required_skills, industry, job_category, work_setup, location, city_id, province_id, min_experience, employment_type"
+        "id, title, description, requirements, required_skills, industry, job_category, work_setup, location, city_id, province_id, min_experience, target_job_level, employment_type, embedding"
       )
       .eq("id", application.job_id)
       .maybeSingle<CanonicalJobInput>();
@@ -2088,6 +2371,8 @@ export async function computeAndStoreApplicationMatch(
     const result = computeCanonicalJobMatch({
       resume,
       job,
+      jobEmbedding: job.embedding,
+      resumeEmbedding: resume.embedding,
       candidate: {
         city_id: profile?.city_id ?? null,
         province_id: profile?.province_id ?? null,

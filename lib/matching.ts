@@ -95,6 +95,9 @@ export function computeHybridMatchScore(
     resume: parsedResume,
     job: jobPosting,
     candidate: candidate ?? null,
+    jobEmbedding: jobPosting.embedding,
+    resumeEmbedding:
+      typeof parsedResume === "object" && parsedResume ? parsedResume.embedding : null,
     geminiSemanticScore: semanticScore,
     aiSeniorityFit: aiEvaluation?.seniorityFit ?? null,
   });

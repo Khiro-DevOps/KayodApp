@@ -159,6 +159,7 @@ export interface Resume {
   title: string | null;
   is_primary: boolean;
   gemini_model: string | null;
+  embedding?: number[] | string | null;
   created_at: string;
   updated_at: string;
   profiles?: Profile;
@@ -201,6 +202,7 @@ export interface JobPosting {
   published_at: string | null;
   closes_at: string | null;
   required_skills: string[];
+  embedding?: number[] | string | null;
   schedule_type?: 'fixed' | 'flexible' | 'rotating';
   rest_days_type?: 'fixed' | 'rotating' | 'flexible';
   created_at: string;

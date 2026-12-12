@@ -7,6 +7,7 @@ import { revalidatePath } from "next/cache";
 import {
   computeCanonicalJobMatch,
   computeAndStoreApplicationMatch,
+  fetchCachedMatchScore,
   persistCanonicalMatchCache,
   type CanonicalJobInput,
   type CanonicalResumeInput,
@@ -95,7 +96,7 @@ export async function submitApplication(formData: FormData) {
 
   const { data: job } = await supabase
     .from("job_postings")
-    .select("id, tenant_id, is_published, closes_at, created_by, title, description, requirements, required_skills, industry, job_category, work_setup, location, city_id, province_id, min_experience, employment_type")
+    .select("id, tenant_id, is_published, closes_at, created_by, title, description, requirements, required_skills, industry, job_category, work_setup, location, city_id, province_id, min_experience, target_job_level, employment_type, embedding")
     .eq("id", jobId)
     .single<CanonicalJobInput & { id: string; tenant_id: string | null; is_published: boolean; closes_at: string | null; created_by: string | null; title: string }>();
 
@@ -140,6 +141,8 @@ export async function submitApplication(formData: FormData) {
     ? computeCanonicalJobMatch({
         resume,
         job,
+        jobEmbedding: job.embedding,
+        resumeEmbedding: resume.embedding,
         candidate: {
           city_id: candidateProfile?.city_id ?? null,
           province_id: candidateProfile?.province_id ?? null,
@@ -148,6 +151,11 @@ export async function submitApplication(formData: FormData) {
         },
       })
     : null;
+
+  const cachedMatch = !canonicalMatch
+    ? await fetchCachedMatchScore(user.id, jobId)
+    : null;
+  const resolvedMatchScore = canonicalMatch?.score ?? cachedMatch?.score_total ?? null;
 
   const now = new Date().toISOString();
   const { data: createdJA, error: jaError } = await supabase
@@ -158,7 +166,13 @@ export async function submitApplication(formData: FormData) {
       resume_id: resumeId,
       cover_letter: coverLetter || null,
       status: "applied",
-      match_score: canonicalMatch?.score ?? null,
+      match_score: resolvedMatchScore,
+      ...(canonicalMatch
+        ? {
+            technical_alignment: canonicalMatch.technical_alignment,
+            role_fit: canonicalMatch.role_fit,
+          }
+        : {}),
       created_at: now,
       status_updated_at: now,
     })
@@ -170,19 +184,16 @@ export async function submitApplication(formData: FormData) {
     return { success: false, error: jaError?.message || "Failed to submit application" };
   }
 
-  try {
-    if (canonicalMatch) {
+  if (canonicalMatch) {
+    try {
       await persistCanonicalMatchCache({
         applicantId: user.id,
         jobId,
         result: canonicalMatch,
       });
-      await computeAndStoreApplicationMatch(createdJA.id, true);
-    } else {
-      await computeAndStoreApplicationMatch(createdJA.id, true);
+    } catch (cacheError) {
+      console.warn("Match score cache persistence failed:", cacheError);
     }
-  } catch (recomputeError) {
-    console.warn("Match score computation failed:", recomputeError);
   }
 
   const applicantFullName = [
@@ -201,7 +212,7 @@ export async function submitApplication(formData: FormData) {
     applicantId: user.id,
     applicantName: applicantFullName || user.email || null,
     applicationId: createdJA.id,
-    matchScore: canonicalMatch?.score ?? null,
+    matchScore: resolvedMatchScore,
   });
 
   revalidatePath("/applicant/jobs");

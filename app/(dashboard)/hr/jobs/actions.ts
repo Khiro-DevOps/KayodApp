@@ -5,6 +5,11 @@ import { getAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { invalidateStaleMatchScores } from "@/lib/matching-cache";
+import {
+  buildJobEmbeddingText,
+  formatPgVector,
+  generateDocumentEmbedding,
+} from "@/lib/matching/embeddings";
 import { type OfferLetterSettings } from "@/lib/offer-letter-ph-utils";
 import {
   buildSuggestedRolePolicies,
@@ -317,6 +322,20 @@ export async function createJob(formData: FormData) {
           : selectedBranch.name
         : null;
 
+  const jobEmbeddingVector = await generateDocumentEmbedding(
+    buildJobEmbeddingText({
+      title,
+      description,
+      requirements: requirements || null,
+      required_skills: skills,
+      industry: industry || null,
+      job_category: job_category || null,
+      target_job_level,
+      department: ph_department || null,
+    })
+  );
+  const formattedJobEmbedding = formatPgVector(jobEmbeddingVector);
+
   const { data: jobData, error } = await adminClient
     .from("job_postings")
     .insert({
@@ -355,6 +374,7 @@ export async function createJob(formData: FormData) {
       policy_tag_ids: parsedPolicyTagIds,
       hr_policy_request_note: hrPolicyRequestNote || null,
       offer_letter_settings: Object.keys(offerLetterSettings).length > 0 ? offerLetterSettings : null,
+      ...(formattedJobEmbedding ? { embedding: formattedJobEmbedding } : {}),
     })
     .select("id")
     .single();
@@ -623,6 +643,20 @@ export async function updateJob(formData: FormData) {
           : updatedBranch.name
         : null;
 
+  const updatedJobEmbeddingVector = await generateDocumentEmbedding(
+    buildJobEmbeddingText({
+      title,
+      description,
+      requirements: requirements || null,
+      required_skills: skills,
+      industry: industry || null,
+      job_category: job_category || null,
+      target_job_level,
+      department: ph_department || null,
+    })
+  );
+  const formattedUpdatedJobEmbedding = formatPgVector(updatedJobEmbeddingVector);
+
   const { error } = await adminClient
     .from("job_postings")
     .update({
@@ -656,6 +690,7 @@ export async function updateJob(formData: FormData) {
       policy_tag_ids: parsedPolicyTagIds,
       hr_policy_request_note: hrPolicyRequestNote || null,
       offer_letter_settings: updatedOfferLetterSettings,
+      ...(formattedUpdatedJobEmbedding ? { embedding: formattedUpdatedJobEmbedding } : {}),
       updated_at: new Date().toISOString(),
     })
     .eq("id", jobId);

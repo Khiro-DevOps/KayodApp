@@ -8,7 +8,13 @@ import { formatModality } from "@/lib/interview-labels";
 import { normalizeMeetingType, type MeetingType } from "@/lib/meeting-type";
 import { DEFAULT_DURATION_MINUTES } from "@/lib/interview-schedule-config";
 import { getDefaultVideoProvider } from "@/lib/video-provider";
-import { computeCanonicalJobMatch } from "@/lib/match-scoring";
+import {
+  computeCanonicalJobMatch,
+  fetchCachedMatchScoresMap,
+  persistBatchCanonicalMatchCache,
+  type CachedMatchScoreRow,
+  type CanonicalMatchResult,
+} from "@/lib/match-scoring";
 import type { JobPosting, Resume } from "@/lib/types";
 import { isPastConfirmedInterview, isProposalExpired, isSlotInFuture } from "@/lib/interview-guardrails";
 import {
@@ -301,8 +307,8 @@ export async function createInterviewInvite(
 
     const isCounterProposalAfterChangeRequest = Boolean(
       existingInterview &&
-        (existingInterview.status === "counter_proposed_by_applicant" ||
-          existingInterview.negotiation_status === "CHANGE_REQUESTED")
+      (existingInterview.status === "counter_proposed_by_applicant" ||
+        existingInterview.negotiation_status === "CHANGE_REQUESTED")
     );
 
     const shouldSupersedeExisting =
@@ -708,8 +714,8 @@ export async function selectInterviewSlot(
 
     const candidateName = applicantProfile
       ? `${applicantProfile.first_name ?? ""} ${applicantProfile.last_name ?? ""}`.trim() ||
-        applicantProfile.email ||
-        "Candidate"
+      applicantProfile.email ||
+      "Candidate"
       : "Candidate";
     const jobTitle = jobRow?.title?.trim() || "the role";
 
@@ -1184,12 +1190,28 @@ export async function getApplicantDashboardData() {
   const latestResume = latestResumeResult.data ?? null;
   const candidateProfile = profileResult.data ?? null;
   const openJobs = (openJobsResult.data ?? []) as JobPosting[];
+  const cachedScoresMap: Map<string, CachedMatchScoreRow> =
+    latestResume && openJobs.length > 0
+      ? await fetchCachedMatchScoresMap(
+        user.id,
+        openJobs.map((j) => j.id)
+      )
+      : new Map<string, CachedMatchScoreRow>();
+  const uncachedMatches: Array<{ jobId: string; result: CanonicalMatchResult }> = [];
+
   const topMatches = latestResume
     ? openJobs
-        .map((job) => {
+      .map((job) => {
+        const cached = cachedScoresMap.get(job.id);
+        let matchScore: number;
+        if (cached) {
+          matchScore = cached.score_total;
+        } else {
           const match = computeCanonicalJobMatch({
             resume: latestResume,
             job,
+            jobEmbedding: job.embedding,
+            resumeEmbedding: latestResume.embedding,
             candidate: {
               city_id: candidateProfile?.city_id ?? null,
               province_id: candidateProfile?.province_id ?? null,
@@ -1197,19 +1219,26 @@ export async function getApplicantDashboardData() {
               location: candidateProfile?.city ?? null,
             },
           });
-          const tenantRel = Array.isArray(job.tenant) ? job.tenant[0] : job.tenant;
-          return {
-            id: job.id,
-            title: job.title,
-            companyName: tenantRel?.name?.trim() || job.companyName?.trim() || "Company",
-            location: job.location ?? null,
-            workSetup: job.work_setup ?? null,
-            matchScore: match.score,
-          };
-        })
-        .sort((a, b) => b.matchScore - a.matchScore)
-        .slice(0, 3)
+          matchScore = match.score;
+          uncachedMatches.push({ jobId: job.id, result: match });
+        }
+        const tenantRel = Array.isArray(job.tenant) ? job.tenant[0] : job.tenant;
+        return {
+          id: job.id,
+          title: job.title,
+          companyName: tenantRel?.name?.trim() || job.companyName?.trim() || "Company",
+          location: job.location ?? null,
+          workSetup: job.work_setup ?? null,
+          matchScore,
+        };
+      })
+      .sort((a, b) => b.matchScore - a.matchScore)
+      .slice(0, 3)
     : [];
+
+  if (uncachedMatches.length > 0) {
+    void persistBatchCanonicalMatchCache(user.id, uncachedMatches);
+  }
 
   return {
     success: true as const,

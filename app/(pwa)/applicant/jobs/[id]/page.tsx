@@ -8,7 +8,11 @@ import { redirect, notFound } from "next/navigation";
 import { resolveUserRoutingContext } from "@/lib/offboarding-server";
 import type { JobPosting, Profile, Resume } from "@/lib/types";
 import JobDetailContent from "@/components/jobs/job-detail-content";
-import { computeCanonicalJobMatch } from "@/lib/match-scoring";
+import {
+  computeCanonicalJobMatch,
+  fetchCachedMatchScore,
+  persistCanonicalMatchCache,
+} from "@/lib/match-scoring";
 
 export default async function ApplicantJobDetailsPage({
   params,
@@ -56,26 +60,39 @@ export default async function ApplicantJobDetailsPage({
   let matchScore = (existingApplication?.match_score as number | null) ?? null;
 
   if (matchScore === null && isCandidate) {
-    const { data: resumes } = await supabase
-      .from("resumes")
-      .select("*")
-      .eq("candidate_id", user.id)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .returns<Resume[]>();
+    const cached = await fetchCachedMatchScore(user.id, id);
+    if (cached) {
+      matchScore = cached.score_total;
+    } else {
+      const { data: resumes } = await supabase
+        .from("resumes")
+        .select("*")
+        .eq("candidate_id", user.id)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .returns<Resume[]>();
 
-    const primaryResume = resumes?.[0] ?? null;
-    if (primaryResume) {
-      matchScore = computeCanonicalJobMatch({
-        resume: primaryResume,
-        job,
-        candidate: {
-          city_id: profile?.city_id ?? null,
-          province_id: profile?.province_id ?? null,
-          preferred_work_setup: profile?.work_setup ?? null,
-          location: profile?.city ?? null,
-        },
-      }).score;
+      const primaryResume = resumes?.[0] ?? null;
+      if (primaryResume) {
+        const result = computeCanonicalJobMatch({
+          resume: primaryResume,
+          job,
+          jobEmbedding: job.embedding,
+          resumeEmbedding: primaryResume.embedding,
+          candidate: {
+            city_id: profile?.city_id ?? null,
+            province_id: profile?.province_id ?? null,
+            preferred_work_setup: profile?.work_setup ?? null,
+            location: profile?.city ?? null,
+          },
+        });
+        matchScore = result.score;
+        void persistCanonicalMatchCache({
+          applicantId: user.id,
+          jobId: id,
+          result,
+        });
+      }
     }
   }
 

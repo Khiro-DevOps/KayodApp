@@ -14,8 +14,10 @@ import { redirect } from "next/navigation";
 import type { JobPosting, Profile, Resume } from "@/lib/types";
 import {
   computeCanonicalJobMatch,
+  fetchCachedMatchScoresMap,
   getDisplayMatchScore,
   persistBatchCanonicalMatchCache,
+  type CachedMatchScoreRow,
   type CanonicalMatchResult,
 } from "@/lib/match-scoring";
 import { type JobFitAnalysisOutput } from "@/lib/gemini";
@@ -245,40 +247,108 @@ export default async function JobsPage({ searchParams }: Props) {
   const { appliedJobIds, applicationsMap } =
     buildAppliedJobsState(userApplications);
 
-  const scoredJobs: Array<{ job: JobPosting; score: number; matchResult: CanonicalMatchResult }> = selectedResume
-    ? filteredJobs.map((job) => {
+  const isDefaultResume = Boolean(
+    selectedResume && (!resumeId || selectedResume.id === resumes?.[0]?.id)
+  );
+  const cachedScoresMap: Map<string, CachedMatchScoreRow> =
+    isDefaultResume && filteredJobs.length > 0
+      ? await fetchCachedMatchScoresMap(
+        user.id,
+        filteredJobs.map((j) => (j as JobPosting).id)
+      )
+      : new Map<string, CachedMatchScoreRow>();
+
+  const uncachedToPersist: Array<{ jobId: string; result: CanonicalMatchResult }> = [];
+
+  const scoredJobs: Array<{
+    job: JobPosting;
+    score: number;
+    fitMeta: {
+      match_level: "High" | "Medium" | "Low";
+      top_reasons: string[];
+      gap_analysis: string;
+      card_color_hex: string;
+    };
+  }> = selectedResume
+      ? filteredJobs.map((job) => {
         const j = job as JobPosting;
-        const matchResult = computeCanonicalJobMatch({
-          resume: selectedResume,
-          job: j,
-          candidate: {
-            city_id: profile?.city_id ?? null,
-            province_id: profile?.province_id ?? null,
-            preferred_work_setup: work_setup || profile?.work_setup || null,
-            location: profile?.city ?? null,
-          },
-        });
+        const cached = isDefaultResume ? cachedScoresMap.get(j.id) : undefined;
+
+        let computedScore: number;
+        let fitMeta: {
+          match_level: "High" | "Medium" | "Low";
+          top_reasons: string[];
+          gap_analysis: string;
+          card_color_hex: string;
+        };
+
+        if (cached) {
+          computedScore = cached.score_total;
+          const level: "High" | "Medium" | "Low" =
+            computedScore >= 75 ? "High" : computedScore >= 50 ? "Medium" : "Low";
+          const color =
+            computedScore >= 75 ? "#10B981" : computedScore >= 50 ? "#F59E0B" : "#F43F5E";
+          const reasons = Array.isArray(cached.reasons)
+            ? cached.reasons.filter((r): r is string => typeof r === "string" && r.trim().length > 0)
+            : [];
+          fitMeta = {
+            match_level: level,
+            top_reasons:
+              reasons.length >= 2
+                ? reasons.slice(0, 2)
+                : reasons.length === 1
+                  ? [reasons[0], `Overall role alignment: ${computedScore}%`]
+                  : [`Overall role alignment: ${computedScore}%`, `Matched to ${j.title}`],
+            gap_analysis:
+              level === "High"
+                ? `Strong fit for ${j.title}.`
+                : level === "Medium"
+                  ? `Good foundational fit for ${j.title}.`
+                  : `Partial match for ${j.title}.`,
+            card_color_hex: color,
+          };
+        } else {
+          const matchResult = computeCanonicalJobMatch({
+            resume: selectedResume,
+            job: j,
+            jobEmbedding: j.embedding,
+            resumeEmbedding: selectedResume.embedding,
+            candidate: {
+              city_id: profile?.city_id ?? null,
+              province_id: profile?.province_id ?? null,
+              preferred_work_setup: work_setup || profile?.work_setup || null,
+              location: profile?.city ?? null,
+            },
+          });
+          computedScore = matchResult.score;
+          fitMeta = {
+            match_level: matchResult.match_level,
+            top_reasons: matchResult.top_reasons,
+            gap_analysis: matchResult.gap_analysis,
+            card_color_hex: matchResult.card_color_hex,
+          };
+          if (isDefaultResume) {
+            uncachedToPersist.push({ jobId: j.id, result: matchResult });
+          }
+        }
 
         const appliedInfo = applicationsMap[j.id];
         const effectiveScore =
           appliedInfo?.hasApplied && typeof appliedInfo.matchScore === "number" && appliedInfo.matchScore > 0
             ? Math.round(Number(appliedInfo.matchScore))
-            : matchResult.score;
+            : computedScore;
 
         return {
           job: j,
           score: effectiveScore,
-          matchResult,
+          fitMeta,
         };
       })
-    : [];
+      : [];
 
-  // Persist canonical match scores in background cache for zero discrepancy on application
-  if (selectedResume && scoredJobs.length > 0) {
-    void persistBatchCanonicalMatchCache(
-      user.id,
-      scoredJobs.map((item) => ({ jobId: item.job.id, result: item.matchResult }))
-    );
+  // Persist only uncached canonical match scores in background cache
+  if (uncachedToPersist.length > 0) {
+    void persistBatchCanonicalMatchCache(user.id, uncachedToPersist);
   }
 
   const jobScoresMap: Record<string, number> = {};
@@ -289,27 +359,27 @@ export default async function JobsPage({ searchParams }: Props) {
   // "Jobs For You · Top Matches" strictly shows roles with score >= 50, sorted descending
   const recommendedJobs: Array<{ job: JobPosting; fit: JobFitAnalysisOutput }> = selectedResume
     ? scoredJobs
-        .filter((item) => item.score >= 50)
-        .sort((a, b) => b.score - a.score)
-        .map(({ job, score, matchResult }) => {
-          const appliedInfo = applicationsMap[job.id];
-          const isApplied = Boolean(appliedInfo?.hasApplied);
-          const displayScore = getDisplayMatchScore({
-            applied: isApplied,
-            stored: appliedInfo?.matchScore ?? null,
-            estimate: score,
-          });
-          return {
-            job,
-            fit: {
-              fit_score: displayScore.value ?? score,
-              match_level: matchResult.match_level,
-              top_reasons: matchResult.top_reasons,
-              gap_analysis: matchResult.gap_analysis,
-              card_color_hex: matchResult.card_color_hex,
-            },
-          };
-        })
+      .filter((item) => item.score >= 50)
+      .sort((a, b) => b.score - a.score)
+      .map(({ job, score, fitMeta }) => {
+        const appliedInfo = applicationsMap[job.id];
+        const isApplied = Boolean(appliedInfo?.hasApplied);
+        const displayScore = getDisplayMatchScore({
+          applied: isApplied,
+          stored: appliedInfo?.matchScore ?? null,
+          estimate: score,
+        });
+        return {
+          job,
+          fit: {
+            fit_score: displayScore.value ?? score,
+            match_level: fitMeta.match_level,
+            top_reasons: fitMeta.top_reasons,
+            gap_analysis: fitMeta.gap_analysis,
+            card_color_hex: fitMeta.card_color_hex,
+          },
+        };
+      })
     : [];
   const allJobs: JobPosting[] = selectedResume
     ? [...scoredJobs].sort((a, b) => b.score - a.score).map((s) => s.job)
