@@ -25,7 +25,7 @@ import InterviewReminderListener from "@/components/notifications/interview-remi
 import { AmbientCanvas } from "@/components/ui/option-b-surfaces";
 
 export const pwaShellBackground =
-  "h-dvh overflow-hidden overflow-x-hidden flex flex-col w-full bg-[#F8FAFC] text-[#1E1B4B] antialiased";
+  "h-dvh min-h-[100dvh] overflow-hidden overflow-x-hidden flex flex-col w-full bg-slate-50 text-[#1E1B4B] antialiased";
 
 export const pwaAppFrame =
   "relative flex flex-1 min-h-0 min-w-0 w-full lg:pl-[220px] overflow-hidden";

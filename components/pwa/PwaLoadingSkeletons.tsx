@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
  */
 function HeroBannerSkeleton({
   hasEyebrow = false,
+  hasBackPill = false,
   hasAvatar = false,
   hasAction = false,
   actionLayout = "single",
@@ -15,6 +16,7 @@ function HeroBannerSkeleton({
   children,
 }: {
   hasEyebrow?: boolean;
+  hasBackPill?: boolean;
   hasAvatar?: boolean;
   hasAction?: boolean;
   actionLayout?: "single" | "dual-mobile" | "profile-badge" | "signout-only";
@@ -27,6 +29,9 @@ function HeroBannerSkeleton({
       className={`relative overflow-hidden bg-[#1E1B4B] text-white -mx-4 -mt-px rounded-none rounded-b-[28px] border-0 ring-0 shadow-none lg:mx-0 lg:mt-0 lg:rounded-[24px] lg:border lg:border-white/10 lg:ring-1 lg:ring-white/10 lg:shadow-[0_20px_44px_-12px_rgba(30,27,75,0.28)] p-5 sm:p-7 ${className}`.trim()}
     >
       <div className="relative z-10 space-y-5">
+        {hasBackPill && (
+          <div className="-mb-2 h-7 w-44 animate-pulse rounded-full bg-white/15" />
+        )}
         <div
           className={`flex justify-between gap-3 sm:gap-4 ${
             keepBadgeRightOnMobile
@@ -863,41 +868,43 @@ export function ApplicantJobsSkeleton() {
 export function ApplicantApplicationsSkeleton() {
   return (
     <div className="space-y-6 min-w-0">
-      {/* Exact 1:1 Hero: 3-column row on all breakpoints (grid-cols-3 gap-2.5 sm:gap-4) */}
+      {/* Hero: 2 + 1 mobile stat grid, 3 columns from sm */}
       <HeroBannerSkeleton>
-        <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
-          <HeroStatTileSkeleton hasSublabel={false} />
-          <HeroStatTileSkeleton hasSublabel={false} />
-          <HeroStatTileSkeleton hasSublabel={false} />
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4">
+          <HeroStatTileSkeleton />
+          <HeroStatTileSkeleton />
+          <HeroStatTileSkeleton className="col-span-2 sm:col-span-1" />
         </div>
       </HeroBannerSkeleton>
 
-      {/* Filter Pills */}
-      <div className="flex flex-wrap items-center gap-2">
-        {[0, 1, 2, 3].map((i) => (
-          <div
-            key={i}
-            className={`h-9 w-24 animate-pulse rounded-full border border-[#1E1B4B]/[0.08] ${
-              i === 0 ? "bg-[#ECEAF9]" : "bg-white"
-            }`}
-          />
-        ))}
-      </div>
+      {/* Section title */}
+      <div className="h-6 w-44 animate-pulse rounded bg-indigo-100/90" />
 
-      {/* Master-Detail List */}
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-        <div className="xl:col-span-7 space-y-3.5">
-          {[0, 1, 2, 3].map((i) => (
-            <GlassCardSkeleton key={i} className="p-5 space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <div className="h-5 w-48 animate-pulse rounded bg-indigo-100/90" />
-                <div className="h-6 w-20 animate-pulse rounded-full bg-[#ECEAF9]" />
+      {/* Master-Detail List (no pagination skeleton) */}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+        <div className="xl:col-span-5 space-y-3">
+          {[0, 1, 2].map((i) => (
+            <GlassCardSkeleton key={i} className="p-5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1 space-y-2">
+                  <div className="h-5 w-44 max-w-full animate-pulse rounded bg-indigo-100/90" />
+                  <div className="h-3.5 w-28 animate-pulse rounded bg-slate-200/70" />
+                </div>
+                <div className="h-6 w-20 shrink-0 animate-pulse rounded-full bg-[#ECEAF9]" />
               </div>
-              <div className="h-3.5 w-60 max-w-full animate-pulse rounded bg-slate-200/70" />
+              <div className="mt-2 flex items-center gap-2">
+                <div className="h-6 w-16 animate-pulse rounded-full bg-slate-100" />
+                <div className="h-6 w-20 animate-pulse rounded-full bg-slate-100" />
+                <div className="h-3.5 w-24 animate-pulse rounded bg-slate-200/70" />
+              </div>
+              <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                <div className="h-3.5 w-32 animate-pulse rounded bg-slate-200/70" />
+                <div className="h-7 w-16 animate-pulse rounded-lg bg-rose-50" />
+              </div>
             </GlassCardSkeleton>
           ))}
         </div>
-        <div className="hidden xl:block xl:col-span-5">
+        <div className="hidden xl:block xl:col-span-7">
           <GlassCardSkeleton className="p-6 space-y-4">
             <div className="h-5 w-44 animate-pulse rounded bg-indigo-100/90" />
             <div className="h-24 w-full animate-pulse rounded-2xl bg-[#F7F6FC]" />
@@ -1086,6 +1093,93 @@ export function ApplicantProfileSkeleton() {
 // ============================================================
 // SHARED DETAIL / FORM / NOTIFICATIONS / INTERVIEW ROOM
 // ============================================================
+
+export function ApplicantApplicationDetailSkeleton() {
+  return (
+    <div className="w-full space-y-6 min-w-0">
+      {/* Hero Skeleton: top-left back pill + top-right status pill, title/metadata, 5-segment bar */}
+      <section className="relative overflow-hidden bg-[#1E1B4B] text-white -mx-4 -mt-px rounded-none rounded-b-[28px] border-0 ring-0 shadow-none lg:mx-0 lg:mt-0 lg:rounded-[24px] lg:border lg:border-white/10 lg:ring-1 lg:ring-white/10 lg:shadow-[0_20px_44px_-12px_rgba(30,27,75,0.28)] p-5 sm:p-7">
+        <div className="relative z-10 space-y-5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="h-7 w-40 animate-pulse rounded-full bg-white/15" />
+            <div className="h-6 w-20 shrink-0 animate-pulse rounded-full bg-white/15" />
+          </div>
+          <div className="space-y-2">
+            <div className="h-7 w-64 max-w-full animate-pulse rounded-lg bg-white/20 sm:h-8 sm:w-96" />
+            <div className="h-4 w-56 max-w-full animate-pulse rounded bg-white/12" />
+          </div>
+          <div className="pt-1 space-y-2">
+            <div className="h-3.5 w-44 animate-pulse rounded bg-white/15" />
+            <div className="grid grid-cols-5 gap-1.5">
+              {[0, 1, 2, 3, 4].map((seg) => (
+                <div
+                  key={seg}
+                  className={`h-1.5 animate-pulse rounded-full ${
+                    seg === 0 ? "bg-indigo-500/80" : "bg-white/15"
+                  }`}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 2-Column Desktop / Stacked Mobile Layout */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pb-24 md:pb-8 items-start">
+        <GlassCardSkeleton className="lg:col-span-2 p-5 sm:p-6 space-y-5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="h-4 w-36 animate-pulse rounded bg-indigo-100/90" />
+            <div className="h-6 w-28 shrink-0 animate-pulse rounded-full bg-indigo-50" />
+          </div>
+
+          {/* Active stage callout placeholder */}
+          <div className="rounded-2xl border border-indigo-200/80 bg-indigo-50/70 p-4 sm:p-5">
+            <div className="flex items-start gap-3.5">
+              <div className="h-10 w-10 shrink-0 animate-pulse rounded-xl bg-[#4F46E5]/30" />
+              <div className="min-w-0 flex-1 space-y-2">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="h-4 w-32 animate-pulse rounded bg-indigo-200/80" />
+                  <div className="h-5 w-14 shrink-0 animate-pulse rounded-full bg-[#1E1B4B]/20" />
+                </div>
+                <div className="h-3.5 w-60 max-w-full animate-pulse rounded bg-indigo-100/80" />
+                <div className="h-3 w-28 animate-pulse rounded bg-slate-200/80" />
+              </div>
+            </div>
+          </div>
+
+          {/* 4 vertical upcoming timeline rows */}
+          <div className="space-y-5 pt-1">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="flex items-start gap-3.5">
+                <div className="h-8 w-8 shrink-0 animate-pulse rounded-full border border-slate-200 bg-slate-100" />
+                <div className="min-w-0 flex-1 space-y-1.5 pt-0.5">
+                  <div className="h-4 w-32 animate-pulse rounded bg-slate-200/80" />
+                  <div className="h-3 w-44 max-w-full animate-pulse rounded bg-slate-100" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </GlassCardSkeleton>
+
+        {/* Application Summary Skeleton */}
+        <div className="lg:col-span-1 rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6 h-fit space-y-4">
+          <div className="h-5 w-40 animate-pulse rounded bg-indigo-100/90" />
+          <div className="space-y-3">
+            {[0, 1, 2, 3, 4].map((row) => (
+              <div key={row} className="flex items-center justify-between gap-3">
+                <div className="h-3.5 w-20 animate-pulse rounded bg-slate-200/70" />
+                <div className="h-3.5 w-28 animate-pulse rounded bg-slate-200/90" />
+              </div>
+            ))}
+          </div>
+          <div className="pt-2">
+            <div className="h-10 w-full animate-pulse rounded-xl bg-rose-50" />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function DetailPageSkeleton({ showPipeline = false }: { showPipeline?: boolean }) {
   return (

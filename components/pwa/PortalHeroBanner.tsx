@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 interface PortalHeroBannerProps {
+  topSlot?: ReactNode;
   eyebrow?: string;
   title: ReactNode;
   subtitle?: ReactNode;
@@ -8,6 +9,7 @@ interface PortalHeroBannerProps {
   badge?: ReactNode;
   actions?: ReactNode;
   keepBadgeRightOnMobile?: boolean;
+  allowWrap?: boolean;
   children?: ReactNode;
   className?: string;
 }
@@ -18,6 +20,7 @@ interface PortalHeroBannerProps {
  * - Desktop (lg:): Padded floating card (rounded-[24px]) with ambient indigo glow.
  */
 export function PortalHeroBanner({
+  topSlot,
   eyebrow,
   title,
   subtitle,
@@ -25,6 +28,7 @@ export function PortalHeroBanner({
   badge,
   actions,
   keepBadgeRightOnMobile = false,
+  allowWrap = false,
   children,
   className = "",
 }: PortalHeroBannerProps) {
@@ -33,8 +37,10 @@ export function PortalHeroBanner({
       className={`relative overflow-hidden bg-[#1E1B4B] text-white -mx-4 -mt-px rounded-none rounded-b-[28px] border-0 ring-0 shadow-none lg:mx-0 lg:mt-0 lg:rounded-[24px] lg:border lg:border-white/10 lg:ring-1 lg:ring-white/10 lg:shadow-[0_20px_44px_-12px_rgba(30,27,75,0.28)] p-5 sm:p-7 ${className}`}
     >
 
-      <div className="relative z-10 space-y-5">
-        <div
+      <div className="relative z-10">
+        {topSlot ? <div className="mb-3.5 sm:mb-4">{topSlot}</div> : null}
+        <div className="space-y-5">
+          <div
           className={`flex justify-between gap-3 sm:gap-4 ${
             keepBadgeRightOnMobile
               ? "flex-row items-start"
@@ -49,11 +55,11 @@ export function PortalHeroBanner({
                   {eyebrow}
                 </p>
               ) : null}
-              <h1 className="truncate text-xl font-bold tracking-tight text-white sm:text-3xl">
+              <h1 className={`${allowWrap ? "break-words" : "truncate"} text-xl font-bold tracking-tight text-white sm:text-3xl`}>
                 {title}
               </h1>
               {subtitle ? (
-                <div className="mt-1 truncate text-xs text-white/75 sm:text-sm">{subtitle}</div>
+                <div className={`mt-1 ${allowWrap ? "break-words" : "truncate"} text-xs text-white/75 sm:text-sm`}>{subtitle}</div>
               ) : null}
             </div>
           </div>
@@ -66,7 +72,8 @@ export function PortalHeroBanner({
           ) : null}
         </div>
 
-        {children ? <div>{children}</div> : null}
+          {children ? <div>{children}</div> : null}
+        </div>
       </div>
     </section>
   );

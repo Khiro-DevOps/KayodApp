@@ -587,6 +587,7 @@ export default async function ApplicantApplicationDetailPage({
         offerRouteId={offerRouteId}
         negotiations={(negotiationRows ?? []) as OfferNegotiationRow[]}
         interviewNegotiations={negotiationSchedules}
+        companyName={resolvedCompanyName}
       />
     </PageContainer>
   );

@@ -396,7 +396,7 @@ export default async function ApplicantApplicationsPage() {
         title="My Applications"
         subtitle="Track your role progress and interview stages"
       >
-        <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4">
           <PortalHeroStatTile
             label="Active Applications"
             value={activeApplicationsCount}
@@ -413,6 +413,7 @@ export default async function ApplicantApplicationsPage() {
             label="Total Submitted"
             value={totalSubmitted}
             sublabel="Lifetime"
+            className="col-span-2 sm:col-span-1"
             icon={<Send className="h-3.5 w-3.5 sm:h-4 sm:w-4" />}
           />
         </div>

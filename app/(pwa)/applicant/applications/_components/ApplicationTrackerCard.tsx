@@ -122,39 +122,37 @@ export function ApplicationTrackerCard({
           }}
           className="absolute inset-0 z-0 rounded-[24px] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1E1B4B]"
         />
-        <div className="relative z-10 pointer-events-none flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="min-w-0 flex-1 space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
+        <div className="relative z-10 pointer-events-none min-w-0">
+          <div className="flex items-start justify-between gap-3 min-w-0">
+            <div className="min-w-0 flex-1 space-y-1.5">
               <h3 className="text-base font-bold text-slate-900 truncate">
                 {application.job.title}
               </h3>
-              {getWorkModeBadge(application.job.workMode)}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600">
               {application.job.companyName && (
-                <span className="font-semibold text-[#1F195E]">
+                <p className="text-xs font-semibold text-[#1F195E] truncate">
                   {application.job.companyName}
-                </span>
+                </p>
               )}
-              {application.job.companyName && application.job.locationName && <span>•</span>}
-              {application.job.locationName && (
-                <span>{application.job.locationName}</span>
-              )}
-              {(application.job.companyName || application.job.locationName) && (
-                <span>•</span>
-              )}
-              <span>Applied {formattedDate}</span>
             </div>
+            <span className={`shrink-0 whitespace-nowrap inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${statusBadge.className}`}>
+              {statusBadge.label}
+            </span>
           </div>
 
-          <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
+          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 min-w-0">
+            {getWorkModeBadge(application.job.workMode)}
             {displayScore.value !== null && (
               <MatchScorePill score={displayScore.value} suffix="match" />
             )}
-            <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${statusBadge.className}`}>
-              {statusBadge.label}
-            </span>
+            {application.job.locationName && (
+              <span className="min-w-0 max-w-full text-xs text-slate-600 line-clamp-1">
+                {application.job.locationName}
+              </span>
+            )}
+          </div>
+
+          <div className="border-t border-slate-100 pt-3 mt-3 flex items-center justify-between gap-2">
+            <span className="text-xs text-slate-500">Applied {formattedDate}</span>
             {!isTerminal && (
               <button
                 type="button"
@@ -162,9 +160,9 @@ export function ApplicationTrackerCard({
                   e.stopPropagation();
                   setIsWithdrawOpen(true);
                 }}
-                className="pointer-events-auto relative z-20 text-xs font-semibold text-slate-500 hover:text-red-600 transition-colors py-1 px-2.5 rounded-lg hover:bg-red-50 cursor-pointer"
+                className="pointer-events-auto relative z-20 shrink-0 text-xs font-semibold text-rose-600 hover:bg-rose-50 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer"
               >
-                Withdraw Application
+                Withdraw
               </button>
             )}
           </div>

@@ -17,7 +17,7 @@ const poppins = Plus_Jakarta_Sans({
 });
 
 export const viewport: Viewport = {
-  themeColor: "#F8FAFC",
+  themeColor: "#1E1B4B",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",

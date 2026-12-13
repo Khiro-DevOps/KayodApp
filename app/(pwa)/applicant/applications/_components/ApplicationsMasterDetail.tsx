@@ -91,13 +91,15 @@ export function ApplicationsMasterDetail({
               onSelect={() => setSelectedId(application.id)}
             />
           ))}
-          <Pagination
-            currentPage={currentPage}
-            totalItems={applications.length}
-            pageSize={DEFAULT_PAGE_SIZE}
-            onPageChange={setCurrentPage}
-            itemLabel="applications"
-          />
+          {applications.length > DEFAULT_PAGE_SIZE && (
+            <Pagination
+              currentPage={currentPage}
+              totalItems={applications.length}
+              pageSize={DEFAULT_PAGE_SIZE}
+              onPageChange={setCurrentPage}
+              itemLabel="applications"
+            />
+          )}
         </div>
 
         {/* Right Column (Desktop xl+): Inline Live Application Track & Interview/Offer Inspector */}

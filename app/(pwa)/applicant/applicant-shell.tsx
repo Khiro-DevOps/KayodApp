@@ -85,7 +85,7 @@ export default function ApplicantShell({
   return (
     <NotificationsProvider userId={userId} portalScope="applicant">
     <PwaShellContext.Provider value={true}>
-      <div className="h-dvh overflow-hidden overflow-x-hidden flex flex-col bg-[#F8FAFC] text-[#1E1B4B] antialiased">
+      <div className="h-dvh min-h-[100dvh] overflow-hidden overflow-x-hidden flex flex-col bg-slate-50 text-[#1E1B4B] antialiased">
         {/* Top Navigation Header (Solid #1E1B4B at all scroll positions) */}
         <header
           className={`sticky top-0 z-40 h-[56px] w-full bg-[#1E1B4B] text-white flex items-center justify-between gap-2 sm:gap-4 px-3 sm:px-6 shrink-0 transition-shadow duration-200 ${

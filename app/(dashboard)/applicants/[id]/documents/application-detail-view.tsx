@@ -1,22 +1,15 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
-  Briefcase,
   Calendar,
   Check,
-  CheckCircle2,
   ClipboardCheck,
-  FileSignature,
-  FileText,
   Globe,
   Info,
-  MapPin,
   Phone,
-  Rocket,
-  Search,
   Video,
   XCircle,
 } from "lucide-react";
@@ -24,11 +17,13 @@ import type { OfferNegotiationRow } from "@/app/actions/offer-negotiation";
 import type { Application } from "@/lib/types";
 import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
 import { PortalHeroBanner } from "@/components/pwa/PortalHeroBanner";
+import { CardHeader } from "@/components/ui/CardHeader";
 import {
   APPLICANT_PIPELINE_STAGES,
-  ApplicationPipelineTrack,
   getApplicantStageKey,
 } from "@/app/(pwa)/applicant/applications/_components/ApplicationPipelineTrack";
+import { WithdrawModal } from "@/app/(pwa)/applicant/applications/_components/WithdrawModal";
+import { getDisplayMatchScore } from "@/lib/match-scoring";
 import { formatInterviewStatus, formatInterviewType } from "@/lib/interview-labels";
 import { isPastConfirmedInterview } from "@/lib/interview-guardrails";
 import ApplicantNegotiationCard, {
@@ -84,6 +79,7 @@ interface ApplicationDetailViewProps {
   offerRouteId: string | null;
   negotiations?: OfferNegotiationRow[];
   interviewNegotiations?: ApplicantNegotiationSchedule[];
+  companyName?: string | null;
 }
 
 function formatEmploymentType(raw: string | null | undefined): string {
@@ -97,13 +93,42 @@ function formatEmploymentType(raw: string | null | undefined): string {
     .replace(/\b\w/g, (ch) => ch.toUpperCase());
 }
 
+function formatWorkSetup(raw: string | null | undefined): string {
+  const val = String(raw ?? "").trim().toLowerCase();
+  if (!val) return "Onsite";
+  return val
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+function formatShortDate(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  try {
+    return new Date(iso).toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+  } catch {
+    return "—";
+  }
+}
+
+function formatConciseLocation(raw: string | null | undefined): string {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed) return "Cebu City";
+  return trimmed.split(/\s+[—–-]\s+/)[0]?.trim() || trimmed;
+}
+
 export default function ApplicationDetailView({
   application,
   interviews,
   activeContractOffer,
-  offerRouteId,
   interviewNegotiations = [],
+  companyName: companyNameProp,
 }: ApplicationDetailViewProps) {
+  const [isWithdrawOpen, setIsWithdrawOpen] = useState(false);
+
   const jobPosting = (
     application as unknown as {
       job_postings?: {
@@ -114,13 +139,31 @@ export default function ApplicationDetailView({
         salary_min?: number | null;
         salary_max?: number | null;
         currency?: string | null;
+        profiles?:
+          | { tenants?: { name?: string | null } | { name?: string | null }[] | null }
+          | { tenants?: { name?: string | null } | { name?: string | null }[] | null }[]
+          | null;
       } | null;
     }
   ).job_postings;
 
+  const creatorProfile = Array.isArray(jobPosting?.profiles)
+    ? jobPosting?.profiles[0]
+    : jobPosting?.profiles;
+  const creatorTenantName = Array.isArray(creatorProfile?.tenants)
+    ? creatorProfile?.tenants[0]?.name
+    : creatorProfile?.tenants?.name;
+
   const jobTitle = jobPosting?.title ?? "Job Application";
+  const resolvedCompanyName =
+    companyNameProp?.trim() ||
+    activeContractOffer?.company_name?.trim() ||
+    creatorTenantName?.trim() ||
+    null;
   const locationLabel = jobPosting?.location?.trim() || "Cebu City";
+  const conciseLocationLabel = formatConciseLocation(jobPosting?.location);
   const employmentTypeLabel = formatEmploymentType(jobPosting?.employment_type);
+  const workSetupLabel = formatWorkSetup(jobPosting?.work_setup);
 
   const rawStatus = String(application.status ?? "new").toLowerCase().trim();
   const normalizedOfferStatus = String(activeContractOffer?.status ?? "").toUpperCase();
@@ -151,16 +194,27 @@ export default function ApplicationDetailView({
 
   const currentStageIndex = visibleStages.findIndex((stage) => stage.key === currentStageKey);
   const activeIndex = currentStageIndex === -1 ? 0 : currentStageIndex;
+  const currentStage = visibleStages[activeIndex] ?? visibleStages[0];
 
-  const progressPercent = isHired
-    ? 100
-    : Math.min(Math.round(((activeIndex + 1) / visibleStages.length) * 100), 100);
+  const totalSteps = isRejected ? visibleStages.length : 5;
+  const currentStep = Math.min(activeIndex + 1, totalSteps);
+
+  const submittedDate = formatShortDate(
+    (application as unknown as { submitted_at?: string | null; created_at?: string | null })
+      .submitted_at ??
+      (application as unknown as { created_at?: string | null }).created_at
+  );
+
+  const displayScore = getDisplayMatchScore({
+    applied: true,
+    stored: (application as unknown as { match_score?: number | null }).match_score ?? null,
+  });
 
   const awaitingPanelistSchedule = interviews.find(
     (i) => i.status?.toLowerCase() === "awaiting_panelist_schedule"
   );
-  const upcomingInterview = interviews.find(
-    (i) => ["scheduled", "confirmed", "rescheduled"].includes(i.status?.toLowerCase() ?? "")
+  const upcomingInterview = interviews.find((i) =>
+    ["scheduled", "confirmed", "rescheduled"].includes(i.status?.toLowerCase() ?? "")
   );
   const pastInterviews = interviews.filter(
     (i) =>
@@ -170,7 +224,9 @@ export default function ApplicationDetailView({
   );
 
   const statusBadgeText = isRejected
-    ? "CLOSED"
+    ? rawStatus === "withdrawn"
+      ? "WITHDRAWN"
+      : "CLOSED"
     : isHired
       ? "HIRED"
       : currentStageKey === "offer"
@@ -209,9 +265,9 @@ export default function ApplicationDetailView({
     stageActions[currentStageKey] = (
       <Link
         href={upcomingInterview.video_room_url}
-        className="inline-flex items-center gap-1 rounded-full bg-[#1E1B4B] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#2a2666] transition-colors"
+        className="inline-flex items-center gap-1.5 rounded-xl bg-[#1E1B4B] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#2a2666] transition-colors"
       >
-        <Video className="h-3 w-3" />
+        <Video className="h-3.5 w-3.5" />
         <span>Join Interview</span>
       </Link>
     );
@@ -220,7 +276,7 @@ export default function ApplicationDetailView({
     stageActions.offer = (
       <Link
         href={`/applicant/offer/${encodeURIComponent(application.id)}`}
-        className="inline-flex items-center gap-1 rounded-full bg-[#1E1B4B] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#2a2666] transition-colors"
+        className="inline-flex items-center gap-1.5 rounded-xl bg-[#1E1B4B] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#2a2666] transition-colors"
       >
         <span>{isAlreadySignedOffer ? "View Offer" : "Review Offer"}</span>
       </Link>
@@ -230,316 +286,468 @@ export default function ApplicationDetailView({
     stageActions.hired = (
       <a
         href={`/api/applicant/activate-employee?applicationId=${encodeURIComponent(application.id)}`}
-        className="inline-flex items-center gap-1 rounded-full bg-[#1E1B4B] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#2a2666] transition-colors"
+        className="inline-flex items-center gap-1.5 rounded-xl bg-[#1E1B4B] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#2a2666] transition-colors"
       >
-        <span>Employee Portal</span>
+        <span>Go to Employee Portal</span>
       </a>
     );
   }
 
+  const metadataLine = [resolvedCompanyName, conciseLocationLabel, employmentTypeLabel]
+    .filter(Boolean)
+    .join(" · ");
+
+  const activeStageAction = currentStage ? stageActions[currentStage.key] : null;
+  const completedStages = visibleStages.slice(0, activeIndex);
+  const upcomingStages = visibleStages.slice(activeIndex + 1);
+  const canWithdraw = !isRejected && !isHired;
+
   return (
     <div className="w-full space-y-6 min-w-0">
+      {/* Midnight Indigo Hero Banner */}
       <PortalHeroBanner
-        eyebrow="Application Status"
-        title={jobTitle}
-        subtitle={
-          <span className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs sm:text-sm text-white/80">
+        allowWrap
+        topSlot={
+          <div className="flex items-center justify-between gap-3">
             <Link
               href="/applicant/applications"
-              className="inline-flex items-center gap-1.5 font-semibold text-indigo-200 transition-colors hover:text-white"
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold text-indigo-100 transition-colors hover:bg-white/20 hover:text-white"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               <span>Back to Applications</span>
             </Link>
-            <span className="inline-flex items-center gap-1.5">
-              <MapPin className="h-3.5 w-3.5 text-indigo-200 shrink-0" />
-              <span>{locationLabel}</span>
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <Briefcase className="h-3.5 w-3.5 text-indigo-200 shrink-0" />
-              <span>{employmentTypeLabel}</span>
-            </span>
-          </span>
-        }
-        badge={
-          <span
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider ${statusBadgeClasses}`}
-          >
-            {isHired ? (
-              <span className="h-1.5 w-1.5 rounded-full bg-indigo-200" />
-            ) : null}
-            {statusBadgeText}
-          </span>
-        }
-      />
-
-      {/* Application Track Pipeline Card */}
-      <WorkspaceCard variant="glass" className="p-5 sm:p-6 space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-base sm:text-lg font-bold text-[#1E1B4B]">
-              Application Track
-            </h2>
-            <p className="text-xs text-[#5B5896]">
-              Real-time status across each hiring milestone
-            </p>
-          </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#1E1B4B]/12 bg-[#ECEAF9] px-3 py-1 text-[11px] font-bold tracking-wider text-[#1E1B4B]">
-            <span className="relative flex h-2 w-2">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#4F46E5] opacity-75" />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-[#4F46E5]" />
-            </span>
-            LIVE TRACKING
-          </span>
-        </div>
-
-        <ApplicationPipelineTrack
-          status={application.status}
-          offerStatus={activeContractOffer?.status}
-          stageActions={stageActions}
-        />
-
-        {/* Active Offer Action Strip */}
-        {currentStageKey === "offer" && activeContractOffer && (
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-2xl border border-[#1E1B4B]/12 bg-[#ECEAF9]/70 p-4">
-            <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#1E1B4B] text-white">
-                <ClipboardCheck className="h-4 w-4" />
-              </div>
-              <div>
-                <p className="text-sm font-semibold text-[#1E1B4B]">
-                  Onboarding document package ready
-                </p>
-                <p className="text-xs text-[#5B5896]">
-                  {isAlreadySignedOffer
-                    ? "Your offer contract has been signed. You can review your copy anytime."
-                    : "Review your employment offer terms and complete digital signing."}
-                </p>
-              </div>
-            </div>
-            <Link
-              href={`/applicant/offer/${encodeURIComponent(application.id)}`}
-              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#1E1B4B] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#2a2666]"
+            <span
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold uppercase tracking-wider ${statusBadgeClasses}`}
             >
-              {isAlreadySignedOffer ? "View Signed Offer" : "View Offer"}
-            </Link>
+              {isHired ? <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" /> : null}
+              {statusBadgeText}
+            </span>
           </div>
-        )}
-      </WorkspaceCard>
+        }
+        title={jobTitle}
+        subtitle={
+          <p className="text-sm text-indigo-100/85 line-clamp-1 leading-relaxed">
+            {metadataLine}
+          </p>
+        }
+      >
+        <div className="pt-1">
+          <div className="flex items-center justify-between gap-2 text-xs font-medium text-indigo-200">
+            <span>
+              Stage {currentStep} of {totalSteps} · {currentStage?.label ?? "New & Screening"}
+            </span>
+          </div>
+          <div
+            className="mt-2 grid gap-1.5"
+            style={{ gridTemplateColumns: `repeat(${totalSteps}, minmax(0, 1fr))` }}
+          >
+            {Array.from({ length: totalSteps }, (_, idx) => {
+              const isFilled = idx <= activeIndex;
+              return (
+                <div
+                  key={idx}
+                  className={`h-1.5 rounded-full transition-colors ${
+                    isFilled
+                      ? isRejected && idx === activeIndex
+                        ? "bg-rose-400"
+                        : "bg-indigo-500"
+                      : "bg-white/15"
+                  }`}
+                />
+              );
+            })}
+          </div>
+        </div>
+      </PortalHeroBanner>
 
-      {/* Balanced 2-Column Lower Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Interview History (7 cols) */}
-        <WorkspaceCard id="interview-section" variant="glass" className="lg:col-span-7 p-5 sm:p-6 flex flex-col scroll-mt-24">
-          <h3 className="text-base sm:text-lg font-bold text-[#1E1B4B] mb-5">
-            Interview History
-          </h3>
-
-          {interviewNegotiations.length > 0 ? (
-            <div className="mb-4 [&>div]:mb-0">
-              <ApplicantNegotiationCard schedules={interviewNegotiations} />
-            </div>
-          ) : null}
-
-          {upcomingInterview ? (
-            <WorkspaceCard variant="inset" className="overflow-hidden">
-              <div className="p-5 space-y-4">
-                <div className="flex justify-between items-start gap-3">
-                  <h4 className="font-semibold text-[#1E1B4B] text-base">
-                    {formatInterviewType(upcomingInterview.interview_type)}
-                  </h4>
-                  <span className="shrink-0 bg-amber-100 text-amber-800 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider">
-                    Scheduled
+      {/* 2-Column Desktop / Stacked Mobile Layout */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pb-24 md:pb-8 items-start">
+        {/* Left / Main Column: Application Pipeline + Interview History */}
+        <div className="lg:col-span-2 space-y-6 min-w-0">
+          <WorkspaceCard variant="glass" className="p-5 sm:p-6 space-y-5">
+            <CardHeader
+              title={
+                <span className="text-base sm:text-lg font-bold normal-case tracking-tight text-slate-900">
+                  Application Pipeline
+                </span>
+              }
+              action={
+                <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-indigo-200/80 bg-indigo-50 px-3 py-1 text-[11px] font-semibold text-[#4F46E5]">
+                  <span className="relative flex h-2 w-2">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#4F46E5] opacity-75" />
+                    <span className="relative inline-flex h-2 w-2 rounded-full bg-[#4F46E5]" />
                   </span>
-                </div>
+                  Live Tracking
+                </span>
+              }
+            />
 
-                <div className="flex items-center gap-2 text-[#5B5896] text-xs sm:text-sm font-medium">
-                  <Calendar className="h-4 w-4 text-[#1E1B4B] shrink-0" />
-                  <span>
-                    {formatDateTime(
-                      upcomingInterview.scheduled_at,
-                      upcomingInterview.timezone ?? "Asia/Manila"
-                    )}{" "}
-                    (PHT)
-                  </span>
-                </div>
-
-                <div className="bg-amber-50 border border-amber-200/80 p-3 rounded-xl flex items-start gap-2.5">
-                  <Info className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
-                  <p className="text-xs text-amber-900 leading-relaxed">
-                    {upcomingInterview.location_notes ??
-                      "Room opens 10 minutes before the scheduled start time."}
-                  </p>
-                </div>
-
-                {upcomingInterview.video_room_url && !isPastConfirmedInterview(upcomingInterview) ? (
-                  <Link
-                    href={upcomingInterview.video_room_url}
-                    className="w-full flex items-center justify-center gap-2 bg-[#1E1B4B] text-white py-2.5 rounded-xl font-semibold hover:bg-[#2a2666] transition-colors shadow-xs text-sm"
-                  >
-                    <Video className="h-4 w-4" />
-                    <span>Join Interview Room</span>
-                  </Link>
-                ) : isPastConfirmedInterview(upcomingInterview) ? (
-                  <div className="w-full text-center text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 p-3 rounded-xl">
-                    This interview session has ended
-                  </div>
-                ) : (
-                  <div className="w-full text-center text-xs text-[#5B5896] bg-white border border-[#1E1B4B]/10 p-3 rounded-xl">
-                    Meeting room access link pending generation
-                  </div>
-                )}
-              </div>
-
-              <div className="bg-white border-t border-[#1E1B4B]/[0.06] px-5 py-3 flex justify-between items-center text-[#5B5896] text-[11px] font-semibold">
-                <div className="flex items-center gap-1.5 uppercase tracking-wider">
-                  <Globe className="h-3.5 w-3.5" />
-                  <span>{upcomingInterview.timezone ?? "Asia/Manila"}</span>
-                </div>
-                <span className="text-[#1E1B4B]">Confirmed Slot</span>
-              </div>
-            </WorkspaceCard>
-          ) : interviewNegotiations.length > 0 ? null : awaitingPanelistSchedule || currentStageKey === "technical_interview" ? (
-            <div className="flex-1 flex flex-col items-center justify-center border border-dashed border-amber-300 bg-amber-50/50 p-8 text-center rounded-2xl">
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-100 text-amber-800 mb-3">
-                <Calendar className="h-5 w-5" />
-              </div>
-              <p className="text-sm font-bold text-[#1E1B4B]">
-                Awaiting Technical Interview Schedule from Hiring Team
-              </p>
-              <p className="mt-1 text-xs text-[#5B5896] max-w-sm">
-                Our technical panelist is confirming a conflict-free time slot. You&apos;ll receive a notification with your confirmed PHT schedule and interview room link.
-              </p>
-            </div>
-          ) : (
-            <WorkspaceCard variant="inset" className="flex-1 flex flex-col items-center justify-center border-dashed p-8 text-center">
-              <WorkspaceIconBadge tone="indigo" className="mb-3 h-11 w-11">
-                <Calendar className="h-5 w-5" />
-              </WorkspaceIconBadge>
-              <p className="text-sm font-semibold text-[#1E1B4B]">
-                No active interview scheduled
-              </p>
-              <p className="mt-1 text-xs text-[#5B5896] max-w-xs">
-                When the hiring team schedules an interview, meeting details and join links will appear here.
-              </p>
-            </WorkspaceCard>
-          )}
-
-          {pastInterviews.length > 0 && (
-            <div className="mt-6 pt-5 border-t border-[#1E1B4B]/[0.08]">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-[#5B5896] mb-3">
-                Previous Interviews
-              </p>
-              <div className="divide-y divide-[#1E1B4B]/[0.06]">
-                {pastInterviews.map((past) => (
-                  <div
-                    key={past.id}
-                    className="flex items-center justify-between py-3 first:pt-0 last:pb-0"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-8 h-8 rounded-lg bg-[#ECEAF9] flex items-center justify-center text-[#1E1B4B] shrink-0">
-                        {past.interview_type?.toLowerCase().includes("call") ? (
-                          <Phone className="h-4 w-4" />
-                        ) : (
-                          <Video className="h-4 w-4" />
-                        )}
+            <div className="space-y-4">
+              {/* Completed Stages (above active callout, if any) */}
+              {completedStages.length > 0 && (
+                <div className="space-y-0">
+                  {completedStages.map((stage) => (
+                    <div key={stage.key} className="relative flex items-start gap-3.5 pb-5">
+                      <div
+                        aria-hidden="true"
+                        className="absolute left-4 top-8 bottom-0 w-0.5 bg-indigo-200"
+                      />
+                      <div className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#4F46E5] text-white shadow-xs">
+                        <Check className="h-4 w-4" />
                       </div>
-                      <div className="min-w-0">
-                        <p className="font-semibold text-[#1E1B4B] text-sm truncate">
-                          {formatInterviewType(past.interview_type)}
-                        </p>
-                        <p className="text-[11px] text-[#5B5896] font-medium">
-                          {past.scheduled_at
-                            ? new Date(past.scheduled_at).toLocaleDateString("en-US", {
-                                month: "short",
-                                day: "numeric",
-                                year: "numeric",
-                              })
-                            : ""}
-                        </p>
+                      <div className="min-w-0 flex-1 pt-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-sm font-semibold text-[#1E1B4B]">{stage.label}</p>
+                          <span className="shrink-0 rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#4F46E5]">
+                            Completed
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-500">{stage.shortSubtext}</p>
                       </div>
                     </div>
-                    <span
-                      className={`shrink-0 text-xs font-semibold px-2.5 py-0.5 rounded-full ${
-                        String(past.status ?? "").includes("Superseded")
-                          ? "bg-amber-100 text-amber-800"
-                          : String(past.status ?? "").toLowerCase() === "cancelled"
-                          ? "bg-rose-100 text-rose-700"
-                          : "text-[#1E1B4B] bg-[#ECEAF9]"
+                  ))}
+                </div>
+              )}
+
+              {/* Highlighted Active Stage Callout */}
+              {currentStage && (
+                <div
+                  className={`rounded-2xl border p-4 sm:p-5 ${
+                    isRejected
+                      ? "border-rose-200/80 bg-rose-50/70"
+                      : "border-indigo-200/80 bg-indigo-50/70"
+                  }`}
+                >
+                  <div className="flex items-start gap-3.5">
+                    <div
+                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white shadow-xs ${
+                        isRejected ? "bg-rose-600" : "bg-[#4F46E5]"
                       }`}
                     >
-                      {String(past.status ?? "").includes("Superseded") ||
-                      ["Completed", "Cancelled", "No Show"].includes(String(past.status ?? ""))
-                        ? past.status
-                        : formatInterviewStatus(past.status)}
-                    </span>
+                      {isRejected ? (
+                        <XCircle className="h-5 w-5" />
+                      ) : (
+                        <currentStage.icon className="h-5 w-5" />
+                      )}
+                    </div>
+
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex items-start justify-between gap-3">
+                        <h3 className="text-sm sm:text-base font-bold text-[#1E1B4B] leading-snug">
+                          {currentStage.label}
+                        </h3>
+                        <span
+                          className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white ${
+                            isRejected ? "bg-rose-600" : "bg-[#1E1B4B]"
+                          }`}
+                        >
+                          {isRejected ? "CLOSED" : "ACTIVE"}
+                        </span>
+                      </div>
+
+                      <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                        {isRejected
+                          ? "This application process has concluded."
+                          : currentStage.key === "new_screening"
+                            ? "Your application is under review by the hiring team."
+                            : currentStage.subtext}
+                      </p>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                          <Calendar className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                          <span>Applied {submittedDate}</span>
+                        </span>
+                        {activeStageAction ? <div>{activeStageAction}</div> : null}
+                      </div>
+                    </div>
                   </div>
-                ))}
+                </div>
+              )}
+
+              {/* Upcoming Milestones: Strictly Neutral Slate/Gray */}
+              {upcomingStages.length > 0 && (
+                <div className="pt-1">
+                  {upcomingStages.map((stage, idx) => {
+                    const Icon = stage.icon;
+                    const isLast = idx === upcomingStages.length - 1;
+                    const isImmediateNext = idx === 0;
+
+                    return (
+                      <div
+                        key={stage.key}
+                        className={`relative flex items-start gap-3.5 ${isLast ? "pb-0" : "pb-5"}`}
+                      >
+                        {!isLast && (
+                          <div
+                            aria-hidden="true"
+                            className="absolute left-[17px] top-9 bottom-0 w-0.5 bg-slate-200"
+                          />
+                        )}
+                        <div className="relative z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 border-slate-200 bg-white text-slate-400">
+                          <Icon className="h-4 w-4" />
+                        </div>
+                        <div className="min-w-0 flex-1 pt-0.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-sm font-semibold text-slate-600">{stage.label}</p>
+                            {isImmediateNext && (
+                              <span className="hidden sm:inline-flex shrink-0 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-500">
+                                Upcoming
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 text-xs text-slate-400">{stage.shortSubtext}</p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Active Offer Action Strip */}
+            {currentStageKey === "offer" && activeContractOffer && (
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-2xl border border-indigo-200/80 bg-indigo-50/70 p-4">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#4F46E5] text-white">
+                    <ClipboardCheck className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-semibold text-[#1E1B4B]">
+                      Onboarding document package ready
+                    </p>
+                    <p className="text-xs text-slate-600">
+                      {isAlreadySignedOffer
+                        ? "Your offer contract has been signed. You can review your copy anytime."
+                        : "Review your employment offer terms and complete digital signing."}
+                    </p>
+                  </div>
+                </div>
+                <Link
+                  href={`/applicant/offer/${encodeURIComponent(application.id)}`}
+                  className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#1E1B4B] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#2a2666]"
+                >
+                  {isAlreadySignedOffer ? "View Signed Offer" : "View Offer"}
+                </Link>
               </div>
-            </div>
-          )}
-        </WorkspaceCard>
+            )}
+          </WorkspaceCard>
 
-        {/* Compact Application Progress Card (5 cols) */}
-        <WorkspaceCard variant="glass" className="lg:col-span-5 p-5 space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <WorkspaceIconBadge tone="indigo">
-                <Rocket className="h-5 w-5" />
-              </WorkspaceIconBadge>
-              <h3 className="font-bold text-base text-[#1E1B4B]">
-                Application Progress
-              </h3>
+          {/* Interview History & Active Negotiations (shown when relevant or active) */}
+          {(interviewNegotiations.length > 0 ||
+            upcomingInterview ||
+            pastInterviews.length > 0 ||
+            awaitingPanelistSchedule ||
+            currentStageKey === "technical_interview") && (
+            <WorkspaceCard
+              id="interview-section"
+              variant="glass"
+              className="p-5 sm:p-6 flex flex-col scroll-mt-24"
+            >
+              <h3 className="text-base font-bold text-[#1E1B4B] mb-4">Interview History</h3>
+
+              {interviewNegotiations.length > 0 ? (
+                <div className="mb-4 [&>div]:mb-0">
+                  <ApplicantNegotiationCard schedules={interviewNegotiations} />
+                </div>
+              ) : null}
+
+              {upcomingInterview ? (
+                <WorkspaceCard variant="inset" className="overflow-hidden">
+                  <div className="p-5 space-y-4">
+                    <div className="flex justify-between items-start gap-3">
+                      <h4 className="font-semibold text-[#1E1B4B] text-base">
+                        {formatInterviewType(upcomingInterview.interview_type)}
+                      </h4>
+                      <span className="shrink-0 bg-amber-100 text-amber-800 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider">
+                        Scheduled
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2 text-[#5B5896] text-xs sm:text-sm font-medium">
+                      <Calendar className="h-4 w-4 text-[#1E1B4B] shrink-0" />
+                      <span>
+                        {formatDateTime(
+                          upcomingInterview.scheduled_at,
+                          upcomingInterview.timezone ?? "Asia/Manila"
+                        )}{" "}
+                        (PHT)
+                      </span>
+                    </div>
+
+                    <div className="bg-amber-50 border border-amber-200/80 p-3 rounded-xl flex items-start gap-2.5">
+                      <Info className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
+                      <p className="text-xs text-amber-900 leading-relaxed">
+                        {upcomingInterview.location_notes ??
+                          "Room opens 10 minutes before the scheduled start time."}
+                      </p>
+                    </div>
+
+                    {upcomingInterview.video_room_url &&
+                    !isPastConfirmedInterview(upcomingInterview) ? (
+                      <Link
+                        href={upcomingInterview.video_room_url}
+                        className="w-full flex items-center justify-center gap-2 bg-[#1E1B4B] text-white py-2.5 rounded-xl font-semibold hover:bg-[#2a2666] transition-colors shadow-xs text-sm"
+                      >
+                        <Video className="h-4 w-4" />
+                        <span>Join Interview Room</span>
+                      </Link>
+                    ) : isPastConfirmedInterview(upcomingInterview) ? (
+                      <div className="w-full text-center text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 p-3 rounded-xl">
+                        This interview session has ended
+                      </div>
+                    ) : (
+                      <div className="w-full text-center text-xs text-[#5B5896] bg-white border border-[#1E1B4B]/10 p-3 rounded-xl">
+                        Meeting room access link pending generation
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="bg-white border-t border-[#1E1B4B]/[0.06] px-5 py-3 flex justify-between items-center text-[#5B5896] text-[11px] font-semibold">
+                    <div className="flex items-center gap-1.5 uppercase tracking-wider">
+                      <Globe className="h-3.5 w-3.5" />
+                      <span>{upcomingInterview.timezone ?? "Asia/Manila"}</span>
+                    </div>
+                    <span className="text-[#1E1B4B]">Confirmed Slot</span>
+                  </div>
+                </WorkspaceCard>
+              ) : interviewNegotiations.length > 0 ? null : awaitingPanelistSchedule ||
+                currentStageKey === "technical_interview" ? (
+                <div className="flex-1 flex flex-col items-center justify-center border border-dashed border-amber-300 bg-amber-50/50 p-6 text-center rounded-2xl">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-100 text-amber-800 mb-3">
+                    <Calendar className="h-5 w-5" />
+                  </div>
+                  <p className="text-sm font-bold text-[#1E1B4B]">
+                    Awaiting Technical Interview Schedule from Hiring Team
+                  </p>
+                  <p className="mt-1 text-xs text-[#5B5896] max-w-sm">
+                    Our technical panelist is confirming a conflict-free time slot. You&apos;ll
+                    receive a notification with your confirmed PHT schedule and interview room link.
+                  </p>
+                </div>
+              ) : null}
+
+              {pastInterviews.length > 0 && (
+                <div className="mt-5 pt-4 border-t border-[#1E1B4B]/[0.08]">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#5B5896] mb-3">
+                    Previous Interviews
+                  </p>
+                  <div className="divide-y divide-[#1E1B4B]/[0.06]">
+                    {pastInterviews.map((past) => (
+                      <div
+                        key={past.id}
+                        className="flex items-center justify-between py-3 first:pt-0 last:pb-0"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <WorkspaceIconBadge tone="indigo" className="h-8 w-8 rounded-lg">
+                            {past.interview_type?.toLowerCase().includes("call") ? (
+                              <Phone className="h-4 w-4" />
+                            ) : (
+                              <Video className="h-4 w-4" />
+                            )}
+                          </WorkspaceIconBadge>
+                          <div className="min-w-0">
+                            <p className="font-semibold text-[#1E1B4B] text-sm truncate">
+                              {formatInterviewType(past.interview_type)}
+                            </p>
+                            <p className="text-[11px] text-[#5B5896] font-medium">
+                              {past.scheduled_at ? formatShortDate(past.scheduled_at) : ""}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={`shrink-0 text-xs font-semibold px-2.5 py-0.5 rounded-full ${
+                            String(past.status ?? "").includes("Superseded")
+                              ? "bg-amber-100 text-amber-800"
+                              : String(past.status ?? "").toLowerCase() === "cancelled"
+                                ? "bg-rose-100 text-rose-700"
+                                : "text-[#1E1B4B] bg-[#ECEAF9]"
+                          }`}
+                        >
+                          {String(past.status ?? "").includes("Superseded") ||
+                          ["Completed", "Cancelled", "No Show"].includes(String(past.status ?? ""))
+                            ? past.status
+                            : formatInterviewStatus(past.status)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </WorkspaceCard>
+          )}
+        </div>
+
+        {/* Right Column: Application Summary */}
+        <aside className="lg:col-span-1 rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6 h-fit space-y-4">
+          <h2 className="text-base font-bold text-[#1E1B4B]">Application Summary</h2>
+
+          <div className="space-y-3">
+            {displayScore.value !== null && (
+              <div className="flex items-center justify-between gap-3 text-sm">
+                <span className="text-slate-500">Match Score</span>
+                <span className="inline-flex shrink-0 items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
+                  {displayScore.value}% match
+                </span>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-3 text-sm">
+              <span className="shrink-0 text-slate-500">Role</span>
+              <span className="min-w-0 truncate text-right font-medium text-slate-900">
+                {jobTitle}
+              </span>
             </div>
-            <span className="rounded-full border border-[#1E1B4B]/12 bg-[#ECEAF9] px-2.5 py-0.5 text-xs font-bold text-[#1E1B4B]">
-              {progressPercent}%
-            </span>
+
+            {resolvedCompanyName && (
+              <div className="flex items-center justify-between gap-3 text-sm">
+                <span className="shrink-0 text-slate-500">Company</span>
+                <span className="min-w-0 truncate text-right font-medium text-slate-900">
+                  {resolvedCompanyName}
+                </span>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-3 text-sm">
+              <span className="shrink-0 text-slate-500">Location</span>
+              <span className="min-w-0 truncate text-right font-medium text-slate-900">
+                {locationLabel}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 text-sm">
+              <span className="shrink-0 text-slate-500">Work Setup</span>
+              <span className="min-w-0 truncate text-right font-medium text-slate-900">
+                {workSetupLabel} · {employmentTypeLabel}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 text-sm">
+              <span className="shrink-0 text-slate-500">Submitted</span>
+              <span className="shrink-0 font-medium text-slate-900">{submittedDate}</span>
+            </div>
           </div>
 
-          <p className="text-xs sm:text-sm text-[#5B5896] leading-snug">
-            {isRejected
-              ? "This application process has concluded."
-              : isHired
-                ? "Congratulations! Your hire has been confirmed. Open your Employee Portal to get started."
-                : currentStageKey === "offer"
-                  ? "You have reached the final stage! Complete outstanding document submissions to finalize."
-                  : `You are ${progressPercent}% of the way through the hiring pipeline.`}
-          </p>
-
-          <div className="w-full h-2 bg-[#ECEAF9] rounded-full overflow-hidden">
-            <div
-              className={`h-full rounded-full transition-all duration-500 ease-out ${
-                isRejected ? "bg-rose-500" : "bg-[#1E1B4B]"
-              }`}
-              style={{ width: `${progressPercent}%` }}
-            />
-          </div>
-
-          {isHired ? (
-            <a
-              href={`/api/applicant/activate-employee?applicationId=${encodeURIComponent(application.id)}`}
-              className="block w-full text-center bg-[#1E1B4B] text-white font-semibold py-2.5 px-4 rounded-xl text-sm hover:bg-[#2a2666] active:scale-[0.98] transition-all"
-            >
-              Go to Employee Portal
-            </a>
-          ) : !isRejected && (activeContractOffer || offerRouteId) ? (
-            <Link
-              href={`/applicant/offer/${encodeURIComponent(offerRouteId ?? application.id)}/sign`}
-              className="block w-full text-center bg-[#1E1B4B] text-white font-semibold py-2.5 px-4 rounded-xl text-sm hover:bg-[#2a2666] active:scale-[0.98] transition-all"
-            >
-              Complete Setup
-            </Link>
-          ) : (
-            <button
-              type="button"
-              disabled={isRejected}
-              className="w-full bg-[#1E1B4B] text-white font-semibold py-2.5 px-4 rounded-xl text-sm hover:bg-[#2a2666] active:scale-[0.98] transition-all disabled:opacity-40 disabled:scale-100"
-            >
-              {isRejected ? "Pipeline Closed" : "Complete Setup"}
-            </button>
+          {canWithdraw && (
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={() => setIsWithdrawOpen(true)}
+                className="w-full rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 font-semibold py-2.5 text-sm transition-colors cursor-pointer"
+              >
+                Withdraw Application
+              </button>
+            </div>
           )}
-        </WorkspaceCard>
+        </aside>
       </div>
+
+      <WithdrawModal
+        isOpen={isWithdrawOpen}
+        onClose={() => setIsWithdrawOpen(false)}
+        applicationId={application.id}
+        jobTitle={jobTitle}
+      />
     </div>
   );
 }
