@@ -5,6 +5,7 @@ import PageContainer from "@/components/ui/page-container";
 import EmployeeProfileView from "./_components/EmployeeProfileView";
 import { getJobPostingPositionForProfile } from "@/lib/employee-position-server";
 import { resolveEmployeeSourceOfTruth } from "@/lib/work-arrangement";
+import { computeUserInitials, resolveUserDisplayName } from "@/lib/user-display";
 import type { Profile, OfficeBranch, Employee, Department } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -115,12 +116,33 @@ export default async function EmployeeProfilePage() {
     remoteResidence,
   });
 
+  const rawMetadata = ((user as { raw_user_meta_data?: Record<string, unknown> }).raw_user_meta_data ?? {}) as Record<string, unknown>;
+  const userMeta = (user.user_metadata ?? {}) as Record<string, unknown>;
+  const primaryIdentity = {
+    firstName: profile?.first_name ?? null,
+    lastName: profile?.last_name ?? null,
+    fullName: (profile as { full_name?: string | null } | null)?.full_name ?? null,
+    email: profile?.email ?? user.email ?? null,
+  };
+  const fallbackIdentity = {
+    firstName: (userMeta.first_name ?? rawMetadata.first_name) as string | null | undefined,
+    lastName: (userMeta.last_name ?? rawMetadata.last_name) as string | null | undefined,
+    fullName: (userMeta.full_name ?? rawMetadata.full_name ?? userMeta.name ?? rawMetadata.name) as string | null | undefined,
+    email: user.email ?? null,
+  };
+  const displayName = resolveUserDisplayName(primaryIdentity, fallbackIdentity);
+  const userInitials = computeUserInitials(primaryIdentity, fallbackIdentity);
+  const displayEmail = profile?.email ?? user.email ?? "";
+
   return (
     <PageContainer>
       <div className="w-full min-w-0 flex flex-col">
         <EmployeeProfileView
           profile={profile ?? null}
           employee={empTyped}
+          displayName={displayName}
+          userInitials={userInitials}
+          displayEmail={displayEmail}
           remoteResidence={remoteResidence}
           officeBranch={officeBranch}
           linkedJobTitle={linkedJob?.title ?? null}

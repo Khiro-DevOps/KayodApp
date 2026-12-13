@@ -37,7 +37,7 @@ export function PortalHeroBanner({
         <div
           className={`flex justify-between gap-3 sm:gap-4 ${
             keepBadgeRightOnMobile
-              ? "flex-row items-center"
+              ? "flex-row items-start"
               : "flex-col sm:flex-row sm:items-center"
           }`}
         >

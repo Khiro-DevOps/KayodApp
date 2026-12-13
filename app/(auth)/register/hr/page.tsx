@@ -22,7 +22,7 @@ export default async function HrRegisterPage({
   const initialMode = rawMode === "invite" ? "invite" : "create";
 
   return (
-    <div className="fixed inset-0 flex h-screen w-full items-center justify-center overflow-hidden bg-[#F5F6FB] p-6">
+    <div className="relative flex min-h-[calc(100dvh-3rem)] w-full flex-col items-center justify-start overflow-y-auto pb-[calc(2rem+env(safe-area-inset-bottom))] lg:justify-center lg:py-4">
       <HrRegisterFormClient
         inviteToken={inviteToken}
         inviteValidation={inviteValidation}

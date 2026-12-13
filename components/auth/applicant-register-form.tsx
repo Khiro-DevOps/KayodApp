@@ -132,19 +132,19 @@ export default function ApplicantRegisterForm({
   const displayedError = stepError || state.error || error;
 
   return (
-    <div className="relative z-10 grid w-full max-w-5xl grid-cols-1 overflow-hidden rounded-[24px] border border-[#1E1B4B]/10 bg-white shadow-[0_20px_50px_rgba(30,27,75,0.08)] lg:h-[680px] lg:grid-cols-12">
-      {/* Left White Column: Fixed non-scrolling split layout */}
-      <div className="flex h-full flex-col justify-between bg-white p-6 sm:p-8 lg:col-span-6 lg:p-9">
-        {/* Pinned Top Header */}
-        <div className="shrink-0 space-y-4">
-          <div className="flex items-center justify-between gap-2">
+    <div className="relative z-10 grid w-full max-w-5xl grid-cols-1 overflow-hidden rounded-[24px] border border-[#1E1B4B]/10 bg-white shadow-[0_20px_50px_rgba(30,27,75,0.08)] lg:min-h-[660px] lg:grid-cols-12">
+      {/* Left White Column */}
+      <div className="flex flex-col justify-between bg-white p-5 sm:p-8 lg:col-span-6 lg:p-9 min-w-0">
+        {/* Header */}
+        <div className="shrink-0 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <Link
               href="/"
               className="inline-flex min-h-[40px] items-center transition-opacity hover:opacity-90"
             >
               <KayodLogo variant="onLight" size="md" />
             </Link>
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               <span className="inline-flex items-center rounded-full border border-[#1E1B4B]/10 bg-[#F5F6FB] px-3 py-1 text-[11px] font-bold text-[#1E1B4B]">
                 Step {step} of 2
               </span>
@@ -158,10 +158,10 @@ export default function ApplicantRegisterForm({
           </div>
 
           <div>
-            <h1 className="font-[family-name:var(--font-poppins)] text-2xl font-bold tracking-tight text-[#1E1B4B]">
+            <h1 className="font-[family-name:var(--font-poppins)] text-xl sm:text-2xl font-bold tracking-tight text-[#1E1B4B]">
               Create Applicant Account
             </h1>
-            <p className="mt-0.5 text-sm text-[#4E4B73]">
+            <p className="mt-0.5 text-xs sm:text-sm text-[#4E4B73]">
               {step === 1
                 ? "Step 1: Set up your account credentials and resume."
                 : "Step 2: Complete your personal and address details."}
@@ -169,8 +169,8 @@ export default function ApplicantRegisterForm({
           </div>
         </div>
 
-        {/* Middle Form Body (Fixed height, zero internal scroll) */}
-        <div className="my-auto py-3">
+        {/* Middle Form Body */}
+        <div className="my-auto py-4">
           {displayedError ? (
             <div
               role="alert"
@@ -577,9 +577,9 @@ export default function ApplicantRegisterForm({
           </form>
         </div>
 
-        {/* Pinned Footer */}
-        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[#1E1B4B]/8 pt-4 text-[11.5px] text-[#4E4B73]">
-          <span className="whitespace-nowrap">
+        {/* Footer */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[#1E1B4B]/8 pt-4 text-[11.5px] text-[#4E4B73]">
+          <span>
             Already have an account?{" "}
             <Link
               href={loginHref}
@@ -590,7 +590,7 @@ export default function ApplicantRegisterForm({
           </span>
           <Link
             href="/register/hr"
-            className="whitespace-nowrap font-semibold text-[#5B5896] hover:text-[#1E1B4B] hover:underline"
+            className="font-semibold text-[#5B5896] hover:text-[#1E1B4B] hover:underline"
           >
             Hiring for a company? HR Setup →
           </Link>

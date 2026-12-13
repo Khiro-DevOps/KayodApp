@@ -15,7 +15,7 @@ export default function LoginPage() {
   return (
     <Suspense>
       <AuthOrbitalRings />
-      <div className="relative z-10 flex min-h-[calc(100vh-3rem)] items-center justify-center py-4 sm:py-8">
+      <div className="relative z-10 flex min-h-[calc(100dvh-3rem)] items-center justify-center py-4 sm:py-8">
         <LoginForm />
       </div>
     </Suspense>

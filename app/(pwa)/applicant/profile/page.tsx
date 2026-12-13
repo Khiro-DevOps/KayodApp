@@ -11,6 +11,7 @@ import PageContainer from "@/components/ui/page-container";
 import { PwaSignOutButton } from "@/components/layout/pwa-shell";
 import Link from "next/link";
 import { roleLabel, isCandidateRole } from "@/lib/roles";
+import { computeUserInitials, resolveUserDisplayName } from "@/lib/user-display";
 import ProfileDetailsForm from "./profile-details-form";
 import { ArrowRight, FileText, UserCheck } from "lucide-react";
 import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
@@ -144,9 +145,20 @@ export default async function ProfilePage() {
   }
 
   const displayEmail = profile?.email || user.email || "No email";
-  const profileName = `${resolvedProfile?.first_name?.trim() || ""} ${resolvedProfile?.last_name?.trim() || ""}`.trim();
-  const metadataName = deriveMetadataName(metadata, rawMetadata, user.email);
-  const displayName = profileName || metadataName || displayEmail.split("@")[0] || "Unknown User";
+  const primaryIdentity = {
+    firstName: resolvedProfile?.first_name ?? null,
+    lastName: resolvedProfile?.last_name ?? null,
+    fullName: (resolvedProfile as { full_name?: string | null } | null)?.full_name ?? null,
+    email: displayEmail,
+  };
+  const fallbackIdentity = {
+    firstName: normalizeName(metadata.first_name ?? rawMetadata.first_name),
+    lastName: normalizeName(metadata.last_name ?? rawMetadata.last_name),
+    fullName: deriveMetadataName(metadata, rawMetadata, user.email),
+    email: user.email ?? null,
+  };
+  const displayName = resolveUserDisplayName(primaryIdentity, fallbackIdentity);
+  const userInitials = computeUserInitials(primaryIdentity, fallbackIdentity);
   const displayPhone = resolvedProfile?.phone || authPhone || "No phone number";
 
   const effective = routing.role;
@@ -162,23 +174,48 @@ export default async function ProfilePage() {
     <PageContainer>
       <div className="w-full min-w-0 space-y-6">
         <PortalHeroBanner
+          eyebrow="Applicant Profile"
           title={displayName}
-          subtitle={displayEmail}
           keepBadgeRightOnMobile
+          className="px-4 py-6 sm:px-6 sm:py-8"
           avatar={
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-white/20 bg-white/15 text-lg font-bold text-white sm:h-14 sm:w-14 sm:text-xl">
-              {displayName.charAt(0).toUpperCase() || "?"}
-            </div>
+            resolvedProfile?.avatar_url ? (
+              <img
+                src={resolvedProfile.avatar_url}
+                alt={displayName}
+                className="h-12 w-12 shrink-0 rounded-full border border-white/25 object-cover sm:h-14 sm:w-14"
+              />
+            ) : (
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-white/25 bg-white/15 text-base font-extrabold text-white sm:h-14 sm:w-14 sm:text-lg">
+                {userInitials}
+              </div>
+            )
           }
           badge={
-            <div className="flex flex-col items-end gap-2">
-              <span className="inline-flex w-fit shrink-0 whitespace-nowrap items-center rounded-full border border-white/20 bg-white/15 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-white sm:px-3.5 sm:text-xs">
+            <PwaSignOutButton variant="banner" className="whitespace-nowrap shrink-0" />
+          }
+        >
+          <div className="space-y-2.5 border-t border-white/10 pt-3.5">
+            <p className="text-sm font-medium leading-snug text-indigo-100/95 break-words">
+              {displayEmail}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold capitalize text-white">
                 {roleLabel(effective)}
               </span>
-              <PwaSignOutButton variant="banner" className="whitespace-nowrap" />
+              {resolvedProfile?.work_setup ? (
+                <span className="inline-flex items-center rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold capitalize text-indigo-100">
+                  Preferred: {resolvedProfile.work_setup.replace(/_/g, " ")}
+                </span>
+              ) : null}
+              {displayPhone && displayPhone !== "No phone number" ? (
+                <span className="inline-flex items-center rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-indigo-100">
+                  {displayPhone}
+                </span>
+              ) : null}
             </div>
-          }
-        />
+          </div>
+        </PortalHeroBanner>
 
         {/* Responsive Equal-Size 2-Column Desktop Layout */}
         <div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-2 items-stretch min-w-0">

@@ -9,11 +9,15 @@ import { WorkspaceCard } from "@/components/hr/WorkspaceCard";
 import { PortalHeroBanner } from "@/components/pwa/PortalHeroBanner";
 import { PwaSignOutButton } from "@/components/layout/pwa-shell";
 import { resolveEmployeeSourceOfTruth } from "@/lib/work-arrangement";
+import { computeUserInitials, resolveUserDisplayName } from "@/lib/user-display";
 import WfhResidenceCard from "./WfhResidenceCard";
 
 interface EmployeeProfileViewProps {
   profile: (Profile & { emergency_contact?: string | null; bio?: string | null }) | null;
   employee: (Employee & { departments?: Department | null; office_branches?: OfficeBranch | OfficeBranch[] | null }) | null;
+  displayName?: string;
+  userInitials?: string;
+  displayEmail?: string;
   remoteResidence: EmployeeRemoteResidence | null;
   officeBranch?: OfficeBranch | null;
   linkedJobTitle?: string | null;
@@ -50,6 +54,9 @@ function formatTime12h(timeStr?: string | null) {
 export default function EmployeeProfileView({
   profile,
   employee,
+  displayName: displayNameProp,
+  userInitials: userInitialsProp,
+  displayEmail: displayEmailProp,
   remoteResidence,
   officeBranch,
   linkedJobTitle,
@@ -137,25 +144,65 @@ export default function EmployeeProfileView({
       ? remoteResidence?.geofence_radius_meters || 200
       : assignedBranch?.radius_meters || 200;
 
+  const resolvedDisplayName =
+    displayNameProp?.trim() ||
+    resolveUserDisplayName({
+      firstName: profile?.first_name,
+      lastName: profile?.last_name,
+      email: displayEmailProp || profile?.email,
+    });
+  const resolvedInitials =
+    userInitialsProp?.trim() ||
+    computeUserInitials({
+      firstName: profile?.first_name,
+      lastName: profile?.last_name,
+      fullName: resolvedDisplayName,
+      email: displayEmailProp || profile?.email,
+    });
+
   return (
     <div className="w-full min-w-0 space-y-6">
       <PortalHeroBanner
-        title={`${profile?.first_name ?? ""} ${profile?.last_name ?? ""}`.trim() || "Employee Profile"}
-        subtitle={<span className="text-slate-300">{profile?.email ?? ""}</span>}
+        eyebrow="Employee Profile"
+        title={resolvedDisplayName}
+        keepBadgeRightOnMobile
+        className="px-4 py-6 sm:px-6 sm:py-8"
         avatar={
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/20 bg-white/15 text-lg font-extrabold text-white sm:h-14 sm:w-14 sm:text-xl">
-            {profile?.first_name ? profile.first_name.charAt(0).toUpperCase() : "E"}
-          </div>
+          profile?.avatar_url ? (
+            <img
+              src={profile.avatar_url}
+              alt={resolvedDisplayName}
+              className="h-12 w-12 shrink-0 rounded-full border border-white/25 object-cover sm:h-14 sm:w-14"
+            />
+          ) : (
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-white/25 bg-white/15 text-base font-extrabold text-white sm:h-14 sm:w-14 sm:text-lg">
+              {resolvedInitials}
+            </div>
+          )
         }
         badge={
-          <div className="flex w-full sm:w-auto min-w-0 flex-col items-start sm:items-end gap-2">
-            <span className="inline-block max-w-full truncate rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-indigo-100">
-              {resolvedPosition} · {resolvedDepartment}
-            </span>
-            <PwaSignOutButton variant="banner" className="whitespace-nowrap" />
-          </div>
+          <PwaSignOutButton variant="banner" className="whitespace-nowrap shrink-0" />
         }
-      />
+      >
+        <div className="space-y-2.5 border-t border-white/10 pt-3.5">
+          <p className="text-sm font-medium leading-snug text-indigo-100/95 break-words">
+            {resolvedPosition} • {resolvedDepartment}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold text-white">
+              {workSetupLabel}
+            </span>
+            <span className="inline-flex items-center rounded-full border border-emerald-300/30 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold capitalize text-emerald-100">
+              {employee?.employment_status || "Active"}
+            </span>
+            {(displayEmailProp || profile?.email) ? (
+              <span className="inline-flex items-center rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-indigo-100 break-all">
+                {displayEmailProp || profile?.email}
+              </span>
+            ) : null}
+          </div>
+        </div>
+      </PortalHeroBanner>
 
       {/* Two-Column Desktop Layout */}
       <div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-12 items-stretch min-w-0">
