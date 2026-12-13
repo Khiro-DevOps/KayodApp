@@ -83,9 +83,10 @@ export async function POST(request: Request) {
 
   // 2. Extract raw text from document
   const arrayBuffer = await file.arrayBuffer();
-  const rawBytes = new Uint8Array(arrayBuffer);
+  const uploadBuffer = Buffer.from(arrayBuffer);
+  const rawBytes = new Uint8Array(uploadBuffer);
 
-  if (isPdf && (rawBytes.length < 4 || Buffer.from(rawBytes.subarray(0, 4)).toString("ascii") !== "%PDF")) {
+  if (isPdf && (rawBytes.length < 4 || uploadBuffer.subarray(0, 4).toString("ascii") !== "%PDF")) {
     return NextResponse.json(
       { error: "Uploaded PDF file appears corrupted or invalid." },
       { status: 400 }
@@ -94,10 +95,11 @@ export async function POST(request: Request) {
 
   let extractedRawText = "";
   if (isPdf) {
-    const { text } = await extractText(rawBytes, { mergePages: true });
+    // Pass a copy so unpdf/pdfjs cannot detach uploadBuffer's underlying ArrayBuffer
+    const { text } = await extractText(rawBytes.slice(), { mergePages: true });
     extractedRawText = text;
   } else {
-    extractedRawText = new TextDecoder().decode(rawBytes);
+    extractedRawText = new TextDecoder().decode(uploadBuffer);
   }
 
   extractedRawText = extractedRawText.trim().slice(0, 50_000);
@@ -121,7 +123,7 @@ export async function POST(request: Request) {
 
     const { error: uploadError } = await supabase.storage
       .from(resumeBucketName)
-      .upload(storagePath, rawBytes, {
+      .upload(storagePath, uploadBuffer, {
         contentType: isPdf ? "application/pdf" : "text/plain",
       });
 

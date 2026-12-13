@@ -99,19 +99,20 @@ async function saveOptionalRegistrationResume(
   const safeName = resumeFile.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120) || "resume.pdf";
   const storagePath = `${userId}/${Date.now()}_${safeName}`;
   const arrayBuffer = await resumeFile.arrayBuffer();
-  const bytes = new Uint8Array(arrayBuffer);
+  const uploadBuffer = Buffer.from(arrayBuffer);
+  const bytes = new Uint8Array(uploadBuffer);
 
-  if (isPdf && (bytes.length < 4 || Buffer.from(bytes.subarray(0, 4)).toString("ascii") !== "%PDF")) {
+  if (isPdf && (bytes.length < 4 || uploadBuffer.subarray(0, 4).toString("ascii") !== "%PDF")) {
     return;
   }
 
   let extractedText = "";
   try {
     if (isPdf) {
-      const { text } = await extractText(bytes, { mergePages: true });
+      const { text } = await extractText(bytes.slice(), { mergePages: true });
       extractedText = text ?? "";
     } else if (isTxt) {
-      extractedText = new TextDecoder().decode(arrayBuffer);
+      extractedText = new TextDecoder().decode(uploadBuffer);
     }
   } catch (extractErr) {
     console.warn("[register] resume text extraction warning:", extractErr);
@@ -121,7 +122,7 @@ async function saveOptionalRegistrationResume(
   try {
     const { error: uploadError } = await adminClient.storage
       .from(bucket)
-      .upload(storagePath, Buffer.from(arrayBuffer), {
+      .upload(storagePath, uploadBuffer, {
         contentType: isPdf ? "application/pdf" : "text/plain",
         upsert: false,
       });

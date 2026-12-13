@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { Resume } from "@/lib/types";
 import { PwaModal } from "@/components/ui/PwaModal";
 import ResumeVerificationBadge, {
@@ -15,19 +16,54 @@ export default function ResumePreviewModal({
   resume,
   onClose,
 }: ResumePreviewModalProps) {
-  if (!resume) return null;
+  const [pdfStatus, setPdfStatus] = useState<"idle" | "checking" | "ready" | "error">("idle");
+  const [pdfError, setPdfError] = useState<string | null>(null);
 
   const cleanHtml =
-    resume.generated_content &&
-      typeof (resume.generated_content as Record<string, unknown>).html === "string"
+    resume?.generated_content &&
+    typeof (resume.generated_content as Record<string, unknown>).html === "string"
       ? ((resume.generated_content as Record<string, unknown>).html as string)
       : null;
 
-  const verification = extractVerificationFromGeneratedContent(resume.generated_content);
+  const hasPdfPreview = Boolean(resume?.pdf_url);
+  const downloadEndpoint = resume ? `/api/resume/${resume.id}/download` : "";
+  const inlinePreviewEndpoint = resume ? `/api/resume/${resume.id}/download?inline=1` : "";
 
-  const downloadEndpoint = `/api/resume/${resume.id}/download`;
-  const inlinePreviewEndpoint = `/api/resume/${resume.id}/download?inline=1`;
-  const hasPdfPreview = Boolean(resume.pdf_url);
+  useEffect(() => {
+    if (!resume || cleanHtml || !hasPdfPreview) {
+      setPdfStatus("idle");
+      setPdfError(null);
+      return;
+    }
+
+    let cancelled = false;
+    setPdfStatus("checking");
+    setPdfError(null);
+
+    fetch(inlinePreviewEndpoint, { method: "HEAD" })
+      .then(async (res) => {
+        if (cancelled) return;
+        if (res.ok) {
+          setPdfStatus("ready");
+          return;
+        }
+        setPdfStatus("error");
+        setPdfError("This resume PDF file is unavailable or empty. Please re-upload it.");
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setPdfStatus("error");
+        setPdfError("Failed to load PDF preview.");
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [resume, cleanHtml, hasPdfPreview, inlinePreviewEndpoint]);
+
+  if (!resume) return null;
+
+  const verification = extractVerificationFromGeneratedContent(resume.generated_content);
 
   return (
     <PwaModal
@@ -52,7 +88,7 @@ export default function ResumePreviewModal({
             >
               Close
             </button>
-            {hasPdfPreview ? (
+            {hasPdfPreview && pdfStatus === "ready" ? (
               <a
                 href={inlinePreviewEndpoint}
                 target="_blank"
@@ -62,23 +98,25 @@ export default function ResumePreviewModal({
                 Open in new tab
               </a>
             ) : null}
-            <a
-              href={downloadEndpoint}
-              download={`${resume.title || "resume"}.pdf`}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-[#1E1B4B] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#2d2b68] transition-colors"
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
-                className="h-4 w-4"
+            {cleanHtml || pdfStatus === "ready" ? (
+              <a
+                href={downloadEndpoint}
+                download={`${resume.title || "resume"}.pdf`}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-[#1E1B4B] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#2d2b68] transition-colors"
               >
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
-              </svg>
-              Download PDF
-            </a>
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                  className="h-4 w-4"
+                >
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
+                </svg>
+                Download PDF
+              </a>
+            ) : null}
           </div>
         ) : undefined
       }
@@ -93,13 +131,38 @@ export default function ResumePreviewModal({
           />
         </div>
       ) : hasPdfPreview ? (
-        <div className="bg-white">
-          <iframe
-            src={inlinePreviewEndpoint}
-            className="h-[65dvh] w-full border-0 sm:h-[68dvh]"
-            title={`Resume preview: ${resume.title}`}
-          />
-        </div>
+        pdfStatus === "checking" || pdfStatus === "idle" ? (
+          <div className="flex items-center justify-center p-12">
+            <div className="text-center">
+              <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-border border-t-primary" />
+              <p className="mt-4 text-sm text-text-secondary">Loading preview...</p>
+            </div>
+          </div>
+        ) : pdfStatus === "error" ? (
+          <div className="p-6 space-y-4">
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+              {pdfError}
+            </div>
+            {resume.content_text ? (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 max-h-[50dvh] overflow-y-auto">
+                <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Extracted Resume Text
+                </h4>
+                <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-700">
+                  {resume.content_text}
+                </p>
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          <div className="bg-white">
+            <iframe
+              src={inlinePreviewEndpoint}
+              className="h-[65dvh] w-full border-0 sm:h-[68dvh]"
+              title={`Resume preview: ${resume.title}`}
+            />
+          </div>
+        )
       ) : (
         <div className="flex items-center justify-center p-12">
           <p className="text-sm text-text-secondary">

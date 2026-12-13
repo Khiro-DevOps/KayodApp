@@ -399,12 +399,16 @@ export function ResumePreviewSection({
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [resume, setResume] = useState<ResumeRecord | null>(null);
+  const [pdfAvailable, setPdfAvailable] = useState(false);
+  const [pdfUnavailableReason, setPdfUnavailableReason] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     setIsModalOpen(false);
     setResume(null);
+    setPdfAvailable(false);
+    setPdfUnavailableReason(null);
     setLoadError(null);
   }, [application.id]);
 
@@ -442,6 +446,21 @@ export function ResumePreviewSection({
         }
 
         setResume(payload.resume);
+        if (payload.resume.pdf_url) {
+          const pdfHead = await fetch(
+            `/api/resume/${encodeURIComponent(payload.resume.id)}/download?inline=1`,
+            { method: "HEAD" }
+          ).catch(() => null);
+          if (!cancelled) {
+            if (pdfHead?.ok) {
+              setPdfAvailable(true);
+              setPdfUnavailableReason(null);
+            } else {
+              setPdfAvailable(false);
+              setPdfUnavailableReason("Original PDF file is unavailable or empty.");
+            }
+          }
+        }
       } catch (err) {
         if (!cancelled) {
           setLoadError(err instanceof Error ? err.message : "Failed to load resume.");
@@ -568,13 +587,17 @@ export function ResumePreviewSection({
                     </div>
                   ) : (
                     <>
-                      {resume?.pdf_url ? (
+                      {resume?.pdf_url && pdfAvailable ? (
                         <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
                           <iframe
                             src={`/api/resume/${encodeURIComponent(resume.id)}/download?inline=1`}
                             title={resume.title || defaultTitle}
                             className="h-[55vh] w-full"
                           />
+                        </div>
+                      ) : resume?.pdf_url && pdfUnavailableReason ? (
+                        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900">
+                          {pdfUnavailableReason}
                         </div>
                       ) : null}
 
@@ -662,7 +685,7 @@ export function ResumePreviewSection({
                         </div>
                       ) : null}
 
-                      {!resume?.pdf_url &&
+                      {(!resume?.pdf_url || !pdfAvailable) &&
                       !summaryText &&
                       skills.length === 0 &&
                       experience.length === 0 &&
