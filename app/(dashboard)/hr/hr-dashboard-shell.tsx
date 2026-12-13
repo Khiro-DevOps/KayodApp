@@ -6,8 +6,11 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/client";
-import { getStatusesForStage } from "@/lib/application-stages";
-import { getHrJobScope } from "@/lib/hr-job-scope";
+import {
+  computeHrSidebarBadges,
+  EMPTY_HR_SIDEBAR_BADGES,
+  type HrSidebarBadges,
+} from "@/lib/hr-sidebar-badges";
 import NotificationBell from "@/components/notifications/notification-bell";
 import InterviewReminderListener from "@/components/notifications/interview-reminder-listener";
 import { NotificationsProvider } from "@/components/shared/NotificationsProvider";
@@ -133,7 +136,7 @@ export interface HrDashboardShellProps {
   initialDisplayName: string;
   initialCompanyName: string;
   initialAvatarUrl: string | null;
-  initialInterviewsBadge?: string | null;
+  initialBadges?: HrSidebarBadges;
 }
 
 export default function HrDashboardShell({
@@ -144,7 +147,7 @@ export default function HrDashboardShell({
   initialDisplayName,
   initialCompanyName,
   initialAvatarUrl,
-  initialInterviewsBadge = null,
+  initialBadges = EMPTY_HR_SIDEBAR_BADGES,
 }: HrDashboardShellProps) {
   const pathname = usePathname() ?? "";
   const isInterviewRoom = /^\/hr\/interviews\/[^/]+\/room(?:\/|$)/.test(pathname);
@@ -153,8 +156,7 @@ export default function HrDashboardShell({
   const [hrRole, setHrRole] = useState<HrSubRole>(initialHrRole);
   const [isTenantOwner, setIsTenantOwner] = useState(initialIsTenantOwner);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(initialAvatarUrl);
-  const [applicantsBadge, setApplicantsBadge] = useState<string | null>(null);
-  const [interviewsBadge, setInterviewsBadge] = useState<string | null>(initialInterviewsBadge);
+  const [badges, setBadges] = useState<HrSidebarBadges>(initialBadges);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
 
@@ -164,12 +166,14 @@ export default function HrDashboardShell({
     setDisplayName(initialDisplayName);
     setCompanyName(initialCompanyName);
     setAvatarUrl(initialAvatarUrl);
+    setBadges(initialBadges);
   }, [
     initialHrRole,
     initialIsTenantOwner,
     initialDisplayName,
     initialCompanyName,
     initialAvatarUrl,
+    initialBadges,
   ]);
 
   const effectiveHrRole = resolveEffectiveHrRole(hrRole, isTenantOwner);
@@ -204,85 +208,18 @@ export default function HrDashboardShell({
         if (!isMounted || !user) return;
 
         const supabase = createClient();
-        const jobScope = await getHrJobScope(supabase, user.id);
-
-        if (canHr(effectiveHrRole, "ats:view", isTenantOwner)) {
-          const { data: jobs } = await supabase
-            .from("job_postings")
-            .select("id")
-            .or(jobScope.filter);
-          const jobIds = (jobs ?? []).map((job: { id: string }) => job.id);
-
-          if (jobIds.length === 0) {
-            setApplicantsBadge(null);
-          } else {
-            const { count } = await supabase
-              .from("job_applications")
-              .select("id", { count: "exact", head: true })
-              .in("job_id", jobIds)
-              .in("status", getStatusesForStage("new_screening"));
-            if (isMounted) {
-              setApplicantsBadge((count ?? 0) > 0 ? String(count) : null);
-            }
-          }
-        } else {
-          setApplicantsBadge(null);
-        }
-
-        if (canHr(effectiveHrRole, "interviews:conduct", isTenantOwner)) {
-          const phtDate = new Intl.DateTimeFormat("en-CA", {
-            timeZone: "Asia/Manila",
-            year: "numeric",
-            month: "2-digit",
-            day: "2-digit",
-          }).format(new Date());
-          const phtTodayStartIso = new Date(`${phtDate}T00:00:00+08:00`).toISOString();
-
-          const { data: scheduleRows, error: scheduleErr } = await supabase
-            .from("interview_schedules")
-            .select(
-              "id, tenant_id, interviewer_id, direct_job:job_postings!interview_schedules_job_id_fkey(tenant_id), application:job_applications!interview_schedules_application_id_fkey(job:job_postings!job_applications_job_id_fkey(tenant_id))"
-            )
-            .in("status", ["scheduled", "confirmed", "in_progress"])
-            .gte("scheduled_at", phtTodayStartIso);
-
-          if (!scheduleErr && scheduleRows) {
-            const interviewCount = scheduleRows.filter((row: {
-              tenant_id?: string | null;
-              interviewer_id?: string | null;
-              direct_job?: { tenant_id?: string | null } | { tenant_id?: string | null }[] | null;
-              application?:
-                | { job?: { tenant_id?: string | null } | { tenant_id?: string | null }[] | null }
-                | { job?: { tenant_id?: string | null } | { tenant_id?: string | null }[] | null }[]
-                | null;
-            }) => {
-              const directJob = Array.isArray(row.direct_job)
-                ? row.direct_job[0]
-                : row.direct_job;
-              const app = Array.isArray(row.application)
-                ? row.application[0]
-                : row.application;
-              const appJob = Array.isArray(app?.job)
-                ? app?.job[0]
-                : app?.job;
-              const rowTenantId = row.tenant_id ?? directJob?.tenant_id ?? appJob?.tenant_id ?? null;
-              if (jobScope.tenantId) {
-                return rowTenantId === jobScope.tenantId;
-              }
-              return row.interviewer_id === user.id;
-            }).length;
-            if (isMounted) {
-              setInterviewsBadge(interviewCount > 0 ? String(interviewCount) : null);
-            }
-          }
-        } else {
-          setInterviewsBadge(null);
+        const nextBadges = await computeHrSidebarBadges({
+          client: supabase,
+          userId: user.id,
+          tenantId: null,
+          hrRole: effectiveHrRole,
+          isTenantOwner,
+        });
+        if (isMounted) {
+          setBadges(nextBadges);
         }
       } catch {
-        if (isMounted) {
-          setApplicantsBadge(null);
-          setInterviewsBadge(null);
-        }
+        // Keep existing SSR badges on transient client error
       }
     };
 
@@ -468,12 +405,16 @@ export default function HrDashboardShell({
                     <div className="space-y-0.5">
                       {group.items.map((item) => {
                         const active = isActive(item);
-                        const badge =
-                          item.label === "Applicants"
-                            ? applicantsBadge
-                            : item.label === "Interviews"
-                              ? interviewsBadge
-                              : item.badge;
+                        const badgeByLabel: Record<string, string | null | undefined> = {
+                          Schedule: badges.schedule,
+                          Attendance: badges.attendance,
+                          Applicants: badges.applicants,
+                          Interviews: badges.interviews,
+                          Offers: badges.offers,
+                          "Incident Reports": badges.incidents,
+                          Offboarding: badges.offboarding,
+                        };
+                        const badge = badgeByLabel[item.label] ?? item.badge;
 
                         if (active) {
                           return (
