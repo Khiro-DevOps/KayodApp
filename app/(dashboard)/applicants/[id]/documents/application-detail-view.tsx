@@ -2,11 +2,13 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Calendar,
   Check,
   ClipboardCheck,
+  FileText,
   Globe,
   Info,
   Phone,
@@ -18,6 +20,8 @@ import type { Application } from "@/lib/types";
 import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
 import { PortalHeroBanner } from "@/components/pwa/PortalHeroBanner";
 import { CardHeader } from "@/components/ui/CardHeader";
+import { PwaModal } from "@/components/ui/PwaModal";
+import { updateApplicationResume } from "@/app/(dashboard)/applications/actions";
 import {
   APPLICANT_PIPELINE_STAGES,
   getApplicantStageKey,
@@ -80,6 +84,12 @@ interface ApplicationDetailViewProps {
   negotiations?: OfferNegotiationRow[];
   interviewNegotiations?: ApplicantNegotiationSchedule[];
   companyName?: string | null;
+  availableResumes?: Array<{
+    id: string;
+    title: string | null;
+    is_primary?: boolean;
+    created_at?: string;
+  }>;
 }
 
 function formatEmploymentType(raw: string | null | undefined): string {
@@ -123,11 +133,33 @@ function formatConciseLocation(raw: string | null | undefined): string {
 export default function ApplicationDetailView({
   application,
   interviews,
+  isCurrentUser,
   activeContractOffer,
   interviewNegotiations = [],
   companyName: companyNameProp,
+  availableResumes = [],
 }: ApplicationDetailViewProps) {
+  const router = useRouter();
   const [isWithdrawOpen, setIsWithdrawOpen] = useState(false);
+  const [isChangeResumeOpen, setIsChangeResumeOpen] = useState(false);
+  const attachedResume = (
+    application as unknown as {
+      resumes?: {
+        id?: string | null;
+        title?: string | null;
+        deleted_at?: string | null;
+      } | null;
+    }
+  ).resumes;
+  const attachedResumeId =
+    (application as unknown as { resume_id?: string | null }).resume_id ??
+    attachedResume?.id ??
+    null;
+  const [selectedResumeId, setSelectedResumeId] = useState<string>(
+    attachedResumeId ?? availableResumes[0]?.id ?? ""
+  );
+  const [isUpdatingResume, setIsUpdatingResume] = useState(false);
+  const [resumeError, setResumeError] = useState<string | null>(null);
 
   const jobPosting = (
     application as unknown as {
@@ -301,6 +333,44 @@ export default function ApplicationDetailView({
   const completedStages = visibleStages.slice(0, activeIndex);
   const upcomingStages = visibleStages.slice(activeIndex + 1);
   const canWithdraw = !isRejected && !isHired;
+  const canChangeResume =
+    isCurrentUser &&
+    !isRejected &&
+    !isHired &&
+    currentStageKey === "applied" &&
+    (rawStatus === "applied" || rawStatus === "new");
+  const attachedResumeLabel = attachedResume
+    ? attachedResume.deleted_at
+      ? "Archived Resume"
+      : attachedResume.title?.trim() || "Resume"
+    : "Not attached";
+
+  async function handleSaveResume() {
+    if (!selectedResumeId) {
+      setResumeError("Please select a resume.");
+      return;
+    }
+    setResumeError(null);
+    setIsUpdatingResume(true);
+    try {
+      const result = await updateApplicationResume({
+        applicationId: application.id,
+        resumeId: selectedResumeId,
+      });
+      if (!result.success) {
+        setResumeError(result.error || "Failed to update resume.");
+        return;
+      }
+      setIsChangeResumeOpen(false);
+      router.refresh();
+    } catch (err) {
+      setResumeError(
+        err instanceof Error ? err.message : "Failed to update resume."
+      );
+    } finally {
+      setIsUpdatingResume(false);
+    }
+  }
 
   return (
     <div className="w-full space-y-6 min-w-0">
@@ -721,7 +791,34 @@ export default function ApplicationDetailView({
               <span className="shrink-0 text-slate-500">Submitted</span>
               <span className="shrink-0 font-medium text-slate-900">{submittedDate}</span>
             </div>
+
+            <div className="flex items-center justify-between gap-3 text-sm">
+              <span className="shrink-0 text-slate-500">Resume</span>
+              <span className="min-w-0 truncate text-right font-medium text-slate-900">
+                {attachedResumeLabel}
+              </span>
+            </div>
           </div>
+
+          {canChangeResume && (
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setResumeError(null);
+                  setSelectedResumeId(
+                    availableResumes.some((r) => r.id === attachedResumeId)
+                      ? (attachedResumeId as string)
+                      : availableResumes[0]?.id ?? ""
+                  );
+                  setIsChangeResumeOpen(true);
+                }}
+                className="w-full rounded-xl border border-[#1E1B4B]/15 bg-[#F5F6FB] hover:bg-[#ECEAF9] text-[#1E1B4B] font-semibold py-2 text-xs transition-colors cursor-pointer"
+              >
+                Change Resume
+              </button>
+            </div>
+          )}
 
           {canWithdraw && (
             <div className="pt-2">
@@ -743,6 +840,98 @@ export default function ApplicationDetailView({
         applicationId={application.id}
         jobTitle={jobTitle}
       />
+
+      <PwaModal
+        open={isChangeResumeOpen}
+        onClose={() => {
+          if (!isUpdatingResume) setIsChangeResumeOpen(false);
+        }}
+        variant="card"
+        size="sm"
+        title="Change Resume"
+        subtitle="Select an active resume to attach to this application."
+        headerIcon={<FileText className="h-4 w-4 text-[#1E1B4B]" />}
+        closeDisabled={isUpdatingResume}
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            <button
+              type="button"
+              disabled={isUpdatingResume}
+              onClick={() => setIsChangeResumeOpen(false)}
+              className="w-full sm:w-auto rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={isUpdatingResume || !selectedResumeId || availableResumes.length === 0}
+              onClick={handleSaveResume}
+              className="w-full sm:w-auto rounded-xl bg-[#1E1B4B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2a2666] transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              {isUpdatingResume ? "Saving..." : "Save"}
+            </button>
+          </div>
+        }
+      >
+        {availableResumes.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-200 bg-[#F8F9FC] p-4 text-center">
+            <p className="text-xs text-slate-600">
+              You have no active resumes available. Upload or create a resume first.
+            </p>
+            <Link
+              href="/applicant/resume"
+              className="mt-2 inline-block text-xs font-semibold text-[#1E1B4B] hover:underline"
+            >
+              Go to My Resumes
+            </Link>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {availableResumes.map((res) => {
+              const isSelected = selectedResumeId === res.id;
+              return (
+                <label
+                  key={res.id}
+                  className={`flex items-center justify-between gap-3 rounded-xl border p-3 cursor-pointer transition-colors ${
+                    isSelected
+                      ? "border-[#1E1B4B] bg-[#ECEAF9]/50"
+                      : "border-slate-200 bg-white hover:bg-slate-50"
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <input
+                      type="radio"
+                      name="application_resume"
+                      value={res.id}
+                      checked={isSelected}
+                      onChange={() => setSelectedResumeId(res.id)}
+                      className="h-4 w-4 accent-[#1E1B4B]"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-[#1E1B4B]">
+                        {res.title || "Untitled Resume"}
+                      </p>
+                      {res.created_at ? (
+                        <p className="text-[11px] text-slate-500">
+                          {formatShortDate(res.created_at)}
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
+                  {res.is_primary ? (
+                    <span className="shrink-0 rounded-full bg-[#ECEAF9] px-2 py-0.5 text-[10px] font-semibold text-[#1E1B4B]">
+                      Primary
+                    </span>
+                  ) : null}
+                </label>
+              );
+            })}
+            {resumeError ? (
+              <p className="text-xs text-rose-600 pt-1">{resumeError}</p>
+            ) : null}
+          </div>
+        )}
+      </PwaModal>
     </div>
   );
 }

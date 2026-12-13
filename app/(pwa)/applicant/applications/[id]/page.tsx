@@ -97,7 +97,7 @@ export default async function ApplicantApplicationDetailPage({
         created_at,
         updated_at,
         profiles!job_applications_applicant_id_fkey ( id, first_name, last_name, email, phone, avatar_url, city, country ),
-        resumes ( id, title, pdf_url, content_text ),
+        resumes ( id, title, pdf_url, content_text, deleted_at ),
         job_postings!job_applications_job_id_fkey (
           id,
           title,
@@ -565,14 +565,25 @@ export default async function ApplicantApplicationDetailPage({
     jobOffer?.id ??
     null;
 
-  const { data: negotiationRows } = await admin
-    .from("job_offer_negotiations")
-    .select(
-      "id, offer_id, application_id, initiator_id, round, target_field, current_value, requested_value, comments, status, counter_value, hr_comment, resolved_by, created_at, resolved_at"
-    )
-    .eq("application_id", application.id)
-    .order("round", { ascending: true })
-    .order("created_at", { ascending: true });
+  const [{ data: negotiationRows }, { data: activeResumes }] = await Promise.all([
+    admin
+      .from("job_offer_negotiations")
+      .select(
+        "id, offer_id, application_id, initiator_id, round, target_field, current_value, requested_value, comments, status, counter_value, hr_comment, resolved_by, created_at, resolved_at"
+      )
+      .eq("application_id", application.id)
+      .order("round", { ascending: true })
+      .order("created_at", { ascending: true }),
+    rawApplication.applicant_id === user.id
+      ? admin
+          .from("resumes")
+          .select("id, title, is_primary, created_at")
+          .eq("candidate_id", user.id)
+          .is("deleted_at", null)
+          .order("is_primary", { ascending: false })
+          .order("created_at", { ascending: false })
+      : Promise.resolve({ data: [] }),
+  ]);
 
   return (
     <PageContainer>
@@ -588,6 +599,7 @@ export default async function ApplicantApplicationDetailPage({
         negotiations={(negotiationRows ?? []) as OfferNegotiationRow[]}
         interviewNegotiations={negotiationSchedules}
         companyName={resolvedCompanyName}
+        availableResumes={(activeResumes ?? []) as Array<{ id: string; title: string | null; is_primary?: boolean; created_at?: string }>}
       />
     </PageContainer>
   );

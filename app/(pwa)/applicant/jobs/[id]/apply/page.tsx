@@ -42,10 +42,11 @@ export default async function ApplicantApplyPage({
   if (!job) notFound();
 
   const { data: existing } = await supabase
-    .from("applications")
+    .from("job_applications")
     .select("id")
-    .eq("candidate_id", user.id)
-    .eq("job_posting_id", id)
+    .eq("applicant_id", user.id)
+    .eq("job_id", id)
+    .neq("status", "withdrawn")
     .maybeSingle();
 
   if (existing) {
