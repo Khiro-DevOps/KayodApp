@@ -46,6 +46,7 @@ export default async function TailorResumePage({
     .from("resumes")
     .select("*")
     .eq("candidate_id", user.id)
+    .is("deleted_at", null)
     .not("content_text", "is", null)
     .order("created_at", { ascending: false })
     .returns<Resume[]>();

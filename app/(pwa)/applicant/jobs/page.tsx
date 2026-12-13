@@ -150,6 +150,7 @@ export default async function JobsPage({ searchParams }: Props) {
       .from("resumes")
       .select("id, candidate_id, title, content_text, input_data, generated_content, pdf_url, is_primary, gemini_model, embedding, created_at, updated_at")
       .eq("candidate_id", user.id)
+      .is("deleted_at", null)
       .order("created_at", { ascending: false })
       .returns<Resume[]>(),
     query.order("created_at", { ascending: false }),

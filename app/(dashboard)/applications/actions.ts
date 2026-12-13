@@ -96,6 +96,7 @@ export async function submitApplication(formData: FormData) {
       .from("resumes")
       .select("*")
       .eq("id", resumeId)
+      .is("deleted_at", null)
       .maybeSingle<CanonicalResumeInput>(),
     supabase
       .from("profiles")

@@ -56,6 +56,7 @@ export default async function ApplicantApplyPage({
     .from("resumes")
     .select("*")
     .eq("candidate_id", user.id)
+    .is("deleted_at", null)
     .order("created_at", { ascending: false })
     .returns<Resume[]>();
 

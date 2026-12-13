@@ -13,7 +13,8 @@ export async function GET() {
     const { count } = await supabase
       .from("resumes")
       .select("*", { count: "exact", head: true })
-      .eq("candidate_id", user.id);
+      .eq("candidate_id", user.id)
+      .is("deleted_at", null);
 
     return NextResponse.json({ hasResume: (count ?? 0) > 0 });
   } catch (error) {

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getObjectPathFromPublicUrl, getResumeBucketName } from "@/lib/supabase/storage";
-import { invalidateStaleMatchScores } from "@/lib/matching-cache";
+import { smartDeleteResume } from "@/lib/resume-delete";
 
 export async function getResumeSignedUrl(
   resumeId: string,
@@ -60,7 +60,6 @@ export async function getResumeSignedUrl(
 
 export async function deleteResume(formData: FormData) {
   const supabase = await createClient();
-  const resumeBucketName = getResumeBucketName();
 
   const {
     data: { user },
@@ -70,31 +69,18 @@ export async function deleteResume(formData: FormData) {
   const resumeId = formData.get("resume_id") as string;
   if (!resumeId) redirect("/resume");
 
-  const { data: resume } = await supabase
-    .from("resumes")
-    .select("pdf_url, candidate_id")
-    .eq("id", resumeId)
-    .eq("candidate_id", user.id)
-    .single();
-
-  if (!resume) redirect("/resume");
-
-  if (resume.pdf_url) {
-    const objectPath = getObjectPathFromPublicUrl(resume.pdf_url, resumeBucketName);
-    if (objectPath) {
-      await supabase.storage.from(resumeBucketName).remove([objectPath]);
-    }
-  }
-
-  await supabase.from("resumes").delete().eq("id", resumeId).eq("candidate_id", user.id);
-
-  await invalidateStaleMatchScores({
-    applicantId: user.id,
-    clearApplicationScores: true,
+  const result = await smartDeleteResume({
+    resumeId,
+    candidateId: user.id,
   });
+
+  if (result.status === "not_found") {
+    redirect("/applicant/resume");
+  }
 
   revalidatePath("/resume");
   revalidatePath("/applicant/resume");
+  revalidatePath("/applicant/dashboard");
   revalidatePath("/jobs");
   revalidatePath("/applicant/jobs");
 }

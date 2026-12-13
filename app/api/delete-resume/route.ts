@@ -1,8 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { NextResponse } from "next/server";
-import { getAdminClient } from "@/lib/supabase/admin";
-import { getResumeBucketName } from "@/lib/supabase/storage";
-import { invalidateStaleMatchScores } from "@/lib/matching-cache";
+import { smartDeleteResume } from "@/lib/resume-delete";
 
 export async function DELETE(request: Request) {
   const supabase = await createClient();
@@ -45,63 +43,25 @@ export async function DELETE(request: Request) {
     );
   }
 
-  // Verify ownership
-  const { data: resume } = await supabase
-    .from("resumes")
-    .select("id, file_path")
-    .eq("id", resume_id)
-    .eq("candidate_id", user.id)
-    .single();
-
-  if (!resume) {
-    return NextResponse.json(
-      { error: "Resume not found or unauthorized" },
-      { status: 404 }
-    );
-  }
-
   try {
-    // Delete resume versions first (foreign key constraint)
-    const { error: versionsError } = await supabase
-      .from("resume_versions")
-      .delete()
-      .eq("resume_id", resume_id);
-
-    if (versionsError) {
-      return NextResponse.json(
-        { error: `Failed to delete resume versions: ${versionsError.message}` },
-        { status: 500 }
-      );
-    }
-
-    // Delete the resume record
-    const { error: dbError } = await supabase
-      .from("resumes")
-      .delete()
-      .eq("id", resume_id);
-
-    if (dbError) {
-      return NextResponse.json(
-        { error: `Failed to delete resume: ${dbError.message}` },
-        { status: 500 }
-      );
-    }
-
-    // Delete file from storage if it exists
-    if (resume.file_path) {
-      const admin = await getAdminClient();
-      const bucketName = getResumeBucketName();
-      
-      await admin.storage.from(bucketName).remove([resume.file_path]);
-    }
-
-    await invalidateStaleMatchScores({
-      applicantId: user.id,
-      clearApplicationScores: true,
+    const result = await smartDeleteResume({
+      resumeId: resume_id,
+      candidateId: user.id,
     });
 
+    if (result.status === "not_found") {
+      return NextResponse.json(
+        { error: "Resume not found or unauthorized" },
+        { status: 404 }
+      );
+    }
+
     return NextResponse.json(
-      { message: "Resume deleted successfully" },
+      {
+        message: "Resume deleted successfully",
+        mode: result.status,
+        promotedResumeId: result.promotedResumeId,
+      },
       { status: 200 }
     );
   } catch (err) {

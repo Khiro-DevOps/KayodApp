@@ -193,7 +193,8 @@ export async function POST(request: Request) {
     const { count: existingResumeCount, error: countError } = await supabase
       .from("resumes")
       .select("id", { count: "exact", head: true })
-      .eq("candidate_id", user.id);
+      .eq("candidate_id", user.id)
+      .is("deleted_at", null);
 
     if (countError) {
       return NextResponse.json(

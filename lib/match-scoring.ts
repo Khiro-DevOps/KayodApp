@@ -2347,6 +2347,7 @@ export async function computeAndStoreApplicationMatch(
         .from("resumes")
         .select("*")
         .eq("candidate_id", application.applicant_id)
+        .is("deleted_at", null)
         .order("created_at", { ascending: false })
         .limit(1)
         .returns<CanonicalResumeInput[]>();

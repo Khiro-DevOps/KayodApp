@@ -44,6 +44,7 @@ export async function PATCH(
       .update(updates)
       .eq("id", resumeId)
       .eq("candidate_id", user.id)
+      .is("deleted_at", null)
       .select()
       .maybeSingle();
 

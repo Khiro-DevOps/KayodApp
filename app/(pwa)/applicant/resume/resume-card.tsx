@@ -21,6 +21,7 @@ export default function ResumeCard({
   const [isEditing, setIsEditing] = useState(false);
   const [title, setTitle] = useState(resume.title || "");
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   async function handleRename() {
     const trimmed = title.trim();
@@ -135,10 +136,15 @@ export default function ResumeCard({
         <form
           action={async (formData) => {
             try {
+              setDeleteError(null);
               setDeleting(true);
               await deleteResume(formData);
+              router.refresh();
             } catch (err) {
               console.error("Delete failed:", err);
+              setDeleteError(
+                err instanceof Error ? err.message : "Failed to delete resume."
+              );
             } finally {
               setDeleting(false);
             }
@@ -148,7 +154,7 @@ export default function ResumeCard({
           <button
             type="submit"
             disabled={deleting}
-            className="flex h-8 w-8 items-center justify-center rounded-lg bg-red-50 text-danger hover:bg-red-100 transition-colors disabled:opacity-50"
+            className="flex h-8 w-8 items-center justify-center rounded-lg bg-red-50 text-danger hover:bg-red-100 transition-colors disabled:opacity-50 cursor-pointer"
             title="Delete"
           >
             {deleting ? (
@@ -161,6 +167,9 @@ export default function ResumeCard({
           </button>
         </form>
       </div>
+      {deleteError ? (
+        <p className="px-3 pb-2.5 text-xs text-red-600">{deleteError}</p>
+      ) : null}
     </div>
   );
 }

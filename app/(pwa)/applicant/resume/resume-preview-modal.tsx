@@ -139,20 +139,54 @@ export default function ResumePreviewModal({
             </div>
           </div>
         ) : pdfStatus === "error" ? (
-          <div className="p-6 space-y-4">
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-              {pdfError}
-            </div>
-            {resume.content_text ? (
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 max-h-[50dvh] overflow-y-auto">
-                <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  Extracted Resume Text
-                </h4>
-                <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-700">
-                  {resume.content_text}
-                </p>
+          <div className="p-6 sm:p-8">
+            <div className="mx-auto max-w-md rounded-2xl border border-amber-200 bg-amber-50/60 p-6 text-center">
+              <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-amber-100 text-amber-700">
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                  className="h-5 w-5"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z"
+                  />
+                </svg>
               </div>
-            ) : null}
+              <h4 className="mt-3 text-sm font-semibold text-[#1E1B4B]">
+                Resume PDF Unavailable
+              </h4>
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+                {pdfError ||
+                  "This resume PDF file is unavailable or empty. Please re-upload your PDF."}
+              </p>
+              <div className="mt-5 flex flex-col-reverse sm:flex-row sm:justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="w-full sm:w-auto rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    const fileInput = document.querySelector<HTMLInputElement>(
+                      'input[type="file"]'
+                    );
+                    fileInput?.scrollIntoView({ behavior: "smooth", block: "center" });
+                  }}
+                  className="w-full sm:w-auto rounded-xl bg-[#1E1B4B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2d2b68] transition-colors cursor-pointer"
+                >
+                  Re-upload
+                </button>
+              </div>
+            </div>
           </div>
         ) : (
           <div className="bg-white">

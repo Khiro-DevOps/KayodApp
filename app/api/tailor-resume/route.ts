@@ -53,6 +53,7 @@ export async function POST(request: Request) {
     .select("content_text, title")
     .eq("id", resume_id)
     .eq("candidate_id", user.id)
+    .is("deleted_at", null)
     .single();
 
   if (!resume) {

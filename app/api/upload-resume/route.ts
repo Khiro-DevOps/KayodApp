@@ -28,6 +28,18 @@ function deriveFallbackFirstName(email: string | null | undefined): string {
   return normalized || "User";
 }
 
+function isValidPdfBytes(bytes: Uint8Array | null | undefined): boolean {
+  if (!bytes || bytes.length < 5) return false;
+  // %PDF- header in ASCII
+  return (
+    bytes[0] === 0x25 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x44 &&
+    bytes[3] === 0x46 &&
+    bytes[4] === 0x2d
+  );
+}
+
 export async function POST(request: Request) {
   const supabase = await createClient();
   const resumeBucketName = getResumeBucketName();
@@ -40,7 +52,8 @@ export async function POST(request: Request) {
   const { count: existingResumeCount, error: countError } = await supabase
     .from("resumes")
     .select("id", { count: "exact", head: true })
-    .eq("candidate_id", user.id);
+    .eq("candidate_id", user.id)
+    .is("deleted_at", null);
 
   if (countError) {
     return NextResponse.json(
@@ -81,23 +94,37 @@ export async function POST(request: Request) {
     );
   }
 
+  if (!useAiFlag && !isPdf) {
+    return NextResponse.json(
+      { error: "Direct upload requires a valid PDF (.pdf) file." },
+      { status: 400 }
+    );
+  }
+
   // 2. Extract raw text from document
   const arrayBuffer = await file.arrayBuffer();
   const uploadBuffer = Buffer.from(arrayBuffer);
   const rawBytes = new Uint8Array(uploadBuffer);
 
-  if (isPdf && (rawBytes.length < 4 || uploadBuffer.subarray(0, 4).toString("ascii") !== "%PDF")) {
+  if (isPdf && !isValidPdfBytes(rawBytes)) {
     return NextResponse.json(
-      { error: "Uploaded PDF file appears corrupted or invalid." },
+      { error: "Uploaded PDF file appears corrupted or invalid (missing %PDF- header)." },
       { status: 400 }
     );
   }
 
   let extractedRawText = "";
   if (isPdf) {
-    // Pass a copy so unpdf/pdfjs cannot detach uploadBuffer's underlying ArrayBuffer
-    const { text } = await extractText(rawBytes.slice(), { mergePages: true });
-    extractedRawText = text;
+    try {
+      // Pass a copy so unpdf/pdfjs cannot detach uploadBuffer's underlying ArrayBuffer
+      const { text } = await extractText(rawBytes.slice(), { mergePages: true });
+      extractedRawText = text;
+    } catch {
+      return NextResponse.json(
+        { error: "Could not read the uploaded PDF file. Please upload a valid PDF." },
+        { status: 400 }
+      );
+    }
   } else {
     extractedRawText = new TextDecoder().decode(uploadBuffer);
   }
@@ -119,21 +146,40 @@ export async function POST(request: Request) {
 
   // 3A. Direct Static PDF Upload (Unlimited AI-wise, 0 AI quota consumed)
   if (!useAiFlag) {
-    const storagePath = `${user.id}/${Date.now()}_${cleanFileName}.${isPdf ? "pdf" : "txt"}`;
+    if (!isPdf || !isValidPdfBytes(rawBytes)) {
+      return NextResponse.json(
+        { error: "Direct upload requires a valid non-empty PDF file." },
+        { status: 400 }
+      );
+    }
 
-    const { error: uploadError } = await supabase.storage
+    const storagePath = `${user.id}/${Date.now()}_${cleanFileName}.pdf`;
+
+    const { data: uploadData, error: uploadError } = await supabase.storage
       .from(resumeBucketName)
       .upload(storagePath, uploadBuffer, {
-        contentType: isPdf ? "application/pdf" : "text/plain",
+        contentType: "application/pdf",
       });
 
-    if (uploadError) {
-      return NextResponse.json({ error: "Storage upload failed" }, { status: 500 });
+    if (uploadError || !uploadData?.path) {
+      console.error("[upload-resume] Static storage upload failed:", uploadError);
+      return NextResponse.json(
+        { error: uploadError?.message || "Storage upload failed" },
+        { status: 500 }
+      );
     }
 
     const {
       data: { publicUrl },
-    } = supabase.storage.from(resumeBucketName).getPublicUrl(storagePath);
+    } = supabase.storage.from(resumeBucketName).getPublicUrl(uploadData.path);
+
+    if (!publicUrl) {
+      await supabase.storage.from(resumeBucketName).remove([uploadData.path]);
+      return NextResponse.json(
+        { error: "Failed to resolve uploaded resume URL" },
+        { status: 500 }
+      );
+    }
 
     const staticInputData = {
       source: "static_upload",
@@ -149,12 +195,14 @@ export async function POST(request: Request) {
         generated_content: {},
         content_text: extractedRawText,
         pdf_url: publicUrl,
+        file_path: uploadData.path,
         gemini_model: null,
       })
       .select()
       .single();
 
     if (dbError) {
+      await supabase.storage.from(resumeBucketName).remove([uploadData.path]);
       return NextResponse.json({ error: "Database save failed" }, { status: 500 });
     }
 
@@ -269,19 +317,41 @@ export async function POST(request: Request) {
 
   const resumeHTML = generateKayodSignatureHtml(signatureData);
   const pdfBytes = await generateKayodSignaturePdf(signatureData);
+  if (!isValidPdfBytes(pdfBytes)) {
+    await refundAiResumeGeneration(user.id);
+    return NextResponse.json(
+      { error: "Generated resume PDF was empty or invalid." },
+      { status: 500 }
+    );
+  }
+
   const storagePath = `${user.id}/${Date.now()}_${cleanFileName}.pdf`;
 
-  const { error: uploadError } = await supabase.storage
+  const { data: uploadData, error: uploadError } = await supabase.storage
     .from(resumeBucketName)
     .upload(storagePath, pdfBytes, { contentType: "application/pdf" });
 
-  if (uploadError) {
-    return NextResponse.json({ error: "Storage upload failed" }, { status: 500 });
+  if (uploadError || !uploadData?.path) {
+    await refundAiResumeGeneration(user.id);
+    console.error("[upload-resume] AI storage upload failed:", uploadError);
+    return NextResponse.json(
+      { error: uploadError?.message || "Storage upload failed" },
+      { status: 500 }
+    );
   }
 
   const {
     data: { publicUrl },
-  } = supabase.storage.from(resumeBucketName).getPublicUrl(storagePath);
+  } = supabase.storage.from(resumeBucketName).getPublicUrl(uploadData.path);
+
+  if (!publicUrl) {
+    await supabase.storage.from(resumeBucketName).remove([uploadData.path]);
+    await refundAiResumeGeneration(user.id);
+    return NextResponse.json(
+      { error: "Failed to resolve uploaded resume URL" },
+      { status: 500 }
+    );
+  }
 
   const fullTextContent = [
     enhancedData.professionalSummary,
@@ -325,6 +395,7 @@ export async function POST(request: Request) {
       generated_content: aiGeneratedContent,
       content_text: fullTextContent,
       pdf_url: publicUrl,
+      file_path: uploadData.path,
       gemini_model: GEMINI_MODEL,
       ...(formattedAiEmbedding ? { embedding: formattedAiEmbedding } : {}),
     })
@@ -332,6 +403,8 @@ export async function POST(request: Request) {
     .single();
 
   if (dbError) {
+    await supabase.storage.from(resumeBucketName).remove([uploadData.path]);
+    await refundAiResumeGeneration(user.id);
     return NextResponse.json({ error: "Database save failed" }, { status: 500 });
   }
 

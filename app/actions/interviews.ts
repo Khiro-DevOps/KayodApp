@@ -1157,11 +1157,13 @@ export async function getApplicantDashboardData() {
     admin
       .from("resumes")
       .select("id", { count: "exact", head: true })
-      .eq("candidate_id", user.id),
+      .eq("candidate_id", user.id)
+      .is("deleted_at", null),
     admin
       .from("resumes")
       .select("*")
       .eq("candidate_id", user.id)
+      .is("deleted_at", null)
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle<Resume>(),

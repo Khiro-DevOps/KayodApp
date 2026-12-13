@@ -159,6 +159,7 @@ export interface Resume {
   title: string | null;
   is_primary: boolean;
   gemini_model: string | null;
+  deleted_at?: string | null;
   embedding?: number[] | string | null;
   created_at: string;
   updated_at: string;
