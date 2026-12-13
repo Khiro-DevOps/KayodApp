@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { invalidateStaleMatchScores } from "@/lib/matching-cache";
 import {
@@ -6,6 +6,7 @@ import {
   formatPgVector,
   generateDocumentEmbedding,
 } from "@/lib/matching/embeddings";
+import { structureAndEmbedResume } from "@/lib/matching/resume-structure-service";
 
 export async function PATCH(
   req: NextRequest,
@@ -53,21 +54,35 @@ export async function PATCH(
       return NextResponse.json({ error: "Resume not found" }, { status: 404 });
     }
 
-    const updatedEmbeddingVector = await generateDocumentEmbedding(
-      buildResumeEmbeddingText(data)
-    );
-    const formattedUpdatedEmbedding = formatPgVector(updatedEmbeddingVector);
-    if (formattedUpdatedEmbedding) {
-      await supabase
-        .from("resumes")
-        .update({ embedding: formattedUpdatedEmbedding })
-        .eq("id", resumeId)
-        .eq("candidate_id", user.id);
-    }
+    after(async () => {
+      try {
+        const result = await structureAndEmbedResume({
+          resumeId,
+          candidateId: user.id,
+        });
 
-    await invalidateStaleMatchScores({
-      applicantId: user.id,
-      clearApplicationScores: true,
+        // Builder-managed resumes skip restructuring; still refresh embedding on edit.
+        if (result.skipped) {
+          const updatedEmbeddingVector = await generateDocumentEmbedding(
+            buildResumeEmbeddingText(data)
+          );
+          const formattedUpdatedEmbedding = formatPgVector(updatedEmbeddingVector);
+          if (formattedUpdatedEmbedding) {
+            await supabase
+              .from("resumes")
+              .update({ embedding: formattedUpdatedEmbedding })
+              .eq("id", resumeId)
+              .eq("candidate_id", user.id);
+          }
+        }
+
+        await invalidateStaleMatchScores({
+          applicantId: user.id,
+          clearApplicationScores: true,
+        });
+      } catch (bgErr) {
+        console.error("[resume PATCH] Background structure/embed failed:", bgErr);
+      }
     });
 
     return NextResponse.json({ resume: data }, { status: 200 });

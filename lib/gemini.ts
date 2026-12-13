@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   computeCanonicalJobMatch,
   extractAnonymizedResumeSections,
@@ -6,6 +7,7 @@ import {
   type CanonicalResumeInput,
   type SeniorityFitLabel,
 } from "@/lib/match-scoring";
+import type { StructuredResumeSections } from "@/lib/matching/resume-structure";
 import {
   buildSourceCorpusText,
   verifyResumeAgainstSource,
@@ -1564,5 +1566,173 @@ export async function evaluateAiRoleReasoning(input: {
       insight: canonicalFallback.gap_analysis,
       usedAi: false,
     };
+  }
+}
+
+const structuredResumeFallbackSchema = z.object({
+  professionalSummary: z.string().default(""),
+  experience: z
+    .array(
+      z.object({
+        title: z.string().default(""),
+        company: z.string().default(""),
+        dateRange: z.string().default(""),
+        bullets: z.array(z.string()).default([]),
+      })
+    )
+    .default([]),
+  education: z
+    .array(
+      z.object({
+        degree: z.string().default(""),
+        institution: z.string().default(""),
+        graduationYear: z.string().default(""),
+        honors: z.string().optional(),
+      })
+    )
+    .default([]),
+  skills: z.array(z.string()).default([]),
+  certifications: z.array(z.string()).default([]),
+});
+
+/**
+ * Single-shot Gemini Flash-lite JSON-schema fallback for plain-text resumes
+ * when the rule-based parser fails. Expects already PII-stripped text.
+ * Never retries in a loop; returns null on failure so the caller keeps parser output.
+ */
+export async function structureResumeWithGeminiFallback(
+  anonymizedResumeText: string
+): Promise<StructuredResumeSections | null> {
+  const apiKey = getOpenRouterApiKey();
+  const trimmed = anonymizedResumeText.trim().slice(0, 16_000);
+  if (!apiKey || !trimmed) return null;
+
+  try {
+    const response = await fetch(OPENROUTER_API_URL, {
+      method: "POST",
+      signal: AbortSignal.timeout(20_000),
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+        "HTTP-Referer": process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000",
+        "X-Title": "Kayod Resume Structurer",
+      },
+      body: JSON.stringify({
+        model: GEMINI_MODEL,
+        temperature: 0.1,
+        max_tokens: 1800,
+        response_format: {
+          type: "json_schema",
+          json_schema: {
+            name: "resume_sections",
+            strict: true,
+            schema: {
+              type: "object",
+              additionalProperties: false,
+              required: [
+                "professionalSummary",
+                "experience",
+                "education",
+                "skills",
+                "certifications",
+              ],
+              properties: {
+                professionalSummary: { type: "string" },
+                experience: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    additionalProperties: false,
+                    required: ["title", "company", "dateRange", "bullets"],
+                    properties: {
+                      title: { type: "string" },
+                      company: { type: "string" },
+                      dateRange: { type: "string" },
+                      bullets: { type: "array", items: { type: "string" } },
+                    },
+                  },
+                },
+                education: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    additionalProperties: false,
+                    required: ["degree", "institution", "graduationYear"],
+                    properties: {
+                      degree: { type: "string" },
+                      institution: { type: "string" },
+                      graduationYear: { type: "string" },
+                      honors: { type: "string" },
+                    },
+                  },
+                },
+                skills: { type: "array", items: { type: "string" } },
+                certifications: { type: "array", items: { type: "string" } },
+              },
+            },
+          },
+        },
+        messages: [
+          {
+            role: "system",
+            content:
+              "Extract structured resume sections from the provided anonymized resume text. Return only facts present in the text. Do not invent skills, roles, or credentials.",
+          },
+          {
+            role: "user",
+            content: trimmed,
+          },
+        ],
+      }),
+    });
+
+    if (!response.ok) return null;
+
+    const payload = (await response.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const rawContent = payload.choices?.[0]?.message?.content;
+    if (!rawContent || typeof rawContent !== "string") return null;
+
+    const jsonText = rawContent
+      .trim()
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/i, "");
+
+    const parsedJson = JSON.parse(jsonText) as unknown;
+    const validated = structuredResumeFallbackSchema.safeParse(parsedJson);
+    if (!validated.success) return null;
+
+    const data = validated.data;
+    const cleanSkills = Array.from(
+      new Set(data.skills.map((s) => s.trim()).filter(Boolean))
+    );
+    const cleanCerts = Array.from(
+      new Set(data.certifications.map((c) => c.trim()).filter(Boolean))
+    );
+
+    return {
+      professionalSummary: data.professionalSummary.trim(),
+      experience: data.experience
+        .map((e) => ({
+          title: e.title.trim(),
+          company: e.company.trim(),
+          dateRange: e.dateRange.trim(),
+          bullets: e.bullets.map((b) => b.trim()).filter(Boolean),
+        }))
+        .filter((e) => e.title || e.company || e.bullets.length > 0),
+      education: data.education
+        .map((ed) => ({
+          degree: ed.degree.trim(),
+          institution: ed.institution.trim(),
+          graduationYear: ed.graduationYear.trim(),
+          ...(ed.honors?.trim() ? { honors: ed.honors.trim() } : {}),
+        }))
+        .filter((ed) => ed.degree || ed.institution),
+      skills: cleanSkills,
+      certifications: cleanCerts,
+    };
+  } catch {
+    return null;
   }
 }

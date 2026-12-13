@@ -565,7 +565,7 @@ const PII_OBJECT_KEYS = new Set([
   "ats_text",
 ]);
 
-function collectPiiValues(resume: CanonicalResumeInput): string[] {
+export function collectPiiValues(resume: CanonicalResumeInput): string[] {
   const values: string[] = [];
   const inp = resume.input_data as Record<string, unknown> | null | undefined;
   const gen = resume.generated_content as Record<string, unknown> | null | undefined;

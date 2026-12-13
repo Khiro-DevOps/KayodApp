@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { getResumeBucketName } from "@/lib/supabase/storage";
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { extractText } from "unpdf";
 import {
   GEMINI_MODEL,
@@ -20,6 +20,7 @@ import {
   formatPgVector,
   generateDocumentEmbedding,
 } from "@/lib/matching/embeddings";
+import { structureAndEmbedResume } from "@/lib/matching/resume-structure-service";
 
 function deriveFallbackFirstName(email: string | null | undefined): string {
   const localPart = (email ?? "").split("@")[0]?.trim() ?? "";
@@ -136,14 +137,6 @@ export async function POST(request: Request) {
       source: "static_upload",
       file_name: cleanFileName,
     };
-    const staticEmbeddingVector = await generateDocumentEmbedding(
-      buildResumeEmbeddingText({
-        title: cleanFileName,
-        content_text: extractedRawText,
-        input_data: staticInputData,
-      })
-    );
-    const formattedStaticEmbedding = formatPgVector(staticEmbeddingVector);
 
     const { data: resume, error: dbError } = await supabase
       .from("resumes")
@@ -155,7 +148,6 @@ export async function POST(request: Request) {
         content_text: extractedRawText,
         pdf_url: publicUrl,
         gemini_model: null,
-        ...(formattedStaticEmbedding ? { embedding: formattedStaticEmbedding } : {}),
       })
       .select()
       .single();
@@ -164,9 +156,19 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Database save failed" }, { status: 500 });
     }
 
-    await invalidateStaleMatchScores({
-      applicantId: user.id,
-      clearApplicationScores: true,
+    after(async () => {
+      try {
+        await structureAndEmbedResume({
+          resumeId: resume.id,
+          candidateId: user.id,
+        });
+        await invalidateStaleMatchScores({
+          applicantId: user.id,
+          clearApplicationScores: true,
+        });
+      } catch (err) {
+        console.error("[upload-resume] Background structuring failed:", err);
+      }
     });
 
     const quota = await getAiResumeQuota(user.id);
