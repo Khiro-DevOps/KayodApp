@@ -39,7 +39,7 @@ export async function GET(
         .eq("id", user.id)
         .maybeSingle<{ role: string | null; tenant_id: string | null }>();
 
-      if (!isHRRole(profile?.role) || !profile?.tenant_id) {
+      if (!isHRRole(effectiveRole(profile?.role, user.user_metadata?.role as string | undefined)) || !profile?.tenant_id) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
 
@@ -72,11 +72,17 @@ export async function GET(
 
     const bucketName = getResumeBucketName();
     const rawPath = resume.pdf_url.trim();
-    const objectPath =
-      getObjectPathFromPublicUrl(rawPath, bucketName) ??
-      (!rawPath.startsWith("http://") && !rawPath.startsWith("https://")
-        ? rawPath.replace(/^\/+/, "")
-        : null);
+    let objectPath = getObjectPathFromPublicUrl(rawPath, bucketName);
+    if (!objectPath) {
+      const storageMatch = rawPath.match(
+        new RegExp(`/storage/v1/object/(?:public|sign|authenticated)/${bucketName}/([^?]+)`)
+      );
+      if (storageMatch?.[1]) {
+        objectPath = decodeURIComponent(storageMatch[1]);
+      } else if (!rawPath.startsWith("http://") && !rawPath.startsWith("https://")) {
+        objectPath = rawPath.replace(/^\/+/, "");
+      }
+    }
     if (!objectPath) {
       return NextResponse.json({ error: "Invalid resume storage path" }, { status: 400 });
     }
@@ -86,15 +92,24 @@ export async function GET(
       .download(objectPath);
 
     if (downloadError || !fileBlob) {
+      const errMsg = downloadError?.message ?? "Resume PDF not found in storage";
+      const isNotFound = /not\s*found|404|no\s*such/i.test(errMsg);
       return NextResponse.json(
-        { error: downloadError?.message ?? "Failed to download PDF from storage" },
-        { status: 500 }
+        { error: errMsg },
+        { status: isNotFound || !fileBlob ? 404 : 500 }
       );
     }
 
     const rawBytes = new Uint8Array(await fileBlob.arrayBuffer());
+    if (rawBytes.length === 0) {
+      return NextResponse.json({ error: "Resume PDF file is empty" }, { status: 404 });
+    }
+
     const inputData = (resume.input_data ?? {}) as Record<string, unknown>;
-    const isStaticUpload = inputData.source === "static_upload";
+    const generatedContent = (resume.generated_content ?? {}) as Record<string, unknown>;
+    const isStaticUpload =
+      inputData.source === "static_upload" ||
+      (!resume.gemini_model && Object.keys(generatedContent).length === 0);
 
     // Stamp download-only watermark + bottom-right signature on Kayod-formatted resumes
     const finalBytes = isStaticUpload

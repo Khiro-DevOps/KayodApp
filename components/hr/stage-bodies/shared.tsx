@@ -399,14 +399,12 @@ export function ResumePreviewSection({
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [resume, setResume] = useState<ResumeRecord | null>(null);
-  const [signedPdfUrl, setSignedPdfUrl] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     setIsModalOpen(false);
     setResume(null);
-    setSignedPdfUrl(null);
     setLoadError(null);
   }, [application.id]);
 
@@ -444,9 +442,6 @@ export function ResumePreviewSection({
         }
 
         setResume(payload.resume);
-        if (payload.signedPdfUrl) {
-          setSignedPdfUrl(payload.signedPdfUrl);
-        }
       } catch (err) {
         if (!cancelled) {
           setLoadError(err instanceof Error ? err.message : "Failed to load resume.");
@@ -573,11 +568,11 @@ export function ResumePreviewSection({
                     </div>
                   ) : (
                     <>
-                      {signedPdfUrl ? (
+                      {resume?.pdf_url ? (
                         <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
                           <iframe
-                            src={signedPdfUrl}
-                            title={resume?.title || defaultTitle}
+                            src={`/api/resume/${encodeURIComponent(resume.id)}/download?inline=1`}
+                            title={resume.title || defaultTitle}
                             className="h-[55vh] w-full"
                           />
                         </div>
@@ -667,7 +662,7 @@ export function ResumePreviewSection({
                         </div>
                       ) : null}
 
-                      {!signedPdfUrl &&
+                      {!resume?.pdf_url &&
                       !summaryText &&
                       skills.length === 0 &&
                       experience.length === 0 &&

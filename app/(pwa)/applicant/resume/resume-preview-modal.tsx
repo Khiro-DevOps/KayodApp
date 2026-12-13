@@ -19,7 +19,7 @@ export default function ResumePreviewModal({
 
   const cleanHtml =
     resume.generated_content &&
-    typeof (resume.generated_content as Record<string, unknown>).html === "string"
+      typeof (resume.generated_content as Record<string, unknown>).html === "string"
       ? ((resume.generated_content as Record<string, unknown>).html as string)
       : null;
 
