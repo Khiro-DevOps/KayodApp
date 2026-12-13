@@ -6,7 +6,7 @@ import { effectiveRole, isHRRole } from "@/lib/roles";
 import { stampKayodPdfWatermark } from "@/lib/kayod-resume-pdf";
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ resumeId: string }> }
 ) {
   try {
@@ -71,7 +71,12 @@ export async function GET(
     }
 
     const bucketName = getResumeBucketName();
-    const objectPath = getObjectPathFromPublicUrl(resume.pdf_url, bucketName);
+    const rawPath = resume.pdf_url.trim();
+    const objectPath =
+      getObjectPathFromPublicUrl(rawPath, bucketName) ??
+      (!rawPath.startsWith("http://") && !rawPath.startsWith("https://")
+        ? rawPath.replace(/^\/+/, "")
+        : null);
     if (!objectPath) {
       return NextResponse.json({ error: "Invalid resume storage path" }, { status: 400 });
     }
@@ -102,11 +107,14 @@ export async function GET(
       .replace(/\s+/g, "-")
       .slice(0, 80) || "kayod-resume";
 
+    const isInline = req.nextUrl.searchParams.get("inline") === "1";
+    const disposition = isInline ? "inline" : "attachment";
+
     return new NextResponse(Buffer.from(finalBytes), {
       status: 200,
       headers: {
         "Content-Type": "application/pdf",
-        "Content-Disposition": `attachment; filename="${safeFileName}.pdf"`,
+        "Content-Disposition": `${disposition}; filename="${safeFileName}.pdf"`,
         "Cache-Control": "no-store",
       },
     });
