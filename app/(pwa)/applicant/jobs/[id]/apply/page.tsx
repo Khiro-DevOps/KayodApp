@@ -43,13 +43,16 @@ export default async function ApplicantApplyPage({
 
   const { data: existing } = await supabase
     .from("job_applications")
-    .select("id")
+    .select("id, status")
     .eq("applicant_id", user.id)
     .eq("job_id", id)
-    .neq("status", "withdrawn")
     .maybeSingle();
 
-  if (existing) {
+  const isActiveExisting =
+    Boolean(existing) &&
+    String(existing?.status ?? "").trim().toLowerCase() !== "withdrawn";
+
+  if (isActiveExisting) {
     redirect(`/applicant/jobs/${id}?already_applied=true`);
   }
 

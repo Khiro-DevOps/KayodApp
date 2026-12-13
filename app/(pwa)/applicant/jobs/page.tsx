@@ -241,11 +241,14 @@ export default async function JobsPage({ searchParams }: Props) {
   const { data: userApplications } = await supabase
     .from("job_applications")
     .select("id, job_id, status, match_score")
-    .eq("applicant_id", user.id)
-    .neq("status", "withdrawn");
+    .eq("applicant_id", user.id);
+
+  const activeApplications = (userApplications ?? []).filter(
+    (app) => String(app.status ?? "").trim().toLowerCase() !== "withdrawn"
+  );
 
   const { appliedJobIds, applicationsMap } =
-    buildAppliedJobsState(userApplications);
+    buildAppliedJobsState(activeApplications);
 
   const isDefaultResume = Boolean(
     selectedResume && (!resumeId || selectedResume.id === resumes?.[0]?.id)

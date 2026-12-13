@@ -164,7 +164,10 @@ export default function ApplicationDetailView({
   const jobPosting = (
     application as unknown as {
       job_postings?: {
+        id?: string | null;
         title?: string | null;
+        is_published?: boolean | null;
+        closes_at?: string | null;
         location?: string | null;
         employment_type?: string | null;
         work_setup?: string | null;
@@ -220,6 +223,12 @@ export default function ApplicationDetailView({
 
   const isHired = currentStageKey === "hired";
   const isRejected = currentStageKey === "rejected";
+  const isWithdrawn = rawStatus === "withdrawn";
+  const isJobStillOpen = Boolean(
+    jobPosting?.id &&
+      jobPosting.is_published !== false &&
+      (!jobPosting.closes_at || new Date(jobPosting.closes_at) > new Date())
+  );
   const visibleStages = APPLICANT_PIPELINE_STAGES.filter((stage) =>
     stage.key === "rejected" ? isRejected : true
   );
@@ -228,8 +237,8 @@ export default function ApplicationDetailView({
   const activeIndex = currentStageIndex === -1 ? 0 : currentStageIndex;
   const currentStage = visibleStages[activeIndex] ?? visibleStages[0];
 
-  const totalSteps = isRejected ? visibleStages.length : 5;
-  const currentStep = Math.min(activeIndex + 1, totalSteps);
+  const totalSteps = 5;
+  const currentStep = isRejected ? 0 : Math.min(activeIndex + 1, totalSteps);
 
   const submittedDate = formatShortDate(
     (application as unknown as { submitted_at?: string | null; created_at?: string | null })
@@ -330,8 +339,8 @@ export default function ApplicationDetailView({
     .join(" · ");
 
   const activeStageAction = currentStage ? stageActions[currentStage.key] : null;
-  const completedStages = visibleStages.slice(0, activeIndex);
-  const upcomingStages = visibleStages.slice(activeIndex + 1);
+  const completedStages = isRejected ? [] : visibleStages.slice(0, activeIndex);
+  const upcomingStages = isRejected ? [] : visibleStages.slice(activeIndex + 1);
   const canWithdraw = !isRejected && !isHired;
   const canChangeResume =
     isCurrentUser &&
@@ -404,7 +413,11 @@ export default function ApplicationDetailView({
         <div className="pt-1">
           <div className="flex items-center justify-between gap-2 text-xs font-medium text-indigo-200">
             <span>
-              Stage {currentStep} of {totalSteps} · {currentStage?.label ?? "New & Screening"}
+              {isRejected
+                ? isWithdrawn
+                  ? "Application Withdrawn"
+                  : "Application Closed"
+                : `Stage ${currentStep} of ${totalSteps} · ${currentStage?.label ?? "New & Screening"}`}
             </span>
           </div>
           <div
@@ -412,16 +425,17 @@ export default function ApplicationDetailView({
             style={{ gridTemplateColumns: `repeat(${totalSteps}, minmax(0, 1fr))` }}
           >
             {Array.from({ length: totalSteps }, (_, idx) => {
-              const isFilled = idx <= activeIndex;
+              const barClass = isRejected
+                ? idx === 0
+                  ? "bg-rose-400"
+                  : "bg-white/15"
+                : idx <= activeIndex
+                  ? "bg-indigo-500"
+                  : "bg-white/15";
               return (
                 <div
                   key={idx}
-                  className={`h-1.5 rounded-full transition-colors ${isFilled
-                    ? isRejected && idx === activeIndex
-                      ? "bg-rose-400"
-                      : "bg-indigo-500"
-                    : "bg-white/15"
-                    }`}
+                  className={`h-1.5 rounded-full transition-colors ${barClass}`}
                 />
               );
             })}
@@ -501,22 +515,24 @@ export default function ApplicationDetailView({
                     <div className="min-w-0 flex-1 space-y-1.5">
                       <div className="flex items-start justify-between gap-3">
                         <h3 className="text-sm sm:text-base font-bold text-[#1E1B4B] leading-snug">
-                          {currentStage.label}
+                          {isWithdrawn ? "Withdrawn" : currentStage.label}
                         </h3>
                         <span
                           className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white ${isRejected ? "bg-rose-600" : "bg-[#1E1B4B]"
                             }`}
                         >
-                          {isRejected ? "CLOSED" : "ACTIVE"}
+                          {isWithdrawn ? "WITHDRAWN" : isRejected ? "CLOSED" : "ACTIVE"}
                         </span>
                       </div>
 
                       <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                        {isRejected
-                          ? "This application process has concluded."
-                          : currentStage.key === "new_screening"
-                            ? "Your application is under review by the hiring team."
-                            : currentStage.subtext}
+                        {isWithdrawn
+                          ? "You withdrew this application. You can re-apply anytime while this role remains open."
+                          : isRejected
+                            ? "This application process has concluded."
+                            : currentStage.key === "new_screening"
+                              ? "Your application is under review by the hiring team."
+                              : currentStage.subtext}
                       </p>
 
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -817,6 +833,17 @@ export default function ApplicationDetailView({
               >
                 Change Resume
               </button>
+            </div>
+          )}
+
+          {isWithdrawn && isJobStillOpen && jobPosting?.id && (
+            <div className="pt-2">
+              <Link
+                href={`/applicant/jobs/${encodeURIComponent(jobPosting.id)}/apply`}
+                className="w-full inline-flex items-center justify-center rounded-xl bg-[#1E1B4B] hover:bg-[#2a2666] text-white font-semibold py-2.5 text-sm transition-colors"
+              >
+                Re-apply for this Role
+              </Link>
             </div>
           )}
 

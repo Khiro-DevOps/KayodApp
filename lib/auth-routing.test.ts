@@ -13,6 +13,16 @@ vi.mock("@/lib/supabase/server", () => ({
   })),
 }));
 
+vi.mock("@/lib/supabase/admin", () => ({
+  getAdminClient: vi.fn(() => ({
+    from: mockFrom,
+  })),
+}));
+
+vi.mock("@/lib/rate-limit", () => ({
+  checkRateLimit: vi.fn(async () => ({ allowed: true })),
+}));
+
 vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
 }));
@@ -35,6 +45,7 @@ function createQueryChain(resolved: { data: unknown; error?: unknown }) {
   const self = () => chain;
   chain.select = vi.fn(self);
   chain.eq = vi.fn(self);
+  chain.is = vi.fn(self);
   chain.in = vi.fn(self);
   chain.limit = vi.fn(self);
   chain.order = vi.fn(self);
@@ -144,8 +155,8 @@ describe("submitApplication separated employee guard", () => {
     });
 
     const fd = new FormData();
-    fd.set("job_id", "job-1");
-    fd.set("resume_id", "resume-1");
+    fd.set("job_id", "11111111-1111-4111-8111-111111111111");
+    fd.set("resume_id", "22222222-2222-4222-8222-222222222222");
     fd.set("cover_letter", "Returning applicant");
 
     const result = await submitApplication(fd);
@@ -179,8 +190,8 @@ describe("submitApplication separated employee guard", () => {
     });
 
     const fd = new FormData();
-    fd.set("job_id", "job-1");
-    fd.set("resume_id", "resume-1");
+    fd.set("job_id", "11111111-1111-4111-8111-111111111111");
+    fd.set("resume_id", "22222222-2222-4222-8222-222222222222");
 
     const result = await submitApplication(fd);
     expect(result).toEqual({
@@ -206,8 +217,8 @@ describe("submitApplication separated employee guard", () => {
       });
 
       const fd = new FormData();
-      fd.set("job_id", "job-1");
-      fd.set("resume_id", "resume-1");
+      fd.set("job_id", "11111111-1111-4111-8111-111111111111");
+      fd.set("resume_id", "22222222-2222-4222-8222-222222222222");
 
       const result = await submitApplication(fd);
       expect(result).toEqual({

@@ -9,7 +9,7 @@ import {
   computeCompensationTotals,
   parseCompensationPackage,
 } from "@/lib/compensation-package";
-import { submitApplication } from "@/app/(dashboard)/hr/applicants/actions";
+import { submitApplication } from "@/app/(dashboard)/applications/actions";
 import { createClient } from "@/lib/supabase/client";
 import { MatchScorePill } from "@/components/ui/match-score-pill";
 import { PwaModal } from "@/components/ui/PwaModal";
@@ -106,6 +106,7 @@ export default function JobDetailContent({
         .from("resumes")
         .select("id")
         .eq("candidate_id", user.id)
+        .is("deleted_at", null)
         .order("created_at", { ascending: false });
 
       const resumesList = (data ?? []) as Array<Pick<Resume, "id">>;

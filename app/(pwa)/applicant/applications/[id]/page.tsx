@@ -101,6 +101,8 @@ export default async function ApplicantApplicationDetailPage({
         job_postings!job_applications_job_id_fkey (
           id,
           title,
+          is_published,
+          closes_at,
           location,
           work_setup,
           is_strict_onsite,
@@ -258,10 +260,10 @@ export default async function ApplicantApplicationDetailPage({
       .maybeSingle(),
     application.contract_offer_id
       ? admin
-          .from("signed_documents")
-          .select(offerSelect)
-          .eq("id", application.contract_offer_id)
-          .maybeSingle()
+        .from("signed_documents")
+        .select(offerSelect)
+        .eq("id", application.contract_offer_id)
+        .maybeSingle()
       : Promise.resolve({ data: null }),
   ]);
 
@@ -283,23 +285,23 @@ export default async function ApplicantApplicationDetailPage({
   const activeRow = resolvedSchedules.activeSchedule as Record<string, unknown> | null;
   const activeScheduleMapped = activeRow
     ? [
-        {
-          id: String(activeRow.id),
-          application_id: String(activeRow.application_id),
-          status: String(activeRow.status ?? "scheduled"),
-          interview_type: (activeRow.interview_type as string | null) ?? "hr_interview",
-          scheduled_at: (activeRow.scheduled_at as string | null) ?? null,
-          timezone: "Asia/Manila",
-          video_room_url: activeRow.scheduled_at
-            ? `/applicant/interviews/${encodeURIComponent(String(activeRow.id))}/room`
-            : null,
-          location_notes:
-            activeRow.meeting_type === "in_person"
-              ? "In-person interview at office branch."
-              : "Online video room opens 10 minutes before the scheduled start time.",
-          profiles: null,
-        },
-      ]
+      {
+        id: String(activeRow.id),
+        application_id: String(activeRow.application_id),
+        status: String(activeRow.status ?? "scheduled"),
+        interview_type: (activeRow.interview_type as string | null) ?? "hr_interview",
+        scheduled_at: (activeRow.scheduled_at as string | null) ?? null,
+        timezone: "Asia/Manila",
+        video_room_url: activeRow.scheduled_at
+          ? `/applicant/interviews/${encodeURIComponent(String(activeRow.id))}/room`
+          : null,
+        location_notes:
+          activeRow.meeting_type === "in_person"
+            ? "In-person interview at office branch."
+            : "Online video room opens 10 minutes before the scheduled start time.",
+        profiles: null,
+      },
+    ]
     : [];
 
   const previousSchedulesMapped = resolvedSchedules.previousSchedules.map(
@@ -318,17 +320,17 @@ export default async function ApplicantApplicationDetailPage({
 
   const isActiveNegotiationCard = Boolean(
     activeRow &&
-      (() => {
-        const status = String(activeRow.status ?? "").toLowerCase();
-        const negStatus = String(activeRow.negotiation_status ?? "").toUpperCase();
-        return (
-          negStatus === "PROPOSED_TO_APPLICANT" ||
-          negStatus === "CHANGE_REQUESTED" ||
-          status === "pending_applicant" ||
-          status === "proposed" ||
-          status === "pending_selection"
-        );
-      })()
+    (() => {
+      const status = String(activeRow.status ?? "").toLowerCase();
+      const negStatus = String(activeRow.negotiation_status ?? "").toUpperCase();
+      return (
+        negStatus === "PROPOSED_TO_APPLICANT" ||
+        negStatus === "CHANGE_REQUESTED" ||
+        status === "pending_applicant" ||
+        status === "proposed" ||
+        status === "pending_selection"
+      );
+    })()
   );
 
   const mergedInterviews = [
@@ -358,76 +360,76 @@ export default async function ApplicantApplicationDetailPage({
 
   const negotiationSchedules: ApplicantNegotiationSchedule[] = activeRow
     ? (() => {
-        const status = String(activeRow.status ?? "").toLowerCase();
-        const rawNegStatus = String(activeRow.negotiation_status ?? "").toUpperCase();
-        const isPendingOrProposal =
-          rawNegStatus === "PROPOSED_TO_APPLICANT" ||
-          rawNegStatus === "CHANGE_REQUESTED" ||
-          status === "pending_applicant" ||
-          status === "proposed" ||
-          status === "pending_selection";
-        if (!isPendingOrProposal) return [];
+      const status = String(activeRow.status ?? "").toLowerCase();
+      const rawNegStatus = String(activeRow.negotiation_status ?? "").toUpperCase();
+      const isPendingOrProposal =
+        rawNegStatus === "PROPOSED_TO_APPLICANT" ||
+        rawNegStatus === "CHANGE_REQUESTED" ||
+        status === "pending_applicant" ||
+        status === "proposed" ||
+        status === "pending_selection";
+      if (!isPendingOrProposal) return [];
 
-        const effectiveNegStatus: NegotiationStatus =
-          rawNegStatus === "CHANGE_REQUESTED"
-            ? "CHANGE_REQUESTED"
-            : rawNegStatus === "PROPOSED_TO_APPLICANT" ||
-                status === "pending_applicant" ||
-                status === "proposed" ||
-                status === "pending_selection"
-              ? "PROPOSED_TO_APPLICANT"
-              : ((activeRow.negotiation_status ?? "PROPOSED_TO_APPLICANT") as NegotiationStatus);
+      const effectiveNegStatus: NegotiationStatus =
+        rawNegStatus === "CHANGE_REQUESTED"
+          ? "CHANGE_REQUESTED"
+          : rawNegStatus === "PROPOSED_TO_APPLICANT" ||
+            status === "pending_applicant" ||
+            status === "proposed" ||
+            status === "pending_selection"
+            ? "PROPOSED_TO_APPLICANT"
+            : ((activeRow.negotiation_status ?? "PROPOSED_TO_APPLICANT") as NegotiationStatus);
 
-        let proposals = proposalsByScheduleId.get(String(activeRow.id)) ?? [];
-        if (proposals.length === 0 && Array.isArray(activeRow.proposed_slots)) {
-          const fallbackSlots = (
-            activeRow.proposed_slots as Array<string | { start_time?: string | null }>
-          )
-            .map((item) => (typeof item === "string" ? item : item?.start_time ?? ""))
-            .filter((s): s is string => Boolean(s));
-          if (fallbackSlots.length > 0) {
-            proposals = [
-              {
-                id: `legacy-${String(activeRow.id)}`,
-                tenant_id: null,
-                interview_schedule_id: String(activeRow.id),
-                round_number: 1,
-                proposed_by: "PANEL",
-                actor_user_id: "",
-                proposed_slots: fallbackSlots,
-                proposed_modality: (String(activeRow.modality ?? "ONLINE").toUpperCase() === "ONSITE"
-                  ? "ONSITE"
-                  : "ONLINE") as InterviewModality,
-                note: null,
-                is_active: true,
-                accepted_slot: null,
-                created_at: (activeRow.created_at as string | null) ?? new Date().toISOString(),
-              },
-            ];
-          }
+      let proposals = proposalsByScheduleId.get(String(activeRow.id)) ?? [];
+      if (proposals.length === 0 && Array.isArray(activeRow.proposed_slots)) {
+        const fallbackSlots = (
+          activeRow.proposed_slots as Array<string | { start_time?: string | null }>
+        )
+          .map((item) => (typeof item === "string" ? item : item?.start_time ?? ""))
+          .filter((s): s is string => Boolean(s));
+        if (fallbackSlots.length > 0) {
+          proposals = [
+            {
+              id: `legacy-${String(activeRow.id)}`,
+              tenant_id: null,
+              interview_schedule_id: String(activeRow.id),
+              round_number: 1,
+              proposed_by: "PANEL",
+              actor_user_id: "",
+              proposed_slots: fallbackSlots,
+              proposed_modality: (String(activeRow.modality ?? "ONLINE").toUpperCase() === "ONSITE"
+                ? "ONSITE"
+                : "ONLINE") as InterviewModality,
+              note: null,
+              is_active: true,
+              accepted_slot: null,
+              created_at: (activeRow.created_at as string | null) ?? new Date().toISOString(),
+            },
+          ];
         }
+      }
 
-        return [
-          {
-            id: String(activeRow.id),
-            interviewType: String(activeRow.interview_type ?? "hr_interview"),
-            modality: (String(activeRow.modality ?? "ONLINE").toUpperCase() === "ONSITE"
-              ? "ONSITE"
-              : "ONLINE") as InterviewModality,
-            negotiationStatus: effectiveNegStatus,
-            rescheduleCount:
-              typeof activeRow.reschedule_count === "number" ? activeRow.reschedule_count : 0,
-            requiresRecruiterIntervention: Boolean(activeRow.requires_recruiter_intervention),
-            confirmedSlot: (activeRow.confirmed_slot as string | null) ?? null,
-            scheduledAt: (activeRow.scheduled_at as string | null) ?? null,
-            meetingLink: (activeRow.meeting_link as string | null) ?? null,
-            durationMinutes:
-              typeof activeRow.duration_minutes === "number" ? activeRow.duration_minutes : 60,
-            isStrictOnsite: isStrictOnsiteJob,
-            proposals,
-          },
-        ];
-      })()
+      return [
+        {
+          id: String(activeRow.id),
+          interviewType: String(activeRow.interview_type ?? "hr_interview"),
+          modality: (String(activeRow.modality ?? "ONLINE").toUpperCase() === "ONSITE"
+            ? "ONSITE"
+            : "ONLINE") as InterviewModality,
+          negotiationStatus: effectiveNegStatus,
+          rescheduleCount:
+            typeof activeRow.reschedule_count === "number" ? activeRow.reschedule_count : 0,
+          requiresRecruiterIntervention: Boolean(activeRow.requires_recruiter_intervention),
+          confirmedSlot: (activeRow.confirmed_slot as string | null) ?? null,
+          scheduledAt: (activeRow.scheduled_at as string | null) ?? null,
+          meetingLink: (activeRow.meeting_link as string | null) ?? null,
+          durationMinutes:
+            typeof activeRow.duration_minutes === "number" ? activeRow.duration_minutes : 60,
+          isStrictOnsite: isStrictOnsiteJob,
+          proposals,
+        },
+      ];
+    })()
     : [];
 
   const { data: latestJobOfferFallback } = latestJobOffer
@@ -444,13 +446,13 @@ export default async function ApplicantApplicationDetailPage({
 
   const rawJobPosting = application.job_postings as unknown as {
     profiles?:
-      | {
-          tenants?: { name?: string | null } | { name?: string | null }[] | null;
-        }
-      | {
-          tenants?: { name?: string | null } | { name?: string | null }[] | null;
-        }[]
-      | null;
+    | {
+      tenants?: { name?: string | null } | { name?: string | null }[] | null;
+    }
+    | {
+      tenants?: { name?: string | null } | { name?: string | null }[] | null;
+    }[]
+    | null;
   } | null;
   const creatorProfile = Array.isArray(rawJobPosting?.profiles)
     ? rawJobPosting?.profiles[0]
@@ -473,28 +475,28 @@ export default async function ApplicantApplicationDetailPage({
   const [branchRes, latestJobOfferTemplateRes, latestSignedDocumentByApplicationRes] = await Promise.all([
     targetJobOffer?.work_location_id
       ? admin
-          .from("office_branches")
-          .select("name, address")
-          .eq("id", targetJobOffer.work_location_id)
-          .maybeSingle()
+        .from("office_branches")
+        .select("name, address")
+        .eq("id", targetJobOffer.work_location_id)
+        .maybeSingle()
       : Promise.resolve({ data: null }),
     latestJobOffer?.contract_template_id
       ? admin
-          .from("contract_templates")
-          .select("id, template_name, docuseal_template_id")
-          .eq("id", latestJobOffer.contract_template_id)
-          .maybeSingle()
+        .from("contract_templates")
+        .select("id, template_name, docuseal_template_id")
+        .eq("id", latestJobOffer.contract_template_id)
+        .maybeSingle()
       : Promise.resolve({ data: null }),
     activeSignedDocumentById
       ? Promise.resolve({ data: null })
       : admin
-          .from("signed_documents")
-          .select(offerSelect)
-          .eq("application_id", application.id)
-          .in("status", ["sent", "pending"])
-          .order("created_at", { ascending: false })
-          .limit(1)
-          .maybeSingle(),
+        .from("signed_documents")
+        .select(offerSelect)
+        .eq("application_id", application.id)
+        .in("status", ["sent", "pending"])
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
   ]);
 
   if (branchRes.data) {
@@ -576,12 +578,12 @@ export default async function ApplicantApplicationDetailPage({
       .order("created_at", { ascending: true }),
     rawApplication.applicant_id === user.id
       ? admin
-          .from("resumes")
-          .select("id, title, is_primary, created_at")
-          .eq("candidate_id", user.id)
-          .is("deleted_at", null)
-          .order("is_primary", { ascending: false })
-          .order("created_at", { ascending: false })
+        .from("resumes")
+        .select("id, title, is_primary, created_at")
+        .eq("candidate_id", user.id)
+        .is("deleted_at", null)
+        .order("is_primary", { ascending: false })
+        .order("created_at", { ascending: false })
       : Promise.resolve({ data: [] }),
   ]);
 

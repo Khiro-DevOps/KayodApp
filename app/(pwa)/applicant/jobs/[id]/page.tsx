@@ -35,13 +35,18 @@ export default async function ApplicantJobDetailsPage({
 
   if (!job) notFound();
 
-  const { data: existingApplication } = await supabase
+  const { data: existingApplicationRow } = await supabase
     .from("job_applications")
     .select("id, status, match_score")
     .eq("applicant_id", user.id)
     .eq("job_id", id)
-    .neq("status", "withdrawn")
     .maybeSingle();
+
+  const existingApplication =
+    existingApplicationRow &&
+    String(existingApplicationRow.status ?? "").trim().toLowerCase() !== "withdrawn"
+      ? existingApplicationRow
+      : null;
 
   const hasApplied = !!existingApplication;
 

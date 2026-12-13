@@ -152,9 +152,9 @@ export async function submitApplication(formData: FormData) {
         match_score: resolvedMatchScore,
         ...(canonicalMatch
           ? {
-              technical_alignment: canonicalMatch.technical_alignment,
-              role_fit: canonicalMatch.role_fit,
-            }
+            technical_alignment: canonicalMatch.technical_alignment,
+            role_fit: canonicalMatch.role_fit,
+          }
           : {}),
         withdrawn_at: null,
         created_at: now,
@@ -179,9 +179,9 @@ export async function submitApplication(formData: FormData) {
         match_score: resolvedMatchScore,
         ...(canonicalMatch
           ? {
-              technical_alignment: canonicalMatch.technical_alignment,
-              role_fit: canonicalMatch.role_fit,
-            }
+            technical_alignment: canonicalMatch.technical_alignment,
+            role_fit: canonicalMatch.role_fit,
+          }
           : {}),
         created_at: now,
         status_updated_at: now,
@@ -370,17 +370,17 @@ export async function updateApplicationResume(params: {
 
   const canonicalMatch = job
     ? computeCanonicalJobMatch({
-        resume,
-        job,
-        jobEmbedding: job.embedding,
-        resumeEmbedding: resume.embedding,
-        candidate: {
-          city_id: candidateProfile?.city_id ?? null,
-          province_id: candidateProfile?.province_id ?? null,
-          preferred_work_setup: candidateProfile?.work_setup ?? null,
-          location: candidateProfile?.city ?? null,
-        },
-      })
+      resume,
+      job,
+      jobEmbedding: job.embedding,
+      resumeEmbedding: resume.embedding,
+      candidate: {
+        city_id: candidateProfile?.city_id ?? null,
+        province_id: candidateProfile?.province_id ?? null,
+        preferred_work_setup: candidateProfile?.work_setup ?? null,
+        location: candidateProfile?.city ?? null,
+      },
+    })
     : null;
 
   const admin = getAdminClient();
@@ -391,10 +391,10 @@ export async function updateApplicationResume(params: {
       resume_id: resumeId,
       ...(canonicalMatch
         ? {
-            match_score: canonicalMatch.score,
-            technical_alignment: canonicalMatch.technical_alignment,
-            role_fit: canonicalMatch.role_fit,
-          }
+          match_score: canonicalMatch.score,
+          technical_alignment: canonicalMatch.technical_alignment,
+          role_fit: canonicalMatch.role_fit,
+        }
         : {}),
       updated_at: now,
     })
