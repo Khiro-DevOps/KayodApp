@@ -34,12 +34,32 @@ export async function submitApplication(formData: FormData) {
   }
 
   const jobId = String(formData.get("job_id") ?? "").trim();
-  const resumeId = String(formData.get("resume_id") ?? "").trim();
+  let resumeId = String(formData.get("resume_id") ?? "").trim();
   const coverLetter = String(formData.get("cover_letter") ?? "").trim().slice(0, 5000);
 
   const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  if (!uuidRe.test(jobId) || !uuidRe.test(resumeId)) {
+  if (!uuidRe.test(jobId)) {
     return { success: false, error: "Invalid job or resume identifier" };
+  }
+  if (resumeId && !uuidRe.test(resumeId)) {
+    return { success: false, error: "Invalid job or resume identifier" };
+  }
+
+  if (!resumeId) {
+    const { data: primaryResume } = await supabase
+      .from("resumes")
+      .select("id")
+      .eq("candidate_id", user.id)
+      .is("deleted_at", null)
+      .order("is_primary", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle<{ id: string }>();
+
+    if (!primaryResume?.id) {
+      return { success: false, error: "Please upload or create an active resume first." };
+    }
+    resumeId = primaryResume.id;
   }
 
   const [{ data: applicantProfile }, { data: employeeRows }] = await Promise.all([
@@ -195,6 +215,20 @@ export async function submitApplication(formData: FormData) {
   if (jaError || !createdJA) {
     console.error("Job application submission error:", jaError);
     return { success: false, error: jaError?.message || "Failed to submit application" };
+  }
+
+  // Keep legacy applications table in sync if a row exists for this candidate + job
+  if (isReactivatingWithdrawn) {
+    try {
+      const admin = getAdminClient();
+      await admin
+        .from("applications")
+        .update({ resume_id: resumeId })
+        .eq("candidate_id", user.id)
+        .eq("job_posting_id", jobId);
+    } catch {
+      // Non-blocking legacy sync
+    }
   }
 
   if (canonicalMatch) {
@@ -406,6 +440,16 @@ export async function updateApplicationResume(params: {
       success: false,
       error: updateError.message || "Failed to update application resume.",
     };
+  }
+
+  try {
+    await admin
+      .from("applications")
+      .update({ resume_id: resumeId })
+      .eq("candidate_id", user.id)
+      .eq("job_posting_id", application.job_id);
+  } catch {
+    // Non-blocking legacy sync
   }
 
   if (canonicalMatch && job) {

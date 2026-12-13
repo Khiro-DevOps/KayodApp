@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
+import { getObjectPathFromPublicUrl, getResumeBucketName } from "@/lib/supabase/storage";
 import { isHRRole } from "@/lib/roles";
 
 export async function GET(
@@ -32,7 +33,7 @@ export async function GET(
     const { data: resume, error } = await admin
       .from("resumes")
       .select(
-        "id, candidate_id, title, pdf_url, content_text, generated_content, input_data, created_at, updated_at",
+        "id, candidate_id, title, pdf_url, file_path, content_text, generated_content, input_data, created_at, updated_at",
       )
       .eq("id", resumeId)
       .maybeSingle();
@@ -70,18 +71,30 @@ export async function GET(
     }
 
     let signedPdfUrl: string | null = null;
-    if (resume.pdf_url) {
-      const match = resume.pdf_url.match(/\/resumes\/(.+)$/);
-      const rawPath = match ? match[1] : null;
-      if (rawPath) {
-        const cleanPath = decodeURIComponent(rawPath.split("?")[0]);
-        const storagePath = cleanPath.startsWith("/") ? cleanPath.substring(1) : cleanPath;
-        const { data: signed } = await admin.storage
-          .from("resumes")
-          .createSignedUrl(storagePath, 3600);
-        if (signed?.signedUrl) {
-          signedPdfUrl = signed.signedUrl;
+    const bucketName = getResumeBucketName();
+    let storagePath: string | null = resume.file_path?.trim() || null;
+
+    if (!storagePath && resume.pdf_url) {
+      const rawUrl = resume.pdf_url.trim();
+      storagePath = getObjectPathFromPublicUrl(rawUrl, bucketName);
+      if (!storagePath) {
+        const storageMatch = rawUrl.match(
+          new RegExp(`/storage/v1/object/(?:public|sign|authenticated)/${bucketName}/([^?]+)`)
+        );
+        if (storageMatch?.[1]) {
+          storagePath = decodeURIComponent(storageMatch[1]);
+        } else if (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://")) {
+          storagePath = rawUrl.replace(/^\/+/, "");
         }
+      }
+    }
+
+    if (storagePath) {
+      const { data: signed } = await admin.storage
+        .from(bucketName)
+        .createSignedUrl(storagePath, 3600);
+      if (signed?.signedUrl) {
+        signedPdfUrl = signed.signedUrl;
       }
     }
 

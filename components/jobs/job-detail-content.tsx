@@ -107,6 +107,7 @@ export default function JobDetailContent({
         .select("id")
         .eq("candidate_id", user.id)
         .is("deleted_at", null)
+        .order("is_primary", { ascending: false })
         .order("created_at", { ascending: false });
 
       const resumesList = (data ?? []) as Array<Pick<Resume, "id">>;

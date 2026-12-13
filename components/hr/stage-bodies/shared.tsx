@@ -269,6 +269,7 @@ type ResumeRecord = {
   id: string;
   title: string | null;
   pdf_url: string | null;
+  file_path?: string | null;
   content_text: string | null;
   generated_content: Record<string, unknown> | null;
   input_data: Record<string, unknown> | null;
@@ -410,7 +411,7 @@ export function ResumePreviewSection({
     setPdfAvailable(false);
     setPdfUnavailableReason(null);
     setLoadError(null);
-  }, [application.id]);
+  }, [application.id, application.resume_id]);
 
   useEffect(() => {
     if (!isModalOpen) return;
@@ -446,7 +447,7 @@ export function ResumePreviewSection({
         }
 
         setResume(payload.resume);
-        if (payload.resume.pdf_url) {
+        if (payload.resume.pdf_url || payload.resume.file_path) {
           const pdfHead = await fetch(
             `/api/resume/${encodeURIComponent(payload.resume.id)}/download?inline=1`,
             { method: "HEAD" }
@@ -457,9 +458,12 @@ export function ResumePreviewSection({
               setPdfUnavailableReason(null);
             } else {
               setPdfAvailable(false);
-              setPdfUnavailableReason("Original PDF file is unavailable or empty.");
+              setPdfUnavailableReason("This resume PDF file is unavailable or empty.");
             }
           }
+        } else {
+          setPdfAvailable(false);
+          setPdfUnavailableReason("This resume PDF file is unavailable or empty.");
         }
       } catch (err) {
         if (!cancelled) {
@@ -587,7 +591,7 @@ export function ResumePreviewSection({
                     </div>
                   ) : (
                     <>
-                      {resume?.pdf_url && pdfAvailable ? (
+                      {(resume?.pdf_url || resume?.file_path) && pdfAvailable ? (
                         <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
                           <iframe
                             src={`/api/resume/${encodeURIComponent(resume.id)}/download?inline=1`}
@@ -595,9 +599,14 @@ export function ResumePreviewSection({
                             className="h-[55vh] w-full"
                           />
                         </div>
-                      ) : resume?.pdf_url && pdfUnavailableReason ? (
-                        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900">
-                          {pdfUnavailableReason}
+                      ) : pdfUnavailableReason ? (
+                        <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-6 text-center">
+                          <h4 className="text-sm font-semibold text-[#1E1B4B]">
+                            Resume PDF Unavailable
+                          </h4>
+                          <p className="mt-1 text-xs text-slate-600">
+                            {pdfUnavailableReason}
+                          </p>
                         </div>
                       ) : null}
 
@@ -685,25 +694,20 @@ export function ResumePreviewSection({
                         </div>
                       ) : null}
 
-                      {(!resume?.pdf_url || !pdfAvailable) &&
+                      {(!resume?.pdf_url && !resume?.file_path || !pdfAvailable) &&
+                      !pdfUnavailableReason &&
                       !summaryText &&
                       skills.length === 0 &&
                       experience.length === 0 &&
                       education.length === 0 ? (
-                        resume?.content_text ? (
-                          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-                            <h4 className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                              Resume Text
-                            </h4>
-                            <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-700">
-                              {resume.content_text}
-                            </p>
-                          </div>
-                        ) : (
-                          <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-600">
-                            No parsed resume content available.
-                          </div>
-                        )
+                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-center">
+                          <h4 className="text-sm font-semibold text-[#1E1B4B]">
+                            Resume PDF Unavailable
+                          </h4>
+                          <p className="mt-1 text-xs text-slate-600">
+                            No PDF or parsed resume content is available for this application.
+                          </p>
+                        </div>
                       ) : null}
                     </>
                   )}

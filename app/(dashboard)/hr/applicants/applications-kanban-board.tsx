@@ -1242,6 +1242,10 @@ export default function ApplicationsKanbanBoard({
             const next = [...prev];
             next[existingIndex] = {
               ...next[existingIndex],
+              resume_id:
+                typeof payload?.new?.resume_id === "string"
+                  ? payload.new.resume_id
+                  : next[existingIndex].resume_id,
               status: typeof payload?.new?.status === "string" ? payload.new.status : next[existingIndex].status,
               match_score:
                 typeof payload?.new?.match_score === "number"

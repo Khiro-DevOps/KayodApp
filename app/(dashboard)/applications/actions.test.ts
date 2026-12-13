@@ -227,7 +227,7 @@ describe("updateApplicationResume", () => {
       resumeTitle: "Updated CV",
       matchScore: 84,
     });
-    expect(adminUpdates).toHaveLength(1);
+    expect(adminUpdates).toHaveLength(2);
     expect(adminUpdates[0]).toMatchObject({
       table: "job_applications",
       payload: {
@@ -236,6 +236,10 @@ describe("updateApplicationResume", () => {
         technical_alignment: 80,
         role_fit: 88,
       },
+    });
+    expect(adminUpdates[1]).toEqual({
+      table: "applications",
+      payload: { resume_id: RESUME_ID },
     });
     expect(mockRevalidatePath).toHaveBeenCalledWith(`/applicant/applications/${APP_ID}`);
     expect(mockRevalidatePath).toHaveBeenCalledWith("/applicant/applications");
@@ -279,7 +283,7 @@ describe("submitApplication withdrawn re-apply", () => {
 
     expect(res).toEqual({ success: true });
     expect(userInserts).toHaveLength(0);
-    expect(adminUpdates).toHaveLength(1);
+    expect(adminUpdates).toHaveLength(2);
     expect(adminUpdates[0]).toMatchObject({
       table: "job_applications",
       payload: {
@@ -288,6 +292,10 @@ describe("submitApplication withdrawn re-apply", () => {
         withdrawn_at: null,
         match_score: 84,
       },
+    });
+    expect(adminUpdates[1]).toEqual({
+      table: "applications",
+      payload: { resume_id: RESUME_ID },
     });
   });
 

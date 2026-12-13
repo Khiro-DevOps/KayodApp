@@ -44,7 +44,7 @@ export default async function ApplicantJobDetailsPage({
 
   const existingApplication =
     existingApplicationRow &&
-    String(existingApplicationRow.status ?? "").trim().toLowerCase() !== "withdrawn"
+      String(existingApplicationRow.status ?? "").trim().toLowerCase() !== "withdrawn"
       ? existingApplicationRow
       : null;
 
