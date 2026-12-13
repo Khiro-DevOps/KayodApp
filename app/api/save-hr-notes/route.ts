@@ -44,13 +44,14 @@ export async function POST(req: Request) {
         .maybeSingle<{ role?: string | null; tenant_id?: string | null }>(),
       admin
         .from("interview_schedules")
-        .select("id, tenant_id, interviewer_id, created_by")
+        .select("id, tenant_id, interviewer_id, panelist_user_id, application_id")
         .eq("id", interviewId)
         .maybeSingle<{
           id: string;
           tenant_id?: string | null;
           interviewer_id?: string | null;
-          created_by?: string | null;
+          panelist_user_id?: string | null;
+          application_id?: string | null;
         }>(),
     ]);
 
@@ -58,11 +59,24 @@ export async function POST(req: Request) {
       return Response.json({ error: "Interview not found" }, { status: 404 });
     }
 
+    let scheduleTenantId = schedule.tenant_id ?? null;
+    if (!scheduleTenantId && schedule.application_id) {
+      const { data: appRow } = await admin
+        .from("job_applications")
+        .select("job:job_postings(tenant_id)")
+        .eq("id", schedule.application_id)
+        .maybeSingle<{
+          job?: { tenant_id?: string | null } | Array<{ tenant_id?: string | null }> | null;
+        }>();
+      const jobObj = Array.isArray(appRow?.job) ? appRow.job[0] : appRow?.job;
+      scheduleTenantId = jobObj?.tenant_id ?? null;
+    }
+
     const isAssignedInterviewer =
-      schedule.interviewer_id === user.id || schedule.created_by === user.id;
+      schedule.interviewer_id === user.id || schedule.panelist_user_id === user.id;
     const isSameTenantHr =
       isHRRole(profile?.role) &&
-      Boolean(profile?.tenant_id && schedule.tenant_id && profile.tenant_id === schedule.tenant_id);
+      Boolean(profile?.tenant_id && scheduleTenantId && profile.tenant_id === scheduleTenantId);
 
     if (!isAssignedInterviewer && !isSameTenantHr) {
       return Response.json({ error: "Forbidden" }, { status: 403 });

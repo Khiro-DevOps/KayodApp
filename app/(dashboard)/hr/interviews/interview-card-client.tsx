@@ -299,7 +299,7 @@ export function InterviewCardClient({
             <div className="mt-4 space-y-3">
               <label className="flex items-center gap-3 text-sm text-text-primary"><input type="checkbox" checked={sendRequirements} onChange={(event) => setSendRequirements(event.target.checked)} />Send requirements online to the applicant</label>
               {sendRequirements && <div className="space-y-2 rounded-lg border border-border p-3">{requirements.map((requirement) => <label key={requirement.id} className="flex items-center gap-3 text-sm text-text-primary"><input type="checkbox" checked={requirementIds.includes(requirement.id)} onChange={(event) => setRequirementIds((current) => event.target.checked ? [...current, requirement.id] : current.filter((id) => id !== requirement.id))} />{requirement.name}{requirement.is_required ? " (required)" : ""}</label>)}</div>}
-              {([["advance", "Advance to Offer & Contract"], ["reject", "Reject"], ["hold", "Keep in Interview stage"]] as const).map(([value, label]) => (
+              {([["advance", "Advance to Technical Stage"], ["reject", "Reject"], ["hold", "Keep in Interview stage"]] as const).map(([value, label]) => (
                 <label key={value} className="flex items-center gap-3 text-sm text-text-primary"><input type="radio" name={`completion-${interview.id}`} checked={completionOutcome === value} onChange={() => setCompletionOutcome(value)} />{label}</label>
               ))}
               <textarea value={completionNotes} onChange={(event) => setCompletionNotes(event.target.value)} placeholder="Notes (optional)" className="min-h-20 w-full rounded-lg border border-border bg-surface p-3 text-sm" />

@@ -133,6 +133,7 @@ export interface HrDashboardShellProps {
   initialDisplayName: string;
   initialCompanyName: string;
   initialAvatarUrl: string | null;
+  initialInterviewsBadge?: string | null;
 }
 
 export default function HrDashboardShell({
@@ -143,6 +144,7 @@ export default function HrDashboardShell({
   initialDisplayName,
   initialCompanyName,
   initialAvatarUrl,
+  initialInterviewsBadge = null,
 }: HrDashboardShellProps) {
   const pathname = usePathname() ?? "";
   const isInterviewRoom = /^\/hr\/interviews\/[^/]+\/room(?:\/|$)/.test(pathname);
@@ -152,7 +154,7 @@ export default function HrDashboardShell({
   const [isTenantOwner, setIsTenantOwner] = useState(initialIsTenantOwner);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(initialAvatarUrl);
   const [applicantsBadge, setApplicantsBadge] = useState<string | null>(null);
-  const [interviewsBadge, setInterviewsBadge] = useState<string | null>(null);
+  const [interviewsBadge, setInterviewsBadge] = useState<string | null>(initialInterviewsBadge);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
 
@@ -227,42 +229,51 @@ export default function HrDashboardShell({
           setApplicantsBadge(null);
         }
 
-        if (
-          jobScope.tenantId &&
-          canHr(effectiveHrRole, "interviews:conduct", isTenantOwner)
-        ) {
-          const { data: scheduleRows } = await supabase
+        if (canHr(effectiveHrRole, "interviews:conduct", isTenantOwner)) {
+          const phtDate = new Intl.DateTimeFormat("en-CA", {
+            timeZone: "Asia/Manila",
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+          }).format(new Date());
+          const phtTodayStartIso = new Date(`${phtDate}T00:00:00+08:00`).toISOString();
+
+          const { data: scheduleRows, error: scheduleErr } = await supabase
             .from("interview_schedules")
             .select(
-              "id, job_postings!interview_schedules_job_id_fkey(tenant_id), job_applications!interview_schedules_application_id_fkey(job_postings!job_applications_job_id_fkey(tenant_id))"
+              "id, tenant_id, interviewer_id, direct_job:job_postings!interview_schedules_job_id_fkey(tenant_id), application:job_applications!interview_schedules_application_id_fkey(job:job_postings!job_applications_job_id_fkey(tenant_id))"
             )
-            .eq("status", "scheduled")
-            .gte("scheduled_at", new Date().toISOString());
-          const interviewCount = (scheduleRows ?? []).filter((row: {
-            job_postings?: { tenant_id?: string | null } | { tenant_id?: string | null }[] | null;
-            job_applications?:
-            | {
-              job_postings?: { tenant_id?: string | null } | { tenant_id?: string | null }[] | null;
+            .in("status", ["scheduled", "confirmed", "in_progress"])
+            .gte("scheduled_at", phtTodayStartIso);
+
+          if (!scheduleErr && scheduleRows) {
+            const interviewCount = scheduleRows.filter((row: {
+              tenant_id?: string | null;
+              interviewer_id?: string | null;
+              direct_job?: { tenant_id?: string | null } | { tenant_id?: string | null }[] | null;
+              application?:
+                | { job?: { tenant_id?: string | null } | { tenant_id?: string | null }[] | null }
+                | { job?: { tenant_id?: string | null } | { tenant_id?: string | null }[] | null }[]
+                | null;
+            }) => {
+              const directJob = Array.isArray(row.direct_job)
+                ? row.direct_job[0]
+                : row.direct_job;
+              const app = Array.isArray(row.application)
+                ? row.application[0]
+                : row.application;
+              const appJob = Array.isArray(app?.job)
+                ? app?.job[0]
+                : app?.job;
+              const rowTenantId = row.tenant_id ?? directJob?.tenant_id ?? appJob?.tenant_id ?? null;
+              if (jobScope.tenantId) {
+                return rowTenantId === jobScope.tenantId;
+              }
+              return row.interviewer_id === user.id;
+            }).length;
+            if (isMounted) {
+              setInterviewsBadge(interviewCount > 0 ? String(interviewCount) : null);
             }
-            | {
-              job_postings?: { tenant_id?: string | null } | { tenant_id?: string | null }[] | null;
-            }[]
-            | null;
-          }) => {
-            const directJob = Array.isArray(row.job_postings)
-              ? row.job_postings[0]
-              : row.job_postings;
-            const app = Array.isArray(row.job_applications)
-              ? row.job_applications[0]
-              : row.job_applications;
-            const appJob = Array.isArray(app?.job_postings)
-              ? app?.job_postings[0]
-              : app?.job_postings;
-            const rowTenantId = directJob?.tenant_id ?? appJob?.tenant_id ?? null;
-            return rowTenantId === jobScope.tenantId;
-          }).length;
-          if (isMounted) {
-            setInterviewsBadge(interviewCount > 0 ? String(interviewCount) : null);
           }
         } else {
           setInterviewsBadge(null);

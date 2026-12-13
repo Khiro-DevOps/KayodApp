@@ -21,6 +21,7 @@ import {
   type TechnicalScorecardRecord,
 } from "@/lib/technical-interviews";
 import { toast } from "sonner";
+import UnifiedInterviewNotes from "@/components/hr/UnifiedInterviewNotes";
 
 interface InterviewRoomProps {
   roomId: string;
@@ -1110,31 +1111,9 @@ export default function InterviewRoom({
         {isHR && !isSidePanelCollapsed && (
           <div className="absolute bottom-24 right-4 sm:right-6 z-20 max-h-[70vh] w-[calc(100vw-2rem)] max-w-sm overflow-y-auto space-y-3 rounded-2xl border border-white/60 bg-white/95 p-4 text-slate-900 shadow-2xl backdrop-blur-xl sm:w-96">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1">
-                <button
-                  type="button"
-                  onClick={() => setDrawerTab("primary")}
-                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${
-                    drawerTab === "primary"
-                      ? "bg-[#1C1A4E] text-white"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  Interview Notes
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDrawerTab("ai_minutes")}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${
-                    drawerTab === "ai_minutes"
-                      ? "bg-[#1C1A4E] text-white"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  <Sparkles className="h-3 w-3" />
-                  <span>AI Minutes</span>
-                </button>
-              </div>
+              <span className="text-xs font-bold uppercase tracking-[0.12em] text-[#1C1A4E]">
+                Interview Notes &amp; Rating
+              </span>
               <button
                 type="button"
                 onClick={() => setIsSidePanelCollapsed(true)}
@@ -1145,137 +1124,31 @@ export default function InterviewRoom({
               </button>
             </div>
 
-            {drawerTab === "primary" ? (
-              <>
-                <textarea
-                  value={notes}
-                  onChange={(event) => setNotes(event.target.value)}
-                  className="h-28 w-full resize-none rounded-xl border border-slate-200/80 bg-white/80 p-3 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1C1A4E]/30"
-                  placeholder="Add notes during the interview..."
-                />
-                <div className="flex items-center gap-2">
-                  {(["poor", "avg", "excel"] as const).map((rating) => (
-                    <button
-                      key={rating}
-                      type="button"
-                      onClick={() => setEvaluation(rating)}
-                      className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-all ${evaluation === rating ? "border-[#1C1A4E] bg-[#1C1A4E] text-white" : "border-slate-200 bg-white/90 text-slate-700 hover:bg-[#1C1A4E] hover:text-white"}`}
-                    >
-                      {rating === "avg" ? "AVG" : rating.toUpperCase()}
-                    </button>
-                  ))}
-                </div>
-              </>
-            ) : (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={toggleSpeechCapture}
-                    disabled={!speechSupported}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                      isListeningSpeech
-                        ? "border-rose-300 bg-rose-50 text-rose-700"
-                        : "border-slate-200 bg-white text-[#1C1A4E] hover:bg-slate-50"
-                    } disabled:opacity-50`}
-                  >
-                    {isListeningSpeech ? (
-                      <>
-                        <span className="h-2 w-2 animate-pulse rounded-full bg-rose-600" />
-                        <span>Stop Speech Capture</span>
-                      </>
-                    ) : (
-                      <>
-                        <Mic className="h-3.5 w-3.5" />
-                        <span>Live Speech-to-Text</span>
-                      </>
-                    )}
-                  </button>
-                  {!speechSupported ? (
-                    <span className="text-[10px] text-amber-700">Manual notes mode</span>
-                  ) : null}
-                </div>
+            <UnifiedInterviewNotes
+              interviewId={interviewId}
+              value={notes}
+              onChange={setNotes}
+              compact
+              label="Notes"
+              interviewType={interviewType}
+              candidateName={candidateName ?? undefined}
+              jobTitle={jobTitle ?? undefined}
+              placeholder="Add notes or dictate during the interview..."
+              onAiMinutesGenerated={(minutes) => setAiMinutes(minutes)}
+            />
 
-                <textarea
-                  value={interimTranscript ? `${aiTranscript}${aiTranscript ? " " : ""}${interimTranscript}` : aiTranscript}
-                  onChange={(e) => setAiTranscript(e.target.value)}
-                  className="h-24 w-full resize-none rounded-xl border border-slate-200 bg-white p-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1C1A4E]/30"
-                  placeholder="Spoken discussion will appear here, or type/paste transcript notes..."
-                />
-
+            <div className="flex items-center gap-2">
+              {(["poor", "avg", "excel"] as const).map((rating) => (
                 <button
+                  key={rating}
                   type="button"
-                  onClick={() => void handleGenerateAiMinutes()}
-                  disabled={isGeneratingMinutes}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#1C1A4E] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#15133D] disabled:opacity-50"
+                  onClick={() => setEvaluation(rating)}
+                  className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-all ${evaluation === rating ? "border-[#1C1A4E] bg-[#1C1A4E] text-white" : "border-slate-200 bg-white/90 text-slate-700 hover:bg-[#1C1A4E] hover:text-white"}`}
                 >
-                  {isGeneratingMinutes ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>Generating Minutes...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="h-3.5 w-3.5" />
-                      <span>Generate AI Minutes</span>
-                    </>
-                  )}
+                  {rating === "avg" ? "AVG" : rating.toUpperCase()}
                 </button>
-
-                {aiMinutes ? (
-                  <div className="space-y-2 rounded-xl border border-indigo-100 bg-[#F7F5F0]/70 p-3 text-xs">
-                    <div>
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Summary</p>
-                      <p className="mt-0.5 text-slate-800">{aiMinutes.summary}</p>
-                    </div>
-                    {aiMinutes.key_discussion_points.length > 0 ? (
-                      <div>
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Key Points</p>
-                        <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-slate-700">
-                          {aiMinutes.key_discussion_points.map((pt, i) => (
-                            <li key={i}>{pt}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    ) : null}
-                    {aiMinutes.candidate_strengths.length > 0 ? (
-                      <div>
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Strengths</p>
-                        <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-slate-700">
-                          {aiMinutes.candidate_strengths.map((st, i) => (
-                            <li key={i}>{st}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    ) : null}
-                    {aiMinutes.red_flags.length > 0 ? (
-                      <div>
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-amber-800">Red Flags</p>
-                        <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-amber-900">
-                          {aiMinutes.red_flags.map((rf, i) => (
-                            <li key={i}>{rf}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    ) : null}
-                    {aiMinutes.recommended_next_steps ? (
-                      <div>
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#1C1A4E]">Next Steps</p>
-                        <p className="mt-0.5 text-slate-800">{aiMinutes.recommended_next_steps}</p>
-                      </div>
-                    ) : null}
-                    <button
-                      type="button"
-                      onClick={handleInsertMinutesIntoNotes}
-                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#1C1A4E] bg-white px-3 py-1.5 text-xs font-semibold text-[#1C1A4E] transition-colors hover:bg-indigo-50"
-                    >
-                      <FileText className="h-3.5 w-3.5" />
-                      <span>Insert into Evaluation Notes</span>
-                    </button>
-                  </div>
-                ) : null}
-              </div>
-            )}
+              ))}
+            </div>
           </div>
         )}
 

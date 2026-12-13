@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { InterviewType } from "@/lib/types";
 import { normalizeMeetingType, type MeetingType } from "@/lib/meeting-type";
-import { getNextDbStatus } from "@/lib/application-stages";
+import { getNextDbStatus, getStageForStatus } from "@/lib/application-stages";
 import { sendNotification } from "@/lib/notifications";
 import { getDefaultVideoProvider } from "@/lib/video-provider";
 
@@ -372,8 +372,11 @@ export async function completeInterview(input: {
     }
   }
 
+  const currentStage = getStageForStatus(application.status);
   const nextStatus = input.outcome === "advance"
-    ? getNextDbStatus("hr_interview")
+    ? currentStage === "technical_interview"
+      ? getNextDbStatus("technical_interview")
+      : getNextDbStatus("hr_interview")
     : input.outcome === "reject"
       ? "rejected"
       : application.status;
@@ -405,13 +408,16 @@ export async function completeInterview(input: {
     }
   }
 
+  const advancedStageLabel =
+    nextStatus === "technical_interview" ? "Technical Stage" : "Offer & Contract";
+
   await sendNotification({
     supabase: admin,
     recipientId: application.applicant_id,
     type: "application_status_changed",
     title: input.outcome === "reject" ? "Application Update" : "Interview Completed",
     body: input.outcome === "advance"
-      ? `Your interview for ${(application.job_postings as { title?: string } | null)?.title ?? "the position"} is complete. Your application advanced to Offer & Contract.`
+      ? `Your interview for ${(application.job_postings as { title?: string } | null)?.title ?? "the position"} is complete. Your application advanced to ${advancedStageLabel}.`
       : input.outcome === "reject"
         ? `Your application for ${(application.job_postings as { title?: string } | null)?.title ?? "the position"} was not advanced after the interview.`
         : "Your interview is complete and remains in the Interview stage.",
