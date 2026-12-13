@@ -40,7 +40,32 @@ function MapEvents({
   });
 
   useEffect(() => {
-    map.invalidateSize();
+    const container = map.getContainer();
+    const refreshSize = () => {
+      try {
+        map.invalidateSize({ animate: false });
+      } catch {
+        // Ignore if map was unmounted
+      }
+    };
+
+    refreshSize();
+    const t1 = window.setTimeout(refreshSize, 150);
+    const t2 = window.setTimeout(refreshSize, 400);
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined" && container) {
+      observer = new ResizeObserver(() => {
+        refreshSize();
+      });
+      observer.observe(container);
+    }
+
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      observer?.disconnect();
+    };
   }, [map]);
 
   useEffect(() => {
@@ -72,7 +97,7 @@ export default function BranchMap({
   disabled?: boolean;
 }) {
   return (
-    <div className={`relative h-full min-h-[280px] ${disabled ? "pointer-events-none opacity-80" : ""}`}>
+    <div className={`relative h-full w-full ${disabled ? "pointer-events-none opacity-80" : ""}`}>
       <MapContainer
         center={[latitude, longitude]}
         zoom={latitude === 12.8797 ? 6 : 15}
@@ -83,7 +108,8 @@ export default function BranchMap({
         boxZoom={!disabled}
         keyboard={!disabled}
         zoomControl={!disabled}
-        className="kayod-leaflet-map h-full w-full"
+        className="kayod-leaflet-map z-0 h-full w-full"
+        style={{ height: "100%", width: "100%" }}
       >
         <KayodTileLayer />
         <MapEvents

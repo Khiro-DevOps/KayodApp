@@ -43,8 +43,9 @@ function lookupStaticProvinceName(provinceId: string | null | undefined): string
 }
 
 import Link from "next/link";
-import { ArrowRight, CheckCircle2, FileText, Sparkles, UploadCloud } from "lucide-react";
+import { ArrowRight, CheckCircle2, FileCheck2, FileText, UploadCloud } from "lucide-react";
 import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
+import { CardHeader } from "@/components/ui/CardHeader";
 import { PortalHeroBanner, PortalHeroStatTile } from "@/components/pwa/PortalHeroBanner";
 
 function extractParsedSkills(resumes: Resume[]): string[] {
@@ -239,6 +240,7 @@ export default async function ResumePage() {
         <PortalHeroBanner
           title="Resumes & AI Builder"
           subtitle="You get 3 AI-assisted generations per account and can upload your own PDF resumes directly anytime."
+          keepBadgeRightOnMobile
           actions={
             <ResumeBuilderModal
               resumes={resumeList}
@@ -263,54 +265,48 @@ export default async function ResumePage() {
 
         <div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(300px,0.85fr)] items-start min-w-0">
           <div className="space-y-6 min-w-0">
-            <WorkspaceCard variant="glass" className="p-4 sm:p-6 min-w-0">
-              <div className="mb-4 flex items-start gap-3">
-                <WorkspaceIconBadge tone="indigo">
-                  <FileText className="h-5 w-5" />
-                </WorkspaceIconBadge>
-                <div>
-                  <h2 className="text-base font-bold text-[#1E1B4B]">Your Resumes ({resumeCount} / 3)</h2>
-                  <p className="mt-0.5 text-sm text-[#5B5896]">
-                    Store up to 3 resumes at a time. Delete one to free up a slot.
-                  </p>
-                </div>
-              </div>
+            <WorkspaceCard variant="glass" className="p-4 sm:p-6 space-y-4 min-w-0">
+              <CardHeader
+                icon={
+                  <WorkspaceIconBadge tone="indigo">
+                    <FileText className="h-5 w-5" />
+                  </WorkspaceIconBadge>
+                }
+                title={`Your Resumes (${resumeCount} / 3)`}
+                subtitle="Store up to 3 resumes at a time. Delete one to free up a slot."
+              />
               <ResumeListClient resumes={resumeList} />
             </WorkspaceCard>
 
             {/* AI Match Readiness & Parsed Skills Summary Card */}
             <WorkspaceCard variant="glass" className="p-5 sm:p-6 space-y-4">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <WorkspaceIconBadge tone="violet">
-                    <Sparkles className="h-5 w-5" />
+              <CardHeader
+                icon={
+                  <WorkspaceIconBadge tone="indigo">
+                    <FileCheck2 className="h-5 w-5" />
                   </WorkspaceIconBadge>
-                  <div>
-                    <h2 className="text-base font-bold text-[#1E1B4B]">
-                      AI Match Readiness
-                    </h2>
-                    <p className="text-xs text-[#5B5896]">
-                      Parsed skills &amp; matching signal
-                    </p>
-                  </div>
-                </div>
-                <span
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                    resumeCount > 0
-                      ? "bg-[#ECEAF9] text-[#1E1B4B]"
-                      : "bg-amber-50 text-amber-800 border border-amber-200"
-                  }`}
-                >
-                  {resumeCount > 0 ? (
-                    <>
-                      <CheckCircle2 className="h-3 w-3 text-[#4F46E5]" />
-                      Ready
-                    </>
-                  ) : (
-                    "Pending Resume"
-                  )}
-                </span>
-              </div>
+                }
+                title="AI Match Readiness"
+                subtitle="Parsed skills & matching signal"
+                action={
+                  <span
+                    className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                      resumeCount > 0
+                        ? "bg-[#ECEAF9] text-[#1E1B4B]"
+                        : "bg-amber-50 text-amber-800 border border-amber-200"
+                    }`}
+                  >
+                    {resumeCount > 0 ? (
+                      <>
+                        <CheckCircle2 className="h-3 w-3 text-[#4F46E5]" />
+                        Ready
+                      </>
+                    ) : (
+                      "Pending Resume"
+                    )}
+                  </span>
+                }
+              />
 
               <WorkspaceCard variant="inset" className="p-4 space-y-3">
                 {resumeCount === 0 ? (
@@ -363,17 +359,15 @@ export default async function ResumePage() {
 
           <div className="space-y-6 min-w-0">
             <WorkspaceCard variant="glass" className="p-5 sm:p-6 space-y-4">
-              <div className="flex items-center gap-3">
-                <WorkspaceIconBadge tone="indigo">
-                  <UploadCloud className="h-5 w-5" />
-                </WorkspaceIconBadge>
-                <div>
-                  <h2 className="text-base font-bold text-[#1E1B4B]">Upload PDF Resume</h2>
-                  <p className="text-xs text-[#5B5896]">
-                    Direct PDF upload (no AI quota used) or optional AI formatting
-                  </p>
-                </div>
-              </div>
+              <CardHeader
+                icon={
+                  <WorkspaceIconBadge tone="indigo">
+                    <UploadCloud className="h-5 w-5" />
+                  </WorkspaceIconBadge>
+                }
+                title="Upload PDF Resume"
+                subtitle="Direct PDF upload (no AI quota used) or optional AI formatting"
+              />
               <ResumeUploadClient
                 resumeCount={resumeCount}
                 aiGenerationsUsed={aiGenerationsUsed}

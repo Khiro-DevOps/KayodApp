@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { PwaModal } from "@/components/ui/PwaModal";
 import { toast } from "sonner";
 import { uploadOnboardingDocument, getSignedDocumentUrl } from "@/app/actions/onboarding-documents";
 import type { OnboardingDocumentItem } from "@/lib/types";
@@ -245,41 +246,42 @@ export default function DocumentUploadCard({ item, employeeId }: DocumentUploadC
       </div>
 
       {/* Document Preview Modal */}
-      {isPreviewOpen && previewUrl && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="relative w-full max-w-3xl h-[85vh] rounded-2xl bg-card-bg border border-border shadow-2xl flex flex-col overflow-hidden">
-            <div className="flex items-center justify-between border-b border-border p-4 bg-surface-bg">
-              <h4 className="font-semibold text-text-main text-sm truncate">
-                Preview: {document?.file_name}
-              </h4>
-              <button
-                type="button"
-                onClick={() => setIsPreviewOpen(false)}
-                className="h-8 w-8 rounded-full flex items-center justify-center text-text-muted hover:bg-black/10 transition-colors font-bold"
-              >
-                ✕
-              </button>
-            </div>
-            <div className="flex-1 bg-neutral-900 overflow-auto p-2">
-              {document?.mime_type?.includes("pdf") ? (
-                <iframe
-                  src={previewUrl}
-                  className="w-full h-full rounded-lg border-0"
-                  title="Document Preview"
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center">
-                  <img
-                    src={previewUrl}
-                    alt="Document preview"
-                    className="max-h-full max-w-full object-contain rounded-lg shadow-lg"
-                  />
-                </div>
-              )}
-            </div>
+      <PwaModal
+        open={Boolean(isPreviewOpen && previewUrl)}
+        onClose={() => setIsPreviewOpen(false)}
+        maxWidthClass="sm:max-w-3xl"
+        bodyClassName="p-2 sm:p-3 bg-slate-100"
+        title={`Preview: ${document?.file_name || "Document"}`}
+        footer={
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => setIsPreviewOpen(false)}
+              className="w-full sm:w-auto rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+            >
+              Close Preview
+            </button>
           </div>
-        </div>
-      )}
+        }
+      >
+        {previewUrl && (
+          document?.mime_type?.includes("pdf") ? (
+            <iframe
+              src={previewUrl}
+              className="w-full h-[65dvh] rounded-xl border-0 bg-white"
+              title="Document Preview"
+            />
+          ) : (
+            <div className="w-full h-[65dvh] flex items-center justify-center">
+              <img
+                src={previewUrl}
+                alt="Document preview"
+                className="max-h-full max-w-full object-contain rounded-xl shadow-sm"
+              />
+            </div>
+          )
+        )}
+      </PwaModal>
     </>
   );
 }

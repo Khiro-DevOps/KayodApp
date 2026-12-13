@@ -25,13 +25,13 @@ import InterviewReminderListener from "@/components/notifications/interview-remi
 import { AmbientCanvas } from "@/components/ui/option-b-surfaces";
 
 export const pwaShellBackground =
-  "h-screen h-dvh overflow-hidden overflow-x-hidden flex flex-col w-full bg-[#F5F6FB] text-[#1E1B4B] antialiased";
+  "h-dvh overflow-hidden overflow-x-hidden flex flex-col w-full bg-[#F8FAFC] text-[#1E1B4B] antialiased";
 
 export const pwaAppFrame =
   "relative flex flex-1 min-h-0 min-w-0 w-full lg:pl-[220px] overflow-hidden";
 
 export const pwaNavBase =
-  "fixed bottom-[calc(0.75rem+env(safe-area-inset-bottom))] inset-x-3 z-50 flex items-center justify-between gap-1 rounded-full border border-[#1E1B4B]/10 bg-white/95 p-1.5 shadow-[0_12px_32px_-8px_rgba(30,27,75,0.18)] backdrop-blur-md";
+  "fixed bottom-[calc(12px+env(safe-area-inset-bottom))] inset-x-3 z-50 flex h-14 items-center justify-around gap-1 rounded-full border border-[#1E1B4B]/10 bg-white/95 px-2 py-1.5 shadow-[0_12px_32px_-8px_rgba(30,27,75,0.18)] backdrop-blur-md";
 
 export const pwaNavItemBase =
   "relative flex h-11 flex-1 items-center justify-center rounded-full transition-all duration-150";
@@ -60,8 +60,8 @@ export function PwaNavLucideIcon({
   const IconComponent = PWA_NAV_ICON_MAP[icon] ?? Home;
   return (
     <IconComponent
-      className="h-5 w-5"
-      strokeWidth={isActive ? 2.25 : 1.85}
+      className="h-[23px] w-[23px]"
+      strokeWidth={isActive ? 2.25 : 2.1}
       aria-hidden="true"
     />
   );
@@ -225,9 +225,13 @@ function PwaMobileNav({
   activePathname: string;
   onNavigate: (href: string) => void;
 }) {
+  const mobileNavItems = navItems.filter(
+    (item) => item.href !== "/employee/profile" && item.href !== "/applicant/profile"
+  );
+
   return (
     <nav aria-label="Mobile navigation" className={`${pwaNavBase} lg:hidden`}>
-      {navItems.map((item) => {
+      {mobileNavItems.map((item) => {
         const isActive = isActiveNavItem(activePathname, item);
 
         return (
@@ -287,7 +291,7 @@ export function PwaSignOutButton({
 
   const baseStyles =
     variant === "banner"
-      ? "inline-flex w-fit items-center gap-1.5 rounded-full border border-rose-300/35 bg-rose-500/15 px-3.5 py-1.5 text-xs font-semibold text-rose-100 transition-colors hover:bg-rose-500/25 hover:border-rose-300/50 cursor-pointer"
+      ? "inline-flex w-fit items-center gap-1.5 rounded-lg border border-rose-300/35 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-100 transition-colors hover:bg-rose-500/25 hover:border-rose-300/50 cursor-pointer"
       : "inline-flex items-center gap-2 rounded-xl border border-danger px-4 py-2.5 text-sm font-medium text-danger transition-colors hover:bg-red-50 cursor-pointer";
 
   return (
@@ -371,10 +375,8 @@ export default function PwaShell({
   );
   const [avatarUrl, setAvatarUrl] = useState<string | null>(initialAvatarUrl ?? null);
   const [initials, setInitials] = useState<string>(userInitials || "U");
-  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
   const [pendingNav, setPendingNav] = useState<{ href: string; fromPathname: string } | null>(null);
-  const dropdownRef = useRef<HTMLDivElement | null>(null);
   const mainScrollRef = useRef<HTMLElement | null>(null);
 
   const activePathname =
@@ -388,37 +390,6 @@ export default function PwaShell({
     });
     return () => cancelAnimationFrame(rafId);
   }, [pathname]);
-
-  useEffect(() => {
-    if (!isDropdownOpen) return;
-    const handleOutsideClick = (event: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setIsDropdownOpen(false);
-      }
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setIsDropdownOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleOutsideClick);
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", handleOutsideClick);
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isDropdownOpen]);
-
-  const handleSignOut = async () => {
-    setIsDropdownOpen(false);
-    try {
-      const supabase = createClient();
-      await supabase.auth.signOut();
-    } catch {
-      // Proceed to login redirect
-    }
-    window.location.href = "/login";
-  };
 
   useEffect(() => {
     // Skip redundant client-side profile/tenant round-trips when server layout already hydrated them
@@ -543,6 +514,8 @@ export default function PwaShell({
 
   const roleLabelText = variant === "employee" ? "EMPLOYEE" : "APPLICANT";
   const profileHref = variant === "employee" ? "/employee/profile" : "/applicant/profile";
+  const isProfileActive =
+    activePathname === profileHref || activePathname.startsWith(`${profileHref}/`);
 
   return (
     <NotificationsProvider userId={userId} portalScope={variant === "employee" ? "employee" : "applicant"}>
@@ -595,16 +568,14 @@ export default function PwaShell({
                 <span className="material-symbols-outlined text-[20px]">settings</span>
               </Link>
 
-              <div
-                ref={dropdownRef}
-                className="relative flex items-center gap-2.5 ml-1 pl-3 border-l border-white/20"
-              >
-                <button
-                  type="button"
-                  onClick={() => setIsDropdownOpen((prev) => !prev)}
-                  aria-haspopup="menu"
-                  aria-expanded={isDropdownOpen}
-                  className="flex items-center gap-2.5 text-left rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-white/40 cursor-pointer"
+              <div className="relative flex items-center gap-2.5 ml-1 pl-3 border-l border-white/20">
+                <Link
+                  href={profileHref}
+                  prefetch={true}
+                  onClick={() => handleOptimisticNavigate(profileHref)}
+                  aria-label="My Profile"
+                  aria-current={isProfileActive ? "page" : undefined}
+                  className="flex items-center gap-2.5 text-left rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-white/40 transition-opacity hover:opacity-95"
                 >
                   <div className="text-right mr-0.5 hidden lg:block">
                     <p className="text-xs font-semibold text-white leading-tight max-w-[160px] truncate">
@@ -617,78 +588,25 @@ export default function PwaShell({
                   {avatarUrl ? (
                     <img
                       alt={displayName}
-                      className="w-8 h-8 rounded-full object-cover border border-white/20"
+                      className={`w-8 h-8 rounded-full object-cover border transition-all ${
+                        isProfileActive
+                          ? "border-white ring-2 ring-white ring-offset-2 ring-offset-[#1E1B4B]"
+                          : "border-white/20"
+                      }`}
                       src={avatarUrl}
                     />
                   ) : (
-                    <div className="w-8 h-8 rounded-full bg-white text-[#1E1B4B] border border-white/20 flex items-center justify-center text-xs font-bold">
+                    <div
+                      className={`w-8 h-8 rounded-full bg-white text-[#1E1B4B] border flex items-center justify-center text-xs font-bold transition-all ${
+                        isProfileActive
+                          ? "border-white ring-2 ring-white ring-offset-2 ring-offset-[#1E1B4B]"
+                          : "border-white/20"
+                      }`}
+                    >
                       {initials}
                     </div>
                   )}
-                </button>
-
-                {isDropdownOpen && (
-                  <div
-                    role="menu"
-                    className="absolute right-0 top-full mt-2 w-60 z-50 rounded-[20px] border border-[#1E1B4B]/[0.08] bg-white p-2.5 shadow-[0_20px_44px_-12px_rgba(30,27,75,0.18)] text-[#1E1B4B]"
-                  >
-                    <div className="px-3 py-2 border-b border-slate-100 mb-1.5">
-                      <p className="text-[10px] font-bold text-[#5B5896] uppercase tracking-wider">
-                        {roleLabelText}
-                      </p>
-                      <p className="text-[13px] font-semibold text-[#1E1B4B] truncate">
-                        {displayName}
-                      </p>
-                      {variant === "employee" && companyName && (
-                        <p className="mt-0.5 text-[11px] font-medium text-slate-500 break-words">
-                          {companyName}
-                        </p>
-                      )}
-                    </div>
-                    <div className="space-y-0.5">
-                      <Link
-                        href={profileHref}
-                        role="menuitem"
-                        onClick={() => setIsDropdownOpen(false)}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-medium rounded-xl hover:bg-[#F5F6FB] text-[#1E1B4B] transition-colors text-left"
-                      >
-                        <span className="material-symbols-outlined text-[18px] text-[#5B5896]">person</span>
-                        My Profile
-                      </Link>
-                      {variant === "employee" ? (
-                        <Link
-                          href="/employee/onboarding"
-                          role="menuitem"
-                          onClick={() => setIsDropdownOpen(false)}
-                          className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-medium rounded-xl hover:bg-[#F5F6FB] text-[#1E1B4B] transition-colors text-left"
-                        >
-                          <span className="material-symbols-outlined text-[18px] text-[#5B5896]">checklist</span>
-                          Onboarding &amp; Docs
-                        </Link>
-                      ) : (
-                        <Link
-                          href="/applicant/resume"
-                          role="menuitem"
-                          onClick={() => setIsDropdownOpen(false)}
-                          className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-medium rounded-xl hover:bg-[#F5F6FB] text-[#1E1B4B] transition-colors text-left"
-                        >
-                          <span className="material-symbols-outlined text-[18px] text-[#5B5896]">description</span>
-                          My Resumes
-                        </Link>
-                      )}
-                    </div>
-                    <div className="my-1.5 border-t border-slate-100" />
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={handleSignOut}
-                      className="w-full flex items-center gap-2.5 px-3 py-2.5 text-[13px] font-semibold rounded-xl hover:bg-rose-50 text-rose-600 transition-colors text-left cursor-pointer"
-                    >
-                      <span className="material-symbols-outlined text-[18px]">logout</span>
-                      Sign Out
-                    </button>
-                  </div>
-                )}
+                </Link>
               </div>
             </div>
           </header>
@@ -704,15 +622,19 @@ export default function PwaShell({
             <main
               ref={mainScrollRef}
               onScroll={(e) => setIsScrolled(e.currentTarget.scrollTop > 8)}
-              className="relative flex-1 w-full min-w-0 min-h-0 overflow-y-auto overflow-x-hidden bg-[#F5F6FB] scrollbar-none"
+              className={`relative flex-1 w-full min-w-0 min-h-0 overflow-y-auto overflow-x-hidden bg-[#F8FAFC] scrollbar-none ${
+                isInterviewRoom
+                  ? ""
+                  : "pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-8"
+              }`}
             >
               <AmbientCanvas />
               <div
                 className={`relative z-10 w-full min-w-0 ${isInterviewRoom
                   ? "p-0"
                   : isNotificationsRoute
-                    ? "px-4 pt-4 pb-8 space-y-4 lg:px-8 lg:py-7 lg:space-y-6"
-                    : "px-4 pt-0 pb-20 space-y-4 lg:px-8 lg:pt-7 lg:pb-8 lg:space-y-6"
+                    ? "px-4 pt-4 pb-2 space-y-4 lg:px-8 lg:pt-7 lg:pb-0 lg:space-y-6"
+                    : "px-4 pt-0 pb-2 space-y-4 lg:px-8 lg:pt-7 lg:pb-0 lg:space-y-6"
                   }`}
               >
                 {children}

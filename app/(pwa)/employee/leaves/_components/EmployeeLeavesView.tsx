@@ -218,14 +218,6 @@ export default function EmployeeLeavesView({
           </p>
         </div>
       </div>
-
-      <Link
-        href="/employee/leaves/new"
-        className="flex lg:hidden w-full items-center justify-center gap-1.5 rounded-xl bg-[#1E1B4B] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#2a2666]"
-      >
-        <Plus className="h-4 w-4" />
-        Request Leave
-      </Link>
     </WorkspaceCard>
   );
 

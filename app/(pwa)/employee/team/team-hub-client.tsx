@@ -1,8 +1,10 @@
 "use client";
 
 import { DatePicker } from "@/components/ui/DatePicker";
+import { PwaModal } from "@/components/ui/PwaModal";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
+import { createPortal } from "react-dom";
 import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
 import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
 import { useRouter } from "next/navigation";
@@ -1497,11 +1499,12 @@ export default function TeamHubClient({
       )}
 
       {/* Right-Side Inspector Drawer (Desktop lg:) / Slide-Up Sheet (Mobile < lg) */}
-      {selectedMember ? (
+      {selectedMember && typeof document !== "undefined"
+        ? createPortal(
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-[70] flex items-end justify-end bg-slate-950/50 backdrop-blur-xs lg:items-stretch"
+          className="fixed inset-0 z-[70] flex items-end justify-end bg-slate-950/50 backdrop-blur-[2px] lg:items-stretch"
           onClick={closeMemberModal}
         >
           <div
@@ -2246,126 +2249,120 @@ export default function TeamHubClient({
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       ) : null}
 
       {/* Supervisor Report Incident Modal */}
-      {irTargetMember ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs">
-          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
-            <div className="flex items-start justify-between border-b border-slate-100 pb-4">
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-700">
-                  Confidential Draft to HR
-                </p>
-                <h2 className="mt-0.5 text-lg font-bold text-[#171542]">
-                  Report Incident — {irTargetMember.fullName}
-                </h2>
-                <p className="mt-1 text-xs text-[#5d5a75]">
-                  This report routes to HR Admin for review. The employee will
-                  not see it unless HR formally issues a Notice to Explain.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIrTargetMember(null)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmitSupervisorIr} className="mt-4 space-y-4">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="block text-xs font-semibold text-[#171542] mb-1">
-                    Incident Date
-                  </label>
-                  <DatePicker
-                    required
-                    value={irIncidentDate}
-                    onChange={setIrIncidentDate}
-                    placeholder="Select incident date"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#171542]">
-                    Offense Category
-                  </label>
-                  <div className="mt-1">
-                    <WorkspaceSelect
-                      value={irOffenseCategory}
-                      onChange={setIrOffenseCategory}
-                      options={OFFENSE_CATEGORIES.map((cat) => ({ value: cat, label: cat }))}
-                      ariaLabel="Offense Category"
-                      triggerClassName="!py-2 !px-3 !text-sm"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#171542]">
-                  Policy / Rule Violated (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={irPolicyViolated}
-                  onChange={(e) => setIrPolicyViolated(e.target.value)}
-                  placeholder="e.g., Attendance Policy Sec. 3.1"
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-[#171542] focus:border-[#1E1B4B] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#171542]">
-                  Factual Description
-                </label>
-                <textarea
-                  rows={4}
-                  required
-                  minLength={10}
-                  value={irDescription}
-                  onChange={(e) => setIrDescription(e.target.value)}
-                  placeholder="Provide objective facts, dates, times, and context..."
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-[#171542] focus:border-[#1E1B4B] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#171542]">
-                  Supporting Evidence (Optional, max 10 MB each)
-                </label>
-                <input
-                  type="file"
-                  multiple
-                  onChange={(e) =>
-                    setIrEvidenceFiles(Array.from(e.target.files ?? []))
-                  }
-                  className="mt-1 block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-slate-700 hover:file:bg-slate-200"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
-                <button
-                  type="button"
-                  onClick={() => setIrTargetMember(null)}
-                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isPending}
-                  className="rounded-xl bg-[#1E1B4B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2d2b68] disabled:opacity-50"
-                >
-                  {isPending ? "Submitting..." : "Submit Draft to HR"}
-                </button>
-              </div>
-            </form>
+      <PwaModal
+        open={Boolean(irTargetMember)}
+        onClose={() => setIrTargetMember(null)}
+        closeDisabled={isPending}
+        maxWidthClass="sm:max-w-lg"
+        title={
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-700">
+              Confidential Draft to HR
+            </p>
+            <p className="mt-0.5 text-base font-bold text-[#1E1B4B]">
+              Report Incident — {irTargetMember?.fullName}
+            </p>
           </div>
-        </div>
-      ) : null}
+        }
+        subtitle="This report routes to HR Admin for review. The employee will not see it unless HR formally issues a Notice to Explain."
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setIrTargetMember(null)}
+              disabled={isPending}
+              className="w-full sm:w-auto rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="supervisor-ir-form"
+              disabled={isPending}
+              className="w-full sm:w-auto rounded-xl bg-[#1E1B4B] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#2d2b68] disabled:opacity-50 transition-colors cursor-pointer"
+            >
+              {isPending ? "Submitting..." : "Submit Draft to HR"}
+            </button>
+          </div>
+        }
+      >
+        <form id="supervisor-ir-form" onSubmit={handleSubmitSupervisorIr} className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="block text-xs font-semibold text-[#171542] mb-1">
+                Incident Date
+              </label>
+              <DatePicker
+                required
+                value={irIncidentDate}
+                onChange={setIrIncidentDate}
+                placeholder="Select incident date"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#171542]">
+                Offense Category
+              </label>
+              <div className="mt-1">
+                <WorkspaceSelect
+                  value={irOffenseCategory}
+                  onChange={setIrOffenseCategory}
+                  options={OFFENSE_CATEGORIES.map((cat) => ({ value: cat, label: cat }))}
+                  ariaLabel="Offense Category"
+                  triggerClassName="!py-2 !px-3 !text-sm"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-[#171542]">
+              Policy / Rule Violated (Optional)
+            </label>
+            <input
+              type="text"
+              value={irPolicyViolated}
+              onChange={(e) => setIrPolicyViolated(e.target.value)}
+              placeholder="e.g., Attendance Policy Sec. 3.1"
+              className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-[#171542] focus:border-[#1E1B4B] focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-[#171542]">
+              Factual Description
+            </label>
+            <textarea
+              rows={4}
+              required
+              minLength={10}
+              value={irDescription}
+              onChange={(e) => setIrDescription(e.target.value)}
+              placeholder="Provide objective facts, dates, times, and context..."
+              className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-[#171542] focus:border-[#1E1B4B] focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-[#171542]">
+              Supporting Evidence (Optional, max 10 MB each)
+            </label>
+            <input
+              type="file"
+              multiple
+              onChange={(e) =>
+                setIrEvidenceFiles(Array.from(e.target.files ?? []))
+              }
+              className="mt-1 block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-slate-700 hover:file:bg-slate-200"
+            />
+          </div>
+        </form>
+      </PwaModal>
 
       {/* My Filed Incident Reports (Collapsible Operational Status Log) */}
       {activeTab === "roster" && filedIncidents.length > 0 ? (

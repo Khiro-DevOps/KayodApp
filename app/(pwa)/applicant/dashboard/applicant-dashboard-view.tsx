@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowRight, Briefcase, Building2, Calendar, FileText, Sparkles } from "lucide-react";
+import { ArrowRight, Briefcase, Building2, Calendar, FileText } from "lucide-react";
 import { getApplicantDashboardData } from "@/app/actions/interviews";
 import { formatPhtDate, formatPhtTime } from "@/lib/interview-date";
 import { isPastConfirmedInterview, isProposalExpired } from "@/lib/interview-guardrails";
 import { formatInterviewStatus, formatInterviewType, formatModality } from "@/lib/interview-labels";
 import JoinInterviewButton from "@/components/interviews/JoinInterviewButton";
 import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
+import { CardHeader } from "@/components/ui/CardHeader";
 import { PortalHeroBanner, PortalHeroStatTile } from "@/components/pwa/PortalHeroBanner";
 import { MatchScorePill } from "@/components/ui/match-score-pill";
 
@@ -269,27 +270,23 @@ export default function ApplicantDashboardView({
         {/* Left Column: Scheduled & Proposed Calls + Top AI Job Matches */}
         <div className="space-y-6 min-w-0">
           <WorkspaceCard variant="glass" className="p-4 sm:p-6 space-y-4 min-w-0 overflow-hidden">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
+            <CardHeader
+              icon={
                 <WorkspaceIconBadge tone="indigo">
                   <Calendar className="h-5 w-5" />
                 </WorkspaceIconBadge>
-                <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#5B5896]">
-                    Upcoming Interviews
-                  </p>
-                  <h2 className="text-lg font-bold text-[#1E1B4B]">
-                    Scheduled &amp; Proposed Calls
-                  </h2>
-                </div>
-              </div>
-              <Link
-                href="/applicant/interviews"
-                className="text-xs font-semibold text-[#4F46E5] hover:underline shrink-0"
-              >
-                View all →
-              </Link>
-            </div>
+              }
+              title="Upcoming Interviews"
+              subtitle="Scheduled & Proposed Calls"
+              action={
+                <Link
+                  href="/applicant/interviews"
+                  className="inline-flex items-center whitespace-nowrap rounded-lg px-2 py-1 text-xs font-semibold text-[#4F46E5] transition-colors hover:bg-[#ECEAF9]/70 hover:text-[#1E1B4B]"
+                >
+                  View all →
+                </Link>
+              }
+            />
 
             {isLoading ? (
               <WorkspaceCard variant="inset" className="p-6 text-center text-sm text-[#5B5896]">
@@ -415,45 +412,41 @@ export default function ApplicantDashboardView({
 
           {/* Top AI Job Matches Preview Card */}
           <WorkspaceCard variant="glass" className="p-4 sm:p-6 space-y-4 min-w-0 overflow-hidden">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <WorkspaceIconBadge tone="violet">
-                  <Sparkles className="h-5 w-5" />
+            <CardHeader
+              icon={
+                <WorkspaceIconBadge tone="indigo">
+                  <Briefcase className="h-5 w-5" />
                 </WorkspaceIconBadge>
-                <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#5B5896]">
-                    AI Recommendations
-                  </p>
-                  <h2 className="text-lg font-bold text-[#1E1B4B]">
-                    Top AI Job Matches
-                  </h2>
-                </div>
-              </div>
-              <Link
-                href="/applicant/jobs"
-                className="text-xs font-semibold text-[#4F46E5] hover:underline shrink-0"
-              >
-                Browse all →
-              </Link>
-            </div>
+              }
+              title="Top AI Job Matches"
+              subtitle="AI Recommendations"
+              action={
+                stats.resumes === 0 ? (
+                  <Link
+                    href="/applicant/resume"
+                    className="inline-flex shrink-0 items-center whitespace-nowrap rounded-xl bg-[#1E1B4B] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#2a2666]"
+                  >
+                    Upload Resume →
+                  </Link>
+                ) : (
+                  <Link
+                    href="/applicant/jobs"
+                    className="inline-flex items-center whitespace-nowrap rounded-lg px-2 py-1 text-xs font-semibold text-[#4F46E5] transition-colors hover:bg-[#ECEAF9]/70 hover:text-[#1E1B4B]"
+                  >
+                    Browse all →
+                  </Link>
+                )
+              }
+            />
 
             {stats.resumes === 0 ? (
-              <WorkspaceCard variant="inset" className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <p className="text-sm font-bold text-[#1E1B4B]">
-                    Unlock Personalized AI Match Scores
-                  </p>
-                  <p className="text-xs text-[#5B5896]">
-                    Upload or create your resume to unlock AI match scores and see top roles tailored to your skills.
-                  </p>
-                </div>
-                <Link
-                  href="/applicant/resume"
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#1E1B4B] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#2a2666] transition-colors"
-                >
-                  <span>Create or Upload Resume</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
+              <WorkspaceCard variant="inset" className="p-4 sm:p-5 space-y-1">
+                <p className="text-sm font-bold text-[#1E1B4B]">
+                  Unlock Personalized AI Match Scores
+                </p>
+                <p className="text-xs text-[#5B5896] leading-relaxed">
+                  Upload or create your resume to unlock AI match scores and see top roles tailored to your skills.
+                </p>
               </WorkspaceCard>
             ) : topMatches.length === 0 ? (
               <WorkspaceCard variant="inset" className="p-6 text-center text-sm text-[#5B5896]">
@@ -489,35 +482,8 @@ export default function ApplicantDashboardView({
           </WorkspaceCard>
         </div>
 
-        {/* Right Column: Shortcut + Application Journey */}
+        {/* Right Column: Application Journey */}
         <div className="space-y-6 min-w-0">
-          <WorkspaceCard variant="glass" className="p-4 sm:p-6 min-w-0 overflow-hidden">
-            <div className="flex items-start gap-3">
-              <WorkspaceIconBadge tone="indigo">
-                <Briefcase className="h-5 w-5" />
-              </WorkspaceIconBadge>
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#5B5896]">
-                  Need a shortcut
-                </p>
-                <h2 className="mt-1 text-lg font-bold text-[#1E1B4B]">
-                  Interviews live inside Applications
-                </h2>
-                <p className="mt-1 text-sm text-[#5B5896]">
-                  Open the applications hub to review your scheduled interview details and the latest status updates.
-                </p>
-              </div>
-            </div>
-
-            <Link
-              href="/applicant/applications"
-              className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#1E1B4B] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#2a2666]"
-            >
-              <span>Open Applications</span>
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-          </WorkspaceCard>
-
           <WorkspaceCard variant="glass" className="p-5 sm:p-6">
             <ActivityCard stats={stats} upcomingCount={upcomingInterviews.length} />
           </WorkspaceCard>
@@ -557,20 +523,16 @@ function ActivityCard({
   upcomingCount: number;
 }) {
   return (
-    <div>
-      <div className="mb-5 flex items-center justify-between gap-4">
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#5B5896]">
-            Application Journey
-          </p>
-          <p className="mt-1 text-sm text-[#5B5896]">
-            A compact view of where you stand right now.
-          </p>
-        </div>
-        <span className="rounded-full border border-[#1E1B4B]/10 bg-[#ECEAF9] px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#1E1B4B]">
-          Overview
-        </span>
-      </div>
+    <div className="space-y-5">
+      <CardHeader
+        title="Application Journey"
+        subtitle="A compact view of where you stand right now."
+        action={
+          <span className="rounded-full border border-[#1E1B4B]/10 bg-[#ECEAF9] px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#1E1B4B]">
+            Overview
+          </span>
+        }
+      />
 
       <div className="space-y-3">
         <JourneyRow

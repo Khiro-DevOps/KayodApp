@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import PageContainer from "@/components/ui/page-container";
+import { PwaModal } from "@/components/ui/PwaModal";
 import type { Payslip, PayrollPeriod, Employee, Profile } from "@/lib/types";
 
 export type EmployeePayslipItem = Payslip & {
@@ -249,37 +250,38 @@ export default function PayslipsClientView({
         )}
 
         {/* Payslip Detail Breakdown Modal */}
-        {selectedPayslip && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-            <div className="relative max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl print:max-h-none print:w-full print:max-w-none print:rounded-none print:p-0 print:shadow-none">
-              
-              {/* Modal Header Actions */}
-              <div className="flex items-center justify-between border-b border-[#e6e4f0] pb-4 print:hidden">
-                <div className="flex items-center gap-2">
-                  <span className="material-symbols-outlined text-[#2d2b68]">receipt_long</span>
-                  <h2 className="text-lg font-bold text-[#171542]">Payslip Breakdown</h2>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => window.print()}
-                    className="flex items-center gap-1.5 rounded-xl border border-[#e6e4f0] bg-[#f7f6fc] px-3 py-1.5 text-xs font-semibold text-[#171542] hover:bg-[#e9e5ff]"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">print</span>
-                    Print / Save PDF
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedPayslip(null)}
-                    className="flex h-8 w-8 items-center justify-center rounded-full text-[#5d5a75] hover:bg-[#f7f6fc]"
-                  >
-                    <span className="material-symbols-outlined text-[20px]">close</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Printable Statement Document */}
-              <div className="mt-4 space-y-6 print:mt-0">
+        <PwaModal
+          open={Boolean(selectedPayslip)}
+          onClose={() => setSelectedPayslip(null)}
+          maxWidthClass="sm:max-w-2xl"
+          title="Payslip Breakdown"
+          headerIcon={
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#ECEAF9] text-[#1E1B4B]">
+              <span className="material-symbols-outlined text-[20px]">receipt_long</span>
+            </div>
+          }
+          footer={
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 print:hidden">
+              <button
+                type="button"
+                onClick={() => setSelectedPayslip(null)}
+                className="w-full sm:w-auto rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1E1B4B] px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#2d2b68] transition-colors cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[16px]">print</span>
+                Print / Save PDF
+              </button>
+            </div>
+          }
+        >
+          {selectedPayslip && (
+            <div className="space-y-6 print:mt-0">
                 {/* Company & Statement Title */}
                 <div className="flex flex-col justify-between gap-4 border-b border-[#e6e4f0] pb-4 sm:flex-row sm:items-center">
                   <div>
@@ -417,10 +419,8 @@ export default function PayslipsClientView({
                   This is a computer-generated payslip from Kayod HRIS system. No signature is required.
                 </p>
               </div>
-
-            </div>
-          </div>
-        )}
+          )}
+        </PwaModal>
       </div>
     </PageContainer>
   );

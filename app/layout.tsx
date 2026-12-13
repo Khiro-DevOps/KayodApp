@@ -17,7 +17,7 @@ const poppins = Plus_Jakarta_Sans({
 });
 
 export const viewport: Viewport = {
-  themeColor: "#1E1B4B",
+  themeColor: "#F8FAFC",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
@@ -55,7 +55,7 @@ export default function RootLayout({
     <html
       lang="en"
       data-scroll-behavior="smooth"
-      className={`${inter.variable} ${poppins.variable} h-full antialiased`}
+      className={`${inter.variable} ${poppins.variable} min-h-dvh bg-[#F8FAFC] antialiased`}
     >
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -65,7 +65,7 @@ export default function RootLayout({
           href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block"
         />
       </head>
-      <body suppressHydrationWarning className="min-h-full flex flex-col overflow-x-hidden">
+      <body suppressHydrationWarning className="min-h-dvh flex flex-col bg-[#F8FAFC] text-[#1E1B4B] overflow-x-hidden">
         <LayoutProvider>
           <AuthProvider>
             {children}

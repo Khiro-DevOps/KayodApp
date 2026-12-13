@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { MapPin } from "lucide-react";
 import { toast } from "sonner";
 import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
+import { CardHeader } from "@/components/ui/CardHeader";
 import LocationPinPicker from "@/components/maps/LocationPinPicker";
 import type { EmployeeRemoteResidence } from "@/lib/types";
 import { submitWfhLocationAction } from "../wfh-actions";
@@ -85,40 +86,38 @@ export default function WfhResidenceCard({
     });
   };
 
-  return (
-    <WorkspaceCard variant="glass" className="space-y-5 p-5 sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
-        <div className="flex items-start gap-3">
-          <WorkspaceIconBadge tone="indigo" className="mt-0.5">
-            <MapPin className="h-4 w-4" />
-          </WorkspaceIconBadge>
-          <div>
-            <h2 className="text-base font-bold text-[#1E1B4B]">
-              WFH / Remote Residence Geofence
-            </h2>
-            <p className="mt-0.5 text-xs text-[#5B5896]">
-              Pin your home work address for WFH clock-in verification. Changes require HR approval.
-            </p>
-          </div>
-        </div>
+  const statusBadge =
+    isActiveApproved && !isPendingApproval ? (
+      <span className="whitespace-nowrap inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">
+        Verified
+      </span>
+    ) : isPendingApproval ? (
+      <span className="whitespace-nowrap inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800">
+        Pending Approval
+      </span>
+    ) : isOnsiteOnly ? (
+      <span className="whitespace-nowrap inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
+        Optional
+      </span>
+    ) : (
+      <span className="whitespace-nowrap inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800">
+        To be set
+      </span>
+    );
 
-        {isActiveApproved && !isPendingApproval ? (
-          <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">
-            WFH Verified
-          </span>
-        ) : isPendingApproval ? (
-          <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">
-            Pending HR Approval
-          </span>
-        ) : isOnsiteOnly ? (
-          <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-600">
-            Onsite Setup · Optional WFH Backup
-          </span>
-        ) : (
-          <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">
-            To be set
-          </span>
-        )}
+  return (
+    <WorkspaceCard variant="glass" className="space-y-4 p-4 sm:p-6 min-w-0">
+      <div className="border-b border-slate-100 pb-3">
+        <CardHeader
+          icon={
+            <WorkspaceIconBadge tone="indigo" className="h-9 w-9">
+              <MapPin className="h-4 w-4" />
+            </WorkspaceIconBadge>
+          }
+          title="WFH / Remote Residence Geofence"
+          subtitle="Pin your home work address for WFH clock-in verification. Changes require HR approval."
+          action={statusBadge}
+        />
       </div>
 
       {submitBanner ? (
@@ -263,7 +262,7 @@ export default function WfhResidenceCard({
             <button
               type="submit"
               disabled={isPending}
-              className="rounded-xl bg-[#1E1B4B] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#1E1B4B]/90 disabled:opacity-50"
+              className="w-full sm:w-auto rounded-xl bg-[#1E1B4B] px-5 py-2.5 text-xs sm:text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#1E1B4B]/90 disabled:opacity-50"
             >
               {isPending
                 ? "Submitting..."

@@ -5,6 +5,7 @@ import { DatePicker } from "@/components/ui/DatePicker";
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { LogOut } from "lucide-react";
 import { toast } from "sonner";
 import {
   cancelOvertimeRequestAction,
@@ -23,6 +24,8 @@ import { cancelUndertimeRequestAction } from "@/app/actions/undertime";
 import WorkspaceMap from "@/components/schedule/workspace-map";
 import ApplyUndertimeModal from "@/components/undertime/ApplyUndertimeModal";
 import { PortalHeroBanner, PortalHeroStatTile } from "@/components/pwa/PortalHeroBanner";
+import { CardHeader } from "@/components/ui/CardHeader";
+import { PwaModal } from "@/components/ui/PwaModal";
 import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
 import { Pagination, paginateItems, DEFAULT_PAGE_SIZE } from "@/components/ui/Pagination";
 import { calculateHaversineDistance } from "@/lib/haversine";
@@ -66,6 +69,7 @@ export interface WeeklyShiftRow {
   dayNumber: number;
   isToday: boolean;
   isPast: boolean;
+  isPreStart?: boolean;
   isOff: boolean;
   isOnsite: boolean;
   dayMode: "onsite" | "wfh" | "off";
@@ -153,6 +157,7 @@ function formatMmSs(totalSeconds: number): string {
 
 interface ScheduleClientProps {
   employeeId: string;
+  employeeStartDate?: string | null;
   hasSupervisor: boolean;
   availableVlCredits: number;
   workModel: "onsite" | "wfh" | "hybrid";
@@ -212,6 +217,52 @@ function toPhtTimeInput(iso: string | null | undefined, fallback: string): strin
   return `${hh}:${mm}`;
 }
 
+function formatPhtClock12h(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleTimeString("en-PH", {
+    timeZone: "Asia/Manila",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
+}
+
+function formatShortLogDate(isoDate: string): string {
+  const d = new Date(`${isoDate.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return isoDate;
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(d);
+}
+
+function formatFullWeekdayDate(isoDate: string): string {
+  const d = new Date(`${isoDate.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return isoDate;
+  return new Intl.DateTimeFormat("en-US", {
+    weekday: "long",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(d);
+}
+
+function formatLongStartDate(isoDate: string): string {
+  const d = new Date(`${isoDate.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return isoDate;
+  return new Intl.DateTimeFormat("en-US", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(d);
+}
+
 function getUndertimeBadge(req: UndertimeRequestSummary) {
   if (req.status === "pending_supervisor") {
     return {
@@ -259,6 +310,7 @@ function getUndertimeBadge(req: UndertimeRequestSummary) {
 }
 
 export default function ScheduleClient({
+  employeeStartDate = null,
   hasSupervisor,
   availableVlCredits,
   workModel,
@@ -319,16 +371,17 @@ export default function ScheduleClient({
     }
   }, []);
 
-  // Recent Attendance Logs pagination
+  // Recent Attendance Logs pagination & full-history modal
   const [logsPage, setLogsPage] = useState(1);
+  const [showAllLogsModal, setShowAllLogsModal] = useState(false);
 
   // Personal Weekly Shift Calendar single-day selector & full-week toggle
-  const [selectedShiftDate, setSelectedShiftDate] = useState<string>(
-    () =>
-      weekDays.find((d) => isTodayPht(d.dateStr) || d.isToday)?.dateStr ??
-      weekDays[0]?.dateStr ??
-      todayDateStr
-  );
+  const [selectedShiftDate, setSelectedShiftDate] = useState<string>(() => {
+    const todayMatch = weekDays.find((d) => isTodayPht(d.dateStr) || d.isToday);
+    if (todayMatch && !todayMatch.isPreStart) return todayMatch.dateStr;
+    const firstActive = weekDays.find((d) => !d.isPreStart);
+    return firstActive?.dateStr ?? todayMatch?.dateStr ?? weekDays[0]?.dateStr ?? todayDateStr;
+  });
   const [showFullWeek, setShowFullWeek] = useState(false);
 
   // Undertime Request state & modal
@@ -1445,13 +1498,15 @@ export default function ScheduleClient({
         </div>
       </PortalHeroBanner>
 
-      {/* Main Content Container */}
-      <div className="space-y-5 min-w-0">
-        {/* Clock-In / Clock-Out Command Bar */}
+      {/* Main Content Container: Balanced 12-Col Grid (Left: Clock-In + Geofence, Right: Weekly Calendar + Recent Logs) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-start min-w-0">
+        {/* LEFT COLUMN (lg:col-span-5): Clock-In / Overtime + Workspace Location & Geofence */}
+        <div className="lg:col-span-5 space-y-4 lg:space-y-6 min-w-0">
+        {/* Clock-In / Clock-Out Command Card */}
         <section
           ref={attendanceCardRef}
           tabIndex={-1}
-          className="rounded-2xl border border-[#e6e4f0] bg-white p-5 shadow-[0_4px_16px_rgba(39,36,84,0.08)] space-y-4 outline-none focus:ring-2 focus:ring-[#2d2b68]/20"
+          className="rounded-2xl border border-[#e6e4f0] bg-white p-4 sm:p-5 shadow-[0_4px_16px_rgba(39,36,84,0.08)] space-y-4 outline-none focus:ring-2 focus:ring-[#2d2b68]/20 min-w-0"
         >
           {activeLog ? (
             <div>
@@ -1480,8 +1535,8 @@ export default function ScheduleClient({
                 </p>
               </div>
 
-              {/* Balanced 2-Column Main Body */}
-              <div className="grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-4 lg:items-center pt-3.5">
+              {/* Active Shift Body */}
+              <div className="grid grid-cols-1 gap-3.5 pt-3.5">
                 {/* Left Column: Focused Timer Panel or Active Shift Metadata */}
                 <div className="min-w-0">
                   {activeBreakType ? (
@@ -1700,7 +1755,7 @@ export default function ScheduleClient({
               </div>
             </div>
           ) : (
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex flex-col gap-3.5">
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] sm:text-xs font-bold border whitespace-nowrap leading-normal ${modeBadgeStyle}`}
@@ -1719,14 +1774,14 @@ export default function ScheduleClient({
               )}
             </div>
 
-            <div className="w-full lg:w-auto shrink-0 flex flex-wrap justify-start lg:justify-end items-center gap-2">
+            <div className="w-full flex flex-col gap-2">
               {isWithinUndoWindow ? (
-                  <div className="flex flex-col items-start sm:items-end gap-1.5 w-full sm:w-auto">
+                  <div className="flex flex-col items-stretch gap-1.5 w-full">
                     <button
                       type="button"
                       onClick={handleReopenShift}
                       disabled={loading}
-                      className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-amber-600 px-5 py-2.5 text-sm font-bold text-white shadow-md transition-all hover:bg-amber-700 disabled:opacity-50"
+                      className="min-h-[44px] w-full inline-flex items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-bold text-white shadow-md transition-all hover:bg-amber-700 disabled:opacity-50"
                     >
                       <span className="material-symbols-outlined text-[18px]">undo</span>
                       {loading
@@ -1741,31 +1796,29 @@ export default function ScheduleClient({
                   <button
                     type="button"
                     disabled
-                    className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-slate-200 px-6 py-2.5 text-sm font-semibold text-slate-600 cursor-not-allowed"
+                    className="min-h-[44px] w-full inline-flex items-center justify-center gap-2 rounded-xl bg-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-600 cursor-not-allowed"
                   >
                     <span className="material-symbols-outlined text-[18px]">task_alt</span>
                     Shift Completed Today
                   </button>
                 ) : todayApprovedLeave ? (
-                  <div className="flex flex-col items-start sm:items-end gap-1 w-full sm:w-auto">
-                    <div className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-amber-100 border border-amber-300 px-5 py-2.5 text-xs sm:text-sm font-bold text-amber-900">
-                      <span className="material-symbols-outlined text-[18px]">beach_access</span>
-                      Clock-in locked while on approved leave ({todayApprovedLeave.leave_type})
-                    </div>
+                  <div className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-amber-100 border border-amber-300 px-4 py-2.5 text-xs sm:text-sm font-bold text-amber-900">
+                    <span className="material-symbols-outlined text-[18px] shrink-0">beach_access</span>
+                    <span>Clock-in locked while on approved leave ({todayApprovedLeave.leave_type})</span>
                   </div>
                 ) : todayWorkModel === "off" ? (
                   todayApprovedOt ? (
-                    <div className="flex flex-col items-start sm:items-end gap-2 w-full sm:w-auto">
+                    <div className="flex flex-col items-stretch gap-2 w-full">
                       <button
                         type="button"
                         onClick={handleClockIn}
                         disabled={loading || isPreStartLocked}
-                        className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-[#1e1b4b] px-6 py-2.5 text-sm font-bold text-white shadow-md hover:bg-[#2d2b68] disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="min-h-[44px] w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#1e1b4b] px-5 py-2.5 text-sm font-bold text-white shadow-md hover:bg-[#2d2b68] disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <span className="material-symbols-outlined text-[18px]">alarm_on</span>
                         {loading ? "Clocking In..." : "Clock In (Approved Overtime)"}
                       </button>
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
                         <span className="font-semibold text-emerald-700">
                           Approved window: {formatTime12h(todayApprovedOt.start_time.slice(0, 5))} –{" "}
                           {formatTime12h(todayApprovedOt.end_time.slice(0, 5))}
@@ -1781,24 +1834,26 @@ export default function ScheduleClient({
                       </div>
                     </div>
                   ) : todayPendingOt ? (
-                    <div className="flex flex-col items-start sm:items-end gap-2 w-full sm:w-auto">
-                      <div className="inline-flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-900">
-                        <span className="material-symbols-outlined text-[18px]">hourglass_top</span>
-                        {todayPendingOt.status === "pending_supervisor"
-                          ? "Overtime Request Pending Supervisor Approval"
-                          : "Overtime Request Pending HR Approval"}
+                    <div className="flex flex-col items-stretch gap-2 w-full">
+                      <div className="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-900">
+                        <span className="material-symbols-outlined text-[18px] shrink-0">hourglass_top</span>
+                        <span>
+                          {todayPendingOt.status === "pending_supervisor"
+                            ? "Overtime Request Pending Supervisor Approval"
+                            : "Overtime Request Pending HR Approval"}
+                        </span>
                       </div>
                       <button
                         type="button"
                         disabled={cancellingOtId === todayPendingOt.id}
                         onClick={() => handleCancelOt(todayPendingOt.id)}
-                        className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                        className="w-full sm:w-auto sm:self-end rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
                       >
                         {cancellingOtId === todayPendingOt.id ? "Cancelling..." : "Cancel Request"}
                       </button>
                     </div>
                   ) : todayRejectedOt ? (
-                    <div className="flex flex-col items-start sm:items-end gap-2 w-full sm:w-auto">
+                    <div className="flex flex-col items-stretch gap-2 w-full">
                       <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-xs text-rose-800">
                         <p className="font-bold">Overtime Request Declined</p>
                         {todayRejectedOt.review_note && (
@@ -1808,18 +1863,18 @@ export default function ScheduleClient({
                       <button
                         type="button"
                         onClick={() => openOtModal(todayDateStr)}
-                        className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#1E1B4B] px-5 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#2d2b68]"
+                        className="min-h-[44px] w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1E1B4B] px-5 py-2.5 text-xs sm:text-sm font-bold text-white shadow-sm hover:bg-[#2d2b68]"
                       >
                         <span className="material-symbols-outlined text-[16px]">more_time</span>
                         Request Overtime
                       </button>
                     </div>
                   ) : (
-                    <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 w-full">
                       <button
                         type="button"
                         onClick={() => openOtModal(todayDateStr)}
-                        className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#1E1B4B] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#2d2b68]"
+                        className="min-h-[44px] w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1E1B4B] px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-sm hover:bg-[#2d2b68] transition-colors"
                       >
                         <span className="material-symbols-outlined text-[16px]">more_time</span>
                         Request Overtime
@@ -1828,15 +1883,15 @@ export default function ScheduleClient({
                         type="button"
                         onClick={handleClockIn}
                         disabled={loading || isPreStartLocked}
-                        className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="min-h-[44px] w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                       >
                         <span className="material-symbols-outlined text-[16px]">alarm_on</span>
-                        {loading ? "Checking..." : "Clock In (Unscheduled)"}
+                        {loading ? "Checking..." : "Clock In"}
                       </button>
                     </div>
                   )
                 ) : (
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 w-full">
                     <button
                       type="button"
                       onClick={() => {
@@ -1845,7 +1900,7 @@ export default function ScheduleClient({
                         setWmReason("");
                         setShowWorkModeModal(true);
                       }}
-                      className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2 text-xs font-semibold text-[#1E1B4B] hover:bg-indigo-100 transition-colors"
+                      className="min-h-[44px] w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2.5 text-xs font-semibold text-[#1E1B4B] hover:bg-indigo-100 transition-colors"
                     >
                       <span className="material-symbols-outlined text-[15px]">swap_horiz</span>
                       Work Mode Change
@@ -1854,10 +1909,10 @@ export default function ScheduleClient({
                       type="button"
                       onClick={handleClockIn}
                       disabled={loading || isPreStartLocked}
-                      className="min-h-[44px] min-w-[190px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#1e1b4b] px-6 py-2.5 text-sm font-bold text-white shadow-md transition-all hover:bg-[#2d2b68] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="min-h-[44px] w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#1e1b4b] px-5 py-2.5 text-sm font-bold text-white shadow-md transition-all hover:bg-[#2d2b68] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <span className="material-symbols-outlined text-[18px]">alarm_on</span>
-                      {loading ? "Clocking In..." : "Clock In Now"}
+                      {loading ? "Clocking In..." : "Clock In"}
                     </button>
                   </div>
                 )}
@@ -2037,289 +2092,244 @@ export default function ScheduleClient({
           )}
         </section>
 
-        {/* =====================================================================
-          2-COLUMN GRID: CARD 2 (Location & Geofence) + CARD 3 (Weekly & Requests)
-         ===================================================================== */}
-        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
-          {/* LEFT COLUMN: Workspace Location & Geofence + Separate Recent Attendance Logs Card */}
-          <div className="lg:col-span-5 space-y-5 min-w-0">
-            {/* CARD 2: Workspace Location & Geofence */}
-            <section className="rounded-2xl border border-[#e6e4f0] bg-white p-5 shadow-[0_4px_16px_rgba(39,36,84,0.08)] space-y-4 min-w-0">
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold tracking-wider text-gray-500 uppercase">
-                    Workspace Location &amp; Geofence
-                  </p>
-                  <p className="mt-1 text-xs font-semibold text-slate-800 leading-snug break-words">
-                    {zoneSummaryName} • {distancePillText} •{" "}
-                    {isOnline ? "Online" : "Offline"}
-                  </p>
-                </div>
+          {/* CARD 2: Workspace Location & Geofence */}
+          <section className="rounded-2xl border border-[#e6e4f0] bg-white p-4 sm:p-5 shadow-[0_4px_16px_rgba(39,36,84,0.08)] space-y-4 min-w-0">
+            <CardHeader
+              title="Workspace Location & Geofence"
+              subtitle={zoneSummaryName}
+              action={
                 <button
                   type="button"
                   onClick={() => setIsMapExpanded((p) => !p)}
-                  className="min-h-[36px] self-start sm:self-auto shrink-0 inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-indigo-50 hover:text-[#1E1B4B] transition-colors"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-indigo-50 hover:text-[#1E1B4B] transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  <span className="material-symbols-outlined text-[15px]">
-                    {isMapExpanded ? "expand_less" : "map"}
-                  </span>
-                  {isMapExpanded ? "Hide Map" : "Expand Map"}
+                  {isMapExpanded ? "Hide Map ▴" : "Show Map ▾"}
                 </button>
-              </div>
+              }
+            />
 
-              {isMapExpanded && (
-                <div className="h-52 md:h-60 rounded-2xl overflow-hidden border border-gray-100 relative bg-gray-50">
-                  {targetOfficeCoords ? (
-                    <WorkspaceMap
-                      targetLocation={{
-                        lat: targetOfficeCoords.lat,
-                        lng: targetOfficeCoords.lng,
-                        label: targetOfficeCoords.name,
-                      }}
-                      userLocation={userLocation}
-                      allowedRadiusMeters={allowedRadiusMeters}
-                    />
-                  ) : (
-                    <div className="flex h-full w-full flex-col items-center justify-center gap-2 p-6 text-center">
-                      <span className="material-symbols-outlined text-[28px] text-amber-600">
-                        location_off
-                      </span>
-                      <p className="text-xs font-semibold text-gray-800">
-                        {geofenceError || "Geofence coordinates not configured for your account."}
-                      </p>
-                      {!isTodayOnsite || workModel === "wfh" || workModel === "hybrid" ? (
-                        <Link
-                          href="/employee/profile"
-                          className="mt-1 inline-flex items-center gap-1 rounded-xl bg-[#1E1B4B] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1E1B4B]/90"
-                        >
-                          Set up WFH Location in Profile →
-                        </Link>
-                      ) : null}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
-                  <span className="material-symbols-outlined text-[18px] text-[#1e1b4b]">
-                    wifi
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-[10px] font-medium text-gray-500 uppercase tracking-wider">
-                      Network
+            {isMapExpanded && (
+              <div className="h-52 md:h-60 rounded-2xl overflow-hidden border border-gray-100 relative bg-gray-50">
+                {targetOfficeCoords ? (
+                  <WorkspaceMap
+                    targetLocation={{
+                      lat: targetOfficeCoords.lat,
+                      lng: targetOfficeCoords.lng,
+                      label: targetOfficeCoords.name,
+                    }}
+                    userLocation={userLocation}
+                    allowedRadiusMeters={allowedRadiusMeters}
+                  />
+                ) : (
+                  <div className="flex h-full w-full flex-col items-center justify-center gap-2 p-6 text-center">
+                    <span className="material-symbols-outlined text-[28px] text-amber-600">
+                      location_off
+                    </span>
+                    <p className="text-xs font-semibold text-gray-800">
+                      {geofenceError || "Geofence coordinates not configured for your account."}
                     </p>
-                    <p className="font-bold text-gray-800 truncate">
-                      {isOnline ? "Connected / Online" : "Offline"}
-                    </p>
+                    {!isTodayOnsite || workModel === "wfh" || workModel === "hybrid" ? (
+                      <Link
+                        href="/employee/profile"
+                        className="mt-1 inline-flex items-center gap-1 rounded-xl bg-[#1E1B4B] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1E1B4B]/90"
+                      >
+                        Set up WFH Location in Profile →
+                      </Link>
+                    ) : null}
                   </div>
-                </div>
-
-                <div className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
-                  <span className="material-symbols-outlined text-[18px] text-[#1e1b4b]">
-                    location_on
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-[10px] font-medium text-gray-500 uppercase tracking-wider">
-                      Proximity
-                    </p>
-                    <p className="font-bold text-gray-800 truncate">{distancePillText}</p>
-                  </div>
-                </div>
+                )}
               </div>
+            )}
 
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
-                <p className="font-semibold text-slate-900">
-                  {locationName} ({allowedRadiusMeters}m radius)
-                </p>
-                <p className="text-[11px] text-slate-600 break-words">
-                  {locationAddress || remoteAddress}
-                </p>
-                <div className="flex items-center gap-1.5 pt-0.5 text-[11px] text-slate-500 font-medium">
-                  <span className="material-symbols-outlined text-[14px]">lock</span>
-                  <span>
-                    Managed by HR. Contact HR to update your designated work location.
-                  </span>
-                </div>
-              </div>
-            </section>
-
-            {/* SEPARATE CARD: Recent Attendance Logs (Read-only, no redundant request button) */}
-            <section className="rounded-2xl border border-[#e6e4f0] bg-white p-5 shadow-[0_4px_16px_rgba(39,36,84,0.08)] space-y-3 min-w-0">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <p className="text-xs font-semibold tracking-wider text-gray-500 uppercase">
-                    Recent Attendance Logs
-                  </p>
-                  <p className="text-[11px] text-slate-500">
-                    Your latest clock-in and clock-out entries
-                  </p>
-                </div>
-                <span className="whitespace-nowrap shrink-0 inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-700">
-                  {recentLogs.length}
+            <div className="rounded-xl border border-slate-200/80 bg-[#F8F9FC] p-3 text-xs text-slate-700 space-y-1">
+              <p className="font-semibold text-slate-900">
+                {locationName} ({allowedRadiusMeters}m radius)
+              </p>
+              <p className="text-[11px] text-slate-600 break-words">
+                {locationAddress || remoteAddress}
+              </p>
+              <div className="flex items-center gap-1.5 pt-0.5 text-[11px] text-slate-500 font-medium">
+                <span className="material-symbols-outlined text-[14px] shrink-0">lock</span>
+                <span>
+                  Managed by HR. Contact HR to update your designated work location.
                 </span>
               </div>
+            </div>
 
-              {recentLogs.length === 0 ? (
-                <p className="py-4 text-center text-xs text-slate-500">
-                  No recent attendance logs yet.
-                </p>
-              ) : (
-                <>
-                  <div className="divide-y divide-slate-100">
-                    {paginateItems(recentLogs, logsPage, DEFAULT_PAGE_SIZE).map((log) => {
-                      const req = getCorrectionForDateOrLog(log.date, log.id);
-                      return (
-                        <div
-                          key={log.id}
-                          className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
-                        >
-                          <div className="space-y-0.5">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-bold text-slate-900">{log.date}</span>
-                              {req?.status === "pending" && (
-                                <span className="whitespace-nowrap shrink-0 inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
-                                  Correction Pending
-                                </span>
-                              )}
-                              {req?.status === "approved" && (
-                                <span className="whitespace-nowrap shrink-0 inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
-                                  Corrected
-                                </span>
-                              )}
-                              {req?.status === "rejected" && (
-                                <span className="whitespace-nowrap shrink-0 inline-flex items-center rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[11px] font-bold text-rose-700">
-                                  Correction Rejected
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-[11px] text-slate-600">
-                              In: {log.clock_in ? toPhtTimeInput(log.clock_in, "--:--") : "—"} ·
-                              Out:{" "}
-                              {log.clock_out
-                                ? toPhtTimeInput(log.clock_out, "--:--")
-                                : "In progress"}
-                              {log.total_hours != null ? ` · ${log.total_hours}h` : ""}
-                            </p>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                  <Pagination
-                    currentPage={logsPage}
-                    totalItems={recentLogs.length}
-                    pageSize={DEFAULT_PAGE_SIZE}
-                    onPageChange={setLogsPage}
-                    itemLabel="logs"
-                  />
-                </>
-              )}
-            </section>
-          </div>
-
-          {/* CARD 3: Weekly Schedule & Undertime Requests (lg:col-span-7) */}
-          <section className="lg:col-span-7 rounded-2xl border border-[#e6e4f0] bg-white p-5 shadow-[0_4px_16px_rgba(39,36,84,0.08)] space-y-5 min-w-0">
-            {/* Top Half: Personal Weekly Shift Calendar */}
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-text-secondary">
-                    Personal Weekly Shift Calendar
-                  </p>
-                  {isSchedulePublished && (
-                    <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700">
-                      Published
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-2">
-                  <p className="text-xs text-text-secondary font-medium">{weekRangeLabel}</p>
-                  <button
-                    type="button"
-                    onClick={() => setShowFullWeek((prev) => !prev)}
-                    className="inline-flex items-center gap-1 rounded-xl border border-[#1E1B4B]/15 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1E1B4B] hover:bg-[#ECEAF9]/60 transition-colors cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[14px]">
-                      {showFullWeek ? "unfold_less" : "unfold_more"}
-                    </span>
-                    {showFullWeek ? "Single Day View" : "Show Full Week"}
-                  </button>
-                </div>
+            {/* Compact horizontal telemetry status bar */}
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 rounded-xl border border-slate-200/80 bg-slate-50/90 px-3 py-2 text-xs">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span
+                  className={`h-2 w-2 shrink-0 rounded-full ${
+                    isOnline ? "bg-emerald-500" : "bg-rose-500"
+                  }`}
+                />
+                <span className="text-slate-500 font-medium">Network:</span>
+                <span className="font-semibold text-slate-800">
+                  {isOnline ? "Online" : "Offline"}
+                </span>
               </div>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="material-symbols-outlined text-[14px] text-[#1E1B4B] shrink-0">
+                  location_on
+                </span>
+                <span className="text-slate-500 font-medium">Proximity:</span>
+                <span className="font-semibold text-slate-800 truncate">{distancePillText}</span>
+              </div>
+            </div>
+          </section>
+        </div>
 
-              {/* 7-Day Horizontal Date Selector */}
-              <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
-                {weekDays.map((day) => {
-                  const isToday = isTodayPht(day.dateStr) || day.isToday;
-                  const isSelected = !showFullWeek && day.dateStr === selectedShiftDate;
-                  const dayHoliday = holidaysByDate[day.dateStr];
+        {/* RIGHT COLUMN (lg:col-span-7): Personal Weekly Shift Calendar + Recent Attendance Logs */}
+        <div className="lg:col-span-7 space-y-4 lg:space-y-6 min-w-0">
+          {/* CARD 3: Personal Weekly Shift Calendar */}
+          <section className="rounded-2xl border border-[#e6e4f0] bg-white p-4 sm:p-5 shadow-[0_4px_16px_rgba(39,36,84,0.08)] space-y-4 min-w-0">
+            <CardHeader
+              title="Personal Weekly Shift Calendar"
+              badge={
+                isSchedulePublished ? (
+                  <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                    Published
+                  </span>
+                ) : undefined
+              }
+              subtitle={weekRangeLabel}
+              action={
+                <button
+                  type="button"
+                  onClick={() => setShowFullWeek((prev) => !prev)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#1E1B4B]/15 bg-white px-3 py-1.5 text-xs font-medium text-[#1E1B4B] hover:bg-[#ECEAF9]/60 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <span className="material-symbols-outlined text-[14px]">
+                    {showFullWeek ? "unfold_less" : "unfold_more"}
+                  </span>
+                  {showFullWeek ? "Single Day View" : "Full Week View"}
+                </button>
+              }
+            />
+
+            {/* 7-Day Horizontal Date Selector */}
+            <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
+              {weekDays.map((day) => {
+                const isPreStart = Boolean(
+                  day.isPreStart || (employeeStartDate && day.dateStr < employeeStartDate)
+                );
+                const isToday = isTodayPht(day.dateStr) || day.isToday;
+                const isSelected = !showFullWeek && !isPreStart && day.dateStr === selectedShiftDate;
+                const dayHoliday = !isPreStart ? holidaysByDate[day.dateStr] : undefined;
+
+                if (isPreStart) {
                   return (
                     <button
                       key={day.dateStr}
                       type="button"
-                      onClick={() => {
-                        setSelectedShiftDate(day.dateStr);
-                        if (showFullWeek) setShowFullWeek(false);
-                      }}
-                      title={dayHoliday ? dayHoliday.name : undefined}
-                      className={`min-w-0 flex flex-col items-center rounded-xl border py-2 px-0.5 text-center text-[11px] sm:text-xs transition-all cursor-pointer ${isSelected
-                          ? "bg-[#1E1B4B] text-white border-[#1E1B4B] ring-2 ring-[#1E1B4B]/20 shadow-sm"
-                          : isToday
-                            ? "bg-[#ECEAF9] border-[#1E1B4B]/25 text-[#1E1B4B] hover:bg-[#E0DCF7]"
-                            : "bg-slate-50 border-slate-200/80 text-slate-700 hover:bg-slate-100/80"
-                        }`}
+                      disabled
+                      aria-disabled="true"
+                      title={
+                        employeeStartDate
+                          ? `Work schedule begins on ${formatLongStartDate(employeeStartDate)}`
+                          : "Before start date"
+                      }
+                      className="min-w-0 flex flex-col items-center rounded-xl border border-slate-200/70 bg-slate-100/70 py-2 px-0.5 text-center text-[11px] sm:text-xs text-slate-400 opacity-65 cursor-not-allowed"
                     >
-                      <span className={`font-bold ${isSelected ? "text-white" : isToday ? "text-[#1E1B4B]" : "text-slate-700"}`}>
-                        {day.dayShort}
-                      </span>
-                      <span
-                        className={`mt-0.5 text-[10px] sm:text-[11px] font-bold ${isSelected ? "text-white/90" : isToday ? "text-[#1E1B4B]" : "text-slate-600"
-                          }`}
-                      >
+                      <span className="font-semibold text-slate-400">{day.dayShort}</span>
+                      <span className="mt-0.5 text-[10px] sm:text-[11px] font-semibold text-slate-400">
                         {day.dayNumber}
                       </span>
-                      <span
-                        className={`mt-1 rounded-full px-1 sm:px-1.5 py-0.5 text-[9px] sm:text-[10px] font-bold tracking-tight whitespace-nowrap ${isSelected
-                            ? "bg-white/15 text-white"
-                            : day.leaveType
-                              ? "bg-amber-100 text-amber-800"
-                              : day.isOff
-                                ? "bg-slate-200/80 text-slate-600"
-                                : day.isOnsite
-                                  ? "bg-indigo-100 text-indigo-800"
-                                  : "bg-emerald-100 text-emerald-800"
-                          }`}
-                      >
-                        {day.leaveType
-                          ? "LVE"
-                          : day.isOff
-                            ? "OFF"
-                            : day.isOnsite
-                              ? "ONS"
-                              : "WFH"}
+                      <span className="mt-1 rounded-full bg-slate-200/70 px-1.5 py-0.5 text-[9px] sm:text-[10px] font-semibold text-slate-400 whitespace-nowrap">
+                        --
                       </span>
-                      {dayHoliday && (
-                        <span
-                          aria-label={dayHoliday.name}
-                          className={`mt-1 h-1.5 w-1.5 rounded-full ${
-                            isSelected ? "bg-amber-300" : "bg-amber-500"
-                          }`}
-                        />
-                      )}
                     </button>
                   );
-                })}
-              </div>
+                }
 
-              {/* Selected Day (or Full Week) Shift Detail Card(s) */}
-              <div className="space-y-3">
-                {(showFullWeek
-                  ? weekDays
-                  : weekDays.filter((d) => d.dateStr === selectedShiftDate).length > 0
-                    ? weekDays.filter((d) => d.dateStr === selectedShiftDate)
-                    : weekDays.slice(0, 1)
-                ).map((day) => {
+                return (
+                  <button
+                    key={day.dateStr}
+                    type="button"
+                    onClick={() => {
+                      setSelectedShiftDate(day.dateStr);
+                      if (showFullWeek) setShowFullWeek(false);
+                    }}
+                    title={dayHoliday ? dayHoliday.name : undefined}
+                    className={`min-w-0 flex flex-col items-center rounded-xl border py-2 px-0.5 text-center text-[11px] sm:text-xs transition-all cursor-pointer ${isSelected
+                        ? "bg-[#1E1B4B] text-white border-[#1E1B4B] ring-2 ring-[#1E1B4B]/20 shadow-sm"
+                        : isToday
+                          ? "bg-[#ECEAF9] border-[#1E1B4B]/25 text-[#1E1B4B] hover:bg-[#E0DCF7]"
+                          : "bg-slate-50 border-slate-200/80 text-slate-700 hover:bg-slate-100/80"
+                      }`}
+                  >
+                    <span className={`font-bold ${isSelected ? "text-white" : isToday ? "text-[#1E1B4B]" : "text-slate-700"}`}>
+                      {day.dayShort}
+                    </span>
+                    <span
+                      className={`mt-0.5 text-[10px] sm:text-[11px] font-bold ${isSelected ? "text-white/90" : isToday ? "text-[#1E1B4B]" : "text-slate-600"
+                        }`}
+                    >
+                      {day.dayNumber}
+                    </span>
+                    <span
+                      className={`mt-1 rounded-full px-1 sm:px-1.5 py-0.5 text-[9px] sm:text-[10px] font-bold tracking-tight whitespace-nowrap ${isSelected
+                          ? "bg-white/15 text-white"
+                          : day.leaveType
+                            ? "bg-amber-100 text-amber-800"
+                            : day.isOff
+                              ? "bg-slate-200/80 text-slate-600"
+                              : day.isOnsite
+                                ? "bg-indigo-100 text-indigo-800"
+                                : "bg-emerald-100 text-emerald-800"
+                        }`}
+                    >
+                      {day.leaveType
+                        ? "LVE"
+                        : day.isOff
+                          ? "OFF"
+                          : day.isOnsite
+                            ? "ONS"
+                            : "WFH"}
+                    </span>
+                    {dayHoliday && (
+                      <span
+                        aria-label={dayHoliday.name}
+                        className={`mt-1 h-1.5 w-1.5 rounded-full ${
+                          isSelected ? "bg-amber-300" : "bg-amber-500"
+                        }`}
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Pre-start notice card when any day in the week is before employee.start_date */}
+            {employeeStartDate && weekDays.some((d) => d.isPreStart || d.dateStr < employeeStartDate) && (
+              <div className="flex items-start gap-2.5 rounded-xl border border-indigo-200/80 bg-indigo-50/70 px-3.5 py-3 text-xs text-[#1E1B4B]">
+                <span className="material-symbols-outlined text-[18px] shrink-0 text-[#5B5896]">
+                  event_upcoming
+                </span>
+                <p className="font-medium leading-relaxed">
+                  Your work schedule begins on{" "}
+                  <span className="font-bold">{formatLongStartDate(employeeStartDate)}</span>.
+                </p>
+              </div>
+            )}
+
+            {/* Selected Day (or Full Week) Shift Detail Card(s) — strictly excluding pre-start days */}
+            <div className="space-y-3">
+              {(() => {
+                const eligibleDays = weekDays.filter(
+                  (d) => !(d.isPreStart || (employeeStartDate && d.dateStr < employeeStartDate))
+                );
+                if (eligibleDays.length === 0) {
+                  return null;
+                }
+                const visibleDays = showFullWeek
+                  ? eligibleDays
+                  : eligibleDays.filter((d) => d.dateStr === selectedShiftDate).length > 0
+                    ? eligibleDays.filter((d) => d.dateStr === selectedShiftDate)
+                    : eligibleDays.slice(0, 1);
+
+                return visibleDays.map((day) => {
                   const isToday = isTodayPht(day.dateStr) || day.isToday;
                   const utReq = getActiveOrLatestUndertimeForDate(day.dateStr);
                   const hasActiveUt =
@@ -2333,12 +2343,6 @@ export default function ScheduleClient({
                     !(isToday && isShiftCompletedToday) &&
                     !hasActiveUt;
                   const canRequestOt = !day.leaveType && !day.isPast;
-
-                  const shortMonthDay = new Intl.DateTimeFormat("en-US", {
-                    month: "short",
-                    day: "numeric",
-                    timeZone: "UTC",
-                  }).format(new Date(`${day.dateStr}T00:00:00Z`));
 
                   const toMins = (hhmm: string) => {
                     const [h, m] = hhmm.slice(0, 5).split(":").map(Number);
@@ -2364,15 +2368,22 @@ export default function ScheduleClient({
                     ? locationName || "Registered Onsite Branch"
                     : "Registered Remote Residence";
                   const dayHoliday = holidaysByDate[day.dateStr];
+                  const resolvedShiftTitle = day.leaveType
+                    ? `On Leave (${day.leaveType})`
+                    : day.isOff
+                      ? "Rest Day"
+                      : day.isOnsite
+                        ? "Standard Shift"
+                        : "Remote Work";
 
                   return (
                     <div
                       key={day.dateStr}
-                      className="rounded-2xl border border-[#1E1B4B]/12 bg-slate-50/90 p-5 transition-all"
+                      className="rounded-2xl border border-[#1E1B4B]/12 bg-[#F8F9FC] p-4 sm:p-5 transition-all min-w-0"
                     >
-                      {/* Header Row */}
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex items-start gap-3 min-w-0">
+                      {/* Header Row: Shift Name Left + Compact Sentence-Case Status Right */}
+                      <div className="flex items-start justify-between gap-3 min-w-0">
+                        <div className="flex items-start gap-3 min-w-0 flex-1">
                           <div className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-xl bg-[#1E1B4B] text-white shadow-xs">
                             <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-200">
                               {day.dayShort}
@@ -2382,40 +2393,42 @@ export default function ScheduleClient({
                             </span>
                           </div>
 
-                          <div className="min-w-0 space-y-1.5">
-                            <p className="text-sm font-bold text-[#1E1B4B] leading-snug">
-                              {day.dayFull}, {shortMonthDay} &bull; {day.shiftTitle}
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm sm:text-base font-bold text-[#1E1B4B] leading-snug truncate">
+                              {resolvedShiftTitle}
                             </p>
-                            <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="mt-0.5 text-xs text-slate-500">
+                              {formatFullWeekdayDate(day.dateStr)}
+                            </p>
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                               {isToday && (
-                                <span className="rounded-full bg-[#1E1B4B] px-2 py-0.5 text-[10px] font-bold text-white">
+                                <span className="rounded-full bg-[#1E1B4B] px-2 py-0.5 text-[10px] font-semibold text-white">
                                   Today
                                 </span>
                               )}
-                              {!day.leaveType && (
+                              {!day.leaveType && !day.isOff && (
                                 <span
-                                  className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border whitespace-nowrap ${day.isOff
-                                      ? "bg-slate-100 text-slate-600 border-slate-200"
-                                      : day.isOnsite
-                                        ? "bg-indigo-50 text-indigo-700 border-indigo-200"
-                                        : "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                    }`}
+                                  className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border whitespace-nowrap ${
+                                    day.isOnsite
+                                      ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                                      : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                  }`}
                                 >
-                                  {day.isOff ? "Off" : day.isOnsite ? "Onsite" : "WFH"}
+                                  {day.isOnsite ? "Onsite" : "WFH"}
                                 </span>
                               )}
                               {dayHoliday && (
                                 <span
-                                  className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-1 text-xs font-semibold text-amber-900"
+                                  className="inline-flex max-w-full items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-semibold text-amber-900"
                                   title={dayHoliday.proclamationRef ?? undefined}
                                 >
-                                  <span className="material-symbols-outlined text-[14px] shrink-0">celebration</span>
+                                  <span className="material-symbols-outlined text-[13px] shrink-0">celebration</span>
                                   <span className="truncate">{dayHoliday.name}</span>
                                 </span>
                               )}
                               {utBadge && utReq?.status !== "cancelled" && (
                                 <span
-                                  className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold ${utBadge.cls}`}
+                                  className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold ${utBadge.cls}`}
                                 >
                                   {utBadge.label}
                                 </span>
@@ -2425,7 +2438,7 @@ export default function ScheduleClient({
                         </div>
 
                         <span
-                          className={`shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider ${day.statusStyle}`}
+                          className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold whitespace-nowrap ${day.statusStyle}`}
                         >
                           {day.statusLabel}
                         </span>
@@ -2433,7 +2446,7 @@ export default function ScheduleClient({
 
                       {/* Shift Details Row */}
                       <div className="mt-3.5 space-y-1">
-                        <p className="text-lg font-bold text-[#1E1B4B] tracking-tight">
+                        <p className="text-base sm:text-lg font-bold text-[#1E1B4B] tracking-tight">
                           {day.leaveType
                             ? "Approved Leave"
                             : day.isOff
@@ -2451,14 +2464,14 @@ export default function ScheduleClient({
 
                       {/* Bottom Action Row */}
                       {(canRequestUndertime || canRequestOt) && (
-                        <div className="mt-4 pt-3.5 border-t border-slate-200/80 grid grid-cols-2 gap-2.5">
+                        <div className="mt-4 pt-3.5 border-t border-slate-200/80 grid grid-cols-1 sm:grid-cols-2 gap-2">
                           {canRequestUndertime && (
                             <button
                               type="button"
                               onClick={() =>
                                 openUndertimeModal(day.dateStr, day.scheduledOut, true)
                               }
-                              className={`h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 text-xs font-semibold text-[#1E1B4B] hover:bg-indigo-100 transition-colors cursor-pointer ${!canRequestOt ? "col-span-2" : ""
+                              className={`h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 text-xs font-semibold text-[#1E1B4B] hover:bg-indigo-100 transition-colors cursor-pointer ${!canRequestOt ? "sm:col-span-2" : ""
                                 }`}
                             >
                               <span className="material-symbols-outlined text-[15px]">
@@ -2471,7 +2484,7 @@ export default function ScheduleClient({
                             <button
                               type="button"
                               onClick={() => openOtModal(day.dateStr)}
-                              className={`h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-[#1E1B4B] hover:bg-slate-100/70 transition-colors cursor-pointer ${!canRequestUndertime ? "col-span-2" : ""
+                              className={`h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-[#1E1B4B] hover:bg-slate-100/70 transition-colors cursor-pointer ${!canRequestUndertime ? "sm:col-span-2" : ""
                                 }`}
                             >
                               <span className="material-symbols-outlined text-[15px]">
@@ -2484,16 +2497,166 @@ export default function ScheduleClient({
                       )}
                     </div>
                   );
+                });
+              })()}
+            </div>
+          </section>
+
+          {/* CARD 4: Recent Attendance Logs (Top 3 + Compact View All Button) */}
+          <section className="rounded-2xl border border-[#e6e4f0] bg-white p-4 sm:p-5 shadow-[0_4px_16px_rgba(39,36,84,0.08)] space-y-3 min-w-0">
+            <CardHeader
+              title="Recent Attendance Logs"
+              subtitle="Your latest clock-in and clock-out entries"
+              action={
+                recentLogs.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLogsPage(1);
+                      setShowAllLogsModal(true);
+                    }}
+                    className="inline-flex shrink-0 items-center rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-[#1E1B4B] hover:bg-indigo-50 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    View All
+                  </button>
+                ) : undefined
+              }
+            />
+
+            {recentLogs.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-[#e6e4f0] bg-[#F8F9FC] px-4 py-6 text-center text-xs text-slate-500">
+                No recent attendance logs yet.
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {recentLogs.slice(0, 3).map((log) => {
+                  const req = getCorrectionForDateOrLog(log.date, log.id);
+                  const statusBadge =
+                    req?.status === "pending"
+                      ? { label: "Correction Pending", cls: "border-amber-200 bg-amber-50 text-amber-800" }
+                      : req?.status === "approved"
+                        ? { label: "Corrected", cls: "border-emerald-200 bg-emerald-50 text-emerald-700" }
+                        : req?.status === "rejected"
+                          ? { label: "Correction Rejected", cls: "border-rose-200 bg-rose-50 text-rose-700" }
+                          : !log.clock_out
+                            ? { label: "Active", cls: "border-indigo-200 bg-indigo-50 text-[#1E1B4B]" }
+                            : log.status === "late"
+                              ? { label: "Late", cls: "border-amber-200 bg-amber-50 text-amber-800" }
+                              : { label: "Completed", cls: "border-emerald-200 bg-emerald-50 text-emerald-700" };
+
+                  const durationLabel =
+                    log.total_hours != null
+                      ? `${Number(log.total_hours).toFixed(2).replace(/\.00$/, "")}h`
+                      : log.clock_out
+                        ? "—"
+                        : "Active";
+
+                  return (
+                    <div
+                      key={log.id}
+                      className="flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-1 min-w-0"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
+                          <span className="text-sm font-semibold text-[#1E1B4B] truncate">
+                            {formatShortLogDate(log.date)}
+                          </span>
+                          <span
+                            className={`whitespace-nowrap shrink-0 inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${statusBadge.cls}`}
+                          >
+                            {statusBadge.label}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+                          {formatPhtClock12h(log.clock_in)} –{" "}
+                          {log.clock_out ? formatPhtClock12h(log.clock_out) : "In progress"}
+                        </p>
+                      </div>
+
+                      <span className="shrink-0 inline-flex items-center rounded-full bg-[#ECEAF9] px-2.5 py-1 text-xs font-bold text-[#1E1B4B] tabular-nums whitespace-nowrap">
+                        {durationLabel}
+                      </span>
+                    </div>
+                  );
                 })}
               </div>
-            </div>
+            )}
           </section>
         </div>
       </div>
 
       {/* =====================================================================
-          MODALS (Preserved 100%)
+          MODALS (Standardized PwaModal Portal Bottom Sheet / Desktop Dialog)
          ===================================================================== */}
+      <PwaModal
+        open={showAllLogsModal}
+        onClose={() => setShowAllLogsModal(false)}
+        title="All Attendance Logs"
+        subtitle={`${recentLogs.length} recorded entr${recentLogs.length === 1 ? "y" : "ies"}`}
+        closeAriaLabel="Close attendance logs"
+        footer={
+          <Pagination
+            currentPage={logsPage}
+            totalItems={recentLogs.length}
+            pageSize={DEFAULT_PAGE_SIZE}
+            onPageChange={setLogsPage}
+            itemLabel="logs"
+          />
+        }
+      >
+        <div className="divide-y divide-slate-100">
+          {paginateItems(recentLogs, logsPage, DEFAULT_PAGE_SIZE).map((log) => {
+            const req = getCorrectionForDateOrLog(log.date, log.id);
+            const statusBadge =
+              req?.status === "pending"
+                ? { label: "Correction Pending", cls: "border-amber-200 bg-amber-50 text-amber-800" }
+                : req?.status === "approved"
+                  ? { label: "Corrected", cls: "border-emerald-200 bg-emerald-50 text-emerald-700" }
+                  : req?.status === "rejected"
+                    ? { label: "Correction Rejected", cls: "border-rose-200 bg-rose-50 text-rose-700" }
+                    : !log.clock_out
+                      ? { label: "Active", cls: "border-indigo-200 bg-indigo-50 text-[#1E1B4B]" }
+                      : log.status === "late"
+                        ? { label: "Late", cls: "border-amber-200 bg-amber-50 text-amber-800" }
+                        : { label: "Completed", cls: "border-emerald-200 bg-emerald-50 text-emerald-700" };
+
+            const durationLabel =
+              log.total_hours != null
+                ? `${Number(log.total_hours).toFixed(2).replace(/\.00$/, "")}h`
+                : log.clock_out
+                  ? "—"
+                  : "Active";
+
+            return (
+              <div
+                key={log.id}
+                className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0 min-w-0"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <span className="text-sm font-semibold text-[#1E1B4B] truncate">
+                      {formatShortLogDate(log.date)}
+                    </span>
+                    <span
+                      className={`whitespace-nowrap shrink-0 inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${statusBadge.cls}`}
+                    >
+                      {statusBadge.label}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+                    {formatPhtClock12h(log.clock_in)} –{" "}
+                    {log.clock_out ? formatPhtClock12h(log.clock_out) : "In progress"}
+                  </p>
+                </div>
+                <span className="shrink-0 inline-flex items-center rounded-full bg-[#ECEAF9] px-2.5 py-1 text-xs font-bold text-[#1E1B4B] tabular-nums whitespace-nowrap">
+                  {durationLabel}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </PwaModal>
+
       <ApplyUndertimeModal
         isOpen={showUndertimeModal}
         onClose={() => setShowUndertimeModal(false)}
@@ -2509,586 +2672,522 @@ export default function ScheduleClient({
         }}
       />
 
-      {showClockOutModal && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
-          <div className="w-[92vw] max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4 text-slate-900">
-            <div className="flex items-start gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-rose-100 text-rose-600">
-                <span className="material-symbols-outlined text-[22px]">logout</span>
-              </div>
-              <div className="space-y-1">
-                <h3 className="text-base font-bold text-slate-900">Confirm Clock Out?</h3>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Clocking out ends your shift for the day. If you are only stepping away,
-                  please use{" "}
-                  <span className="font-semibold text-slate-800">Start Break</span> or{" "}
-                  <span className="font-semibold text-slate-800">Start Lunch</span> instead.
-                </p>
-              </div>
-            </div>
+      <PwaModal
+        open={showClockOutModal}
+        onClose={() => setShowClockOutModal(false)}
+        variant="card"
+        closeDisabled={loading}
+        title="Confirm Clock Out?"
+        headerIcon={<LogOut className="h-7 w-7" />}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={handleClockOut}
+              disabled={loading}
+              className="w-full py-2.5 rounded-xl bg-[#1E1B4B] text-white text-sm font-semibold hover:bg-[#1E1B4B]/90 disabled:opacity-50 transition-colors cursor-pointer"
+            >
+              {loading ? "Clocking Out..." : "Yes, Clock Out"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowClockOutModal(false)}
+              disabled={loading}
+              className="w-full py-2 text-xs font-medium text-slate-500 hover:text-slate-800 transition-colors cursor-pointer"
+            >
+              Keep Working
+            </button>
+          </>
+        }
+      >
+        Clocking out ends your shift for the day. If you are only stepping away, please use{" "}
+        <span className="font-semibold text-slate-700">Start Break</span> or{" "}
+        <span className="font-semibold text-slate-700">Start Lunch</span> instead.
+      </PwaModal>
 
-            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowClockOutModal(false)}
-                disabled={loading}
-                className="w-full sm:w-auto rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
-              >
-                Keep Working
-              </button>
-              <button
-                type="button"
-                onClick={handleClockOut}
-                disabled={loading}
-                className="w-full sm:w-auto rounded-xl bg-rose-600 px-5 py-2.5 text-xs font-bold text-white shadow-md hover:bg-rose-700 disabled:opacity-50 transition-colors"
-              >
-                {loading ? "Clocking Out..." : "Yes, Clock Out"}
-              </button>
+      <PwaModal
+        open={showCorrectionModal}
+        onClose={() => setShowCorrectionModal(false)}
+        closeDisabled={submittingCorrection}
+        maxWidthClass="sm:max-w-md"
+        title="Request Attendance Correction"
+        subtitle="HR will review and apply approved timestamp updates to your attendance log."
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowCorrectionModal(false)}
+              disabled={submittingCorrection}
+              className="w-full sm:w-auto rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="attendance-correction-form"
+              disabled={submittingCorrection || correctionReason.trim().length < 5}
+              className="w-full sm:w-auto rounded-xl bg-[#1E1B4B] px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#2d2b68] disabled:opacity-50 transition-colors cursor-pointer"
+            >
+              {submittingCorrection ? "Submitting..." : "Submit Correction Request"}
+            </button>
+          </div>
+        }
+      >
+        <form id="attendance-correction-form" onSubmit={handleSubmitCorrection} className="space-y-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Target Date
+              </label>
+              <DatePicker
+                required
+                value={correctionDate}
+                onChange={setCorrectionDate}
+                placeholder="Select target date"
+                triggerClassName="!py-2 !px-3 !text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Correction Type
+              </label>
+              <WorkspaceSelect
+                value={correctionType}
+                onChange={(val) => setCorrectionType(val)}
+                options={CORRECTION_TYPES.map((t) => ({ value: t, label: t }))}
+                ariaLabel="Correction Type"
+                triggerClassName="!py-2 !px-3 !text-xs"
+              />
             </div>
           </div>
-        </div>
-      )}
 
-      {showCorrectionModal && (
-        <div
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-[#1E1B4B]/45 p-4 sm:p-8 backdrop-blur-xs"
-          onClick={() => setShowCorrectionModal(false)}
-        >
-          <div
-            className="w-full max-w-md rounded-[24px] border border-[#1E1B4B]/[0.08] bg-white p-6 shadow-2xl space-y-4 text-slate-900 max-h-[90vh] overflow-y-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-base font-bold text-[#1E1B4B]">
-                  Request Attendance Correction
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  HR will review and apply approved timestamp updates to your attendance log.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowCorrectionModal(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-              >
-                <span className="material-symbols-outlined text-[20px]">close</span>
-              </button>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Requested Clock In
+              </label>
+              <input
+                type="time"
+                required
+                value={correctionClockInTime}
+                onChange={(e) => setCorrectionClockInTime(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#1E1B4B] focus:outline-none"
+              />
             </div>
-
-            <form onSubmit={handleSubmitCorrection} className="space-y-3.5">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Target Date
-                  </label>
-                  <DatePicker
-                    required
-                    value={correctionDate}
-                    onChange={setCorrectionDate}
-                    placeholder="Select target date"
-                    triggerClassName="!py-2 !px-3 !text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Correction Type
-                  </label>
-                  <WorkspaceSelect
-                    value={correctionType}
-                    onChange={(val) => setCorrectionType(val)}
-                    options={CORRECTION_TYPES.map((t) => ({ value: t, label: t }))}
-                    ariaLabel="Correction Type"
-                    triggerClassName="!py-2 !px-3 !text-xs"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Requested Clock In
-                  </label>
-                  <input
-                    type="time"
-                    required
-                    value={correctionClockInTime}
-                    onChange={(e) => setCorrectionClockInTime(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#1E1B4B] focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Requested Clock Out
-                  </label>
-                  <input
-                    type="time"
-                    value={correctionClockOutTime}
-                    onChange={(e) => setCorrectionClockOutTime(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#1E1B4B] focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Reason <span className="text-rose-500">*</span>
-                </label>
-                <textarea
-                  required
-                  minLength={5}
-                  rows={3}
-                  value={correctionReason}
-                  onChange={(e) => setCorrectionReason(e.target.value)}
-                  placeholder="Explain what happened (e.g., accidentally tapped Clock Out instead of Start Lunch)..."
-                  className="w-full rounded-xl border border-slate-300 p-3 text-xs focus:border-[#1E1B4B] focus:outline-none"
-                />
-              </div>
-
-              <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowCorrectionModal(false)}
-                  disabled={submittingCorrection}
-                  className="w-full sm:w-auto rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submittingCorrection || correctionReason.trim().length < 5}
-                  className="w-full sm:w-auto rounded-xl bg-[#1E1B4B] px-5 py-2.5 text-xs font-bold text-white shadow-md hover:bg-[#2d2b68] disabled:opacity-50 transition-colors"
-                >
-                  {submittingCorrection ? "Submitting..." : "Submit Correction Request"}
-                </button>
-              </div>
-            </form>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Requested Clock Out
+              </label>
+              <input
+                type="time"
+                value={correctionClockOutTime}
+                onChange={(e) => setCorrectionClockOutTime(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#1E1B4B] focus:outline-none"
+              />
+            </div>
           </div>
-        </div>
-      )}
 
-      {showWorkModeModal && (
-        <div
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-[#1E1B4B]/45 p-4 sm:p-8 backdrop-blur-xs"
-          onClick={() => setShowWorkModeModal(false)}
-        >
-          <div
-            className="w-full max-w-md rounded-[24px] border border-[#1E1B4B]/[0.08] bg-white p-6 shadow-2xl space-y-4 text-slate-900 max-h-[90vh] overflow-y-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-base font-bold text-[#1E1B4B]">
-                  Request Work Mode Change
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Send a last-minute WFH or Onsite request to your Direct Supervisor for
-                  approval.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowWorkModeModal(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-              >
-                <span className="material-symbols-outlined text-[20px]">close</span>
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmitWorkMode} className="space-y-3.5">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Date
-                  </label>
-                  <DatePicker
-                    required
-                    min={todayDateStr}
-                    value={wmDate}
-                    onChange={setWmDate}
-                    placeholder="Select date"
-                    triggerClassName="!py-2 !px-3 !text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Requested Mode
-                  </label>
-                  <WorkspaceSelect
-                    value={wmMode}
-                    onChange={(val) => setWmMode(val as "wfh" | "onsite")}
-                    options={[
-                      { value: "wfh", label: "WFH (Work From Home)" },
-                      { value: "onsite", label: "Onsite (Office Branch)" },
-                    ]}
-                    ariaLabel="Requested Mode"
-                    triggerClassName="!py-2 !px-3 !text-xs"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Reason <span className="text-rose-500">*</span>
-                </label>
-                <textarea
-                  required
-                  minLength={5}
-                  rows={3}
-                  value={wmReason}
-                  onChange={(e) => setWmReason(e.target.value)}
-                  placeholder="e.g., Heavy flooding / transport disruption preventing onsite commute..."
-                  className="w-full rounded-xl border border-slate-300 p-3 text-xs focus:border-[#1E1B4B] focus:outline-none"
-                />
-              </div>
-
-              <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowWorkModeModal(false)}
-                  disabled={submittingWm}
-                  className="w-full sm:w-auto rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submittingWm || wmReason.trim().length < 5}
-                  className="w-full sm:w-auto rounded-xl bg-[#1E1B4B] px-5 py-2.5 text-xs font-bold text-white shadow-md hover:bg-[#2d2b68] disabled:opacity-50 transition-colors"
-                >
-                  {submittingWm ? "Submitting..." : "Send Request to Supervisor"}
-                </button>
-              </div>
-            </form>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Reason <span className="text-rose-500">*</span>
+            </label>
+            <textarea
+              required
+              minLength={5}
+              rows={3}
+              value={correctionReason}
+              onChange={(e) => setCorrectionReason(e.target.value)}
+              placeholder="Explain what happened (e.g., accidentally tapped Clock Out instead of Start Lunch)..."
+              className="w-full rounded-xl border border-slate-300 p-3 text-xs focus:border-[#1E1B4B] focus:outline-none"
+            />
           </div>
-        </div>
-      )}
+        </form>
+      </PwaModal>
 
-      {showOtModal && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
-          <div className="w-[92vw] max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4 text-slate-900 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-base font-bold text-[#1E1B4B]">Request Overtime</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Supports Regular OT (1.25x), Rest Day OT (1.30x), and overnight shifts.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowOtModal(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-              >
-                <span className="material-symbols-outlined text-[20px]">close</span>
-              </button>
+      <PwaModal
+        open={showWorkModeModal}
+        onClose={() => setShowWorkModeModal(false)}
+        closeDisabled={submittingWm}
+        maxWidthClass="sm:max-w-md"
+        title="Request Work Mode Change"
+        subtitle="Send a last-minute WFH or Onsite request to your Direct Supervisor for approval."
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowWorkModeModal(false)}
+              disabled={submittingWm}
+              className="w-full sm:w-auto rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="work-mode-request-form"
+              disabled={submittingWm || wmReason.trim().length < 5}
+              className="w-full sm:w-auto rounded-xl bg-[#1E1B4B] px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#2d2b68] disabled:opacity-50 transition-colors cursor-pointer"
+            >
+              {submittingWm ? "Submitting..." : "Send Request to Supervisor"}
+            </button>
+          </div>
+        }
+      >
+        <form id="work-mode-request-form" onSubmit={handleSubmitWorkMode} className="space-y-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Date
+              </label>
+              <DatePicker
+                required
+                min={todayDateStr}
+                value={wmDate}
+                onChange={setWmDate}
+                placeholder="Select date"
+                triggerClassName="!py-2 !px-3 !text-xs"
+              />
             </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Requested Mode
+              </label>
+              <WorkspaceSelect
+                value={wmMode}
+                onChange={(val) => setWmMode(val as "wfh" | "onsite")}
+                options={[
+                  { value: "wfh", label: "WFH (Work From Home)" },
+                  { value: "onsite", label: "Onsite (Office Branch)" },
+                ]}
+                ariaLabel="Requested Mode"
+                triggerClassName="!py-2 !px-3 !text-xs"
+              />
+            </div>
+          </div>
 
-            <form onSubmit={handleSubmitOt} className="space-y-3.5">
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-indigo-200/80 bg-indigo-50/80 px-3.5 py-2.5 text-xs">
-                <span className="font-bold text-[#1E1B4B]">
-                  {otWindowPreview.isRestDay
-                    ? "Scheduled Rest Day → RDOT (1.30x)"
-                    : "Scheduled Workday → Regular OT (1.25x, After Shift)"}
-                </span>
-                <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-indigo-700 border border-indigo-100">
-                  Schedule-Locked
-                </span>
-              </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Reason <span className="text-rose-500">*</span>
+            </label>
+            <textarea
+              required
+              minLength={5}
+              rows={3}
+              value={wmReason}
+              onChange={(e) => setWmReason(e.target.value)}
+              placeholder="e.g., Heavy flooding / transport disruption preventing onsite commute..."
+              className="w-full rounded-xl border border-slate-300 p-3 text-xs focus:border-[#1E1B4B] focus:outline-none"
+            />
+          </div>
+        </form>
+      </PwaModal>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Work Date
-                </label>
-                <DatePicker
-                  required
-                  min={todayDateStr}
-                  value={otWorkDate}
-                  onChange={(nextDate) => {
-                    setOtWorkDate(nextDate);
-                    if (nextDate) {
-                      const check = validateAndClassifyOvertimeRequest({
-                        workDate: nextDate,
-                        startTime: otStartTime,
-                        endTime: otEndTime,
-                        workDays,
-                        dailyWorkModes,
-                        shiftStart,
-                        shiftEnd,
-                      });
-                      if (check.isRestDay) {
-                        setOtStartTime(shiftStart.slice(0, 5) || "08:00");
-                        setOtEndTime(shiftEnd.slice(0, 5) || "17:00");
-                      } else {
-                        const endHm = shiftEnd.slice(0, 5) || "17:00";
-                        const [h, m] = endHm.split(":").map(Number);
-                        const nextH = String(((Number.isFinite(h) ? h : 17) + 2) % 24).padStart(
-                          2,
-                          "0"
-                        );
-                        setOtStartTime(endHm);
-                        setOtEndTime(
-                          `${nextH}:${String(Number.isFinite(m) ? m : 0).padStart(2, "0")}`
-                        );
-                      }
-                    }
-                  }}
-                  placeholder="Select work date"
-                  triggerClassName="!py-2 !px-3 !text-xs"
-                />
-              </div>
+      <PwaModal
+        open={showOtModal}
+        onClose={() => setShowOtModal(false)}
+        closeDisabled={submittingOt}
+        maxWidthClass="sm:max-w-md"
+        title="Request Overtime"
+        subtitle="Supports Regular OT (1.25x), Rest Day OT (1.30x), and overnight shifts."
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowOtModal(false)}
+              disabled={submittingOt}
+              className="w-full sm:w-auto rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="overtime-request-form"
+              disabled={
+                submittingOt ||
+                otReason.trim().length < 5 ||
+                !otWindowPreview.valid
+              }
+              className="w-full sm:w-auto rounded-xl bg-[#1E1B4B] px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#2d2b68] disabled:opacity-50 transition-colors cursor-pointer"
+            >
+              {submittingOt ? "Submitting..." : "Submit Overtime Request"}
+            </button>
+          </div>
+        }
+      >
+        <form id="overtime-request-form" onSubmit={handleSubmitOt} className="space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200/80 bg-indigo-50/80 px-3.5 py-2.5 text-xs">
+            <span className="font-bold text-[#1E1B4B]">
+              {otWindowPreview.isRestDay
+                ? "Scheduled Rest Day → RDOT (1.30x)"
+                : "Scheduled Workday → Regular OT (1.25x, After Shift)"}
+            </span>
+            <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-indigo-700 border border-indigo-100">
+              Schedule-Locked
+            </span>
+          </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Start Time
-                  </label>
-                  <input
-                    type="time"
-                    required
-                    value={otStartTime}
-                    onChange={(e) => setOtStartTime(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#1E1B4B] focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    End Time {otWindowPreview.crossesMidnight ? "(+1 day)" : ""}
-                  </label>
-                  <input
-                    type="time"
-                    required
-                    value={otEndTime}
-                    onChange={(e) => setOtEndTime(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#1E1B4B] focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div
-                className={`rounded-xl border px-3 py-2 text-[11px] font-medium ${otWindowPreview.valid
-                    ? "border-indigo-100 bg-indigo-50/60 text-[#1E1B4B]"
-                    : "border-rose-200 bg-rose-50 text-rose-700"
-                  }`}
-              >
-                {otWindowPreview.valid
-                  ? `Duration: ${otWindowPreview.durationHours} hour${otWindowPreview.durationHours === 1 ? "" : "s"
-                  }${otWindowPreview.crossesMidnight
-                    ? " (Cross-midnight +1 calendar day)"
-                    : ""
-                  }`
-                  : otWindowPreview.error}
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Reason <span className="text-rose-500">*</span>
-                </label>
-                <textarea
-                  required
-                  minLength={5}
-                  rows={3}
-                  value={otReason}
-                  onChange={(e) => setOtReason(e.target.value)}
-                  placeholder="Describe the coverage or urgent deliverable requiring overtime..."
-                  className="w-full rounded-xl border border-slate-300 p-3 text-xs focus:border-[#1E1B4B] focus:outline-none"
-                />
-              </div>
-
-              <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowOtModal(false)}
-                  disabled={submittingOt}
-                  className="w-full sm:w-auto rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={
-                    submittingOt ||
-                    otReason.trim().length < 5 ||
-                    !otWindowPreview.valid
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Work Date
+            </label>
+            <DatePicker
+              required
+              min={todayDateStr}
+              value={otWorkDate}
+              onChange={(nextDate) => {
+                setOtWorkDate(nextDate);
+                if (nextDate) {
+                  const check = validateAndClassifyOvertimeRequest({
+                    workDate: nextDate,
+                    startTime: otStartTime,
+                    endTime: otEndTime,
+                    workDays,
+                    dailyWorkModes,
+                    shiftStart,
+                    shiftEnd,
+                  });
+                  if (check.isRestDay) {
+                    setOtStartTime(shiftStart.slice(0, 5) || "08:00");
+                    setOtEndTime(shiftEnd.slice(0, 5) || "17:00");
+                  } else {
+                    const endHm = shiftEnd.slice(0, 5) || "17:00";
+                    const [h, m] = endHm.split(":").map(Number);
+                    const nextH = String(((Number.isFinite(h) ? h : 17) + 2) % 24).padStart(
+                      2,
+                      "0"
+                    );
+                    setOtStartTime(endHm);
+                    setOtEndTime(
+                      `${nextH}:${String(Number.isFinite(m) ? m : 0).padStart(2, "0")}`
+                    );
                   }
-                  className="w-full sm:w-auto rounded-xl bg-[#1E1B4B] px-5 py-2.5 text-xs font-bold text-white shadow-md hover:bg-[#2d2b68] disabled:opacity-50 transition-colors"
-                >
-                  {submittingOt ? "Submitting..." : "Submit Overtime Request"}
-                </button>
-              </div>
-            </form>
+                }
+              }}
+              placeholder="Select work date"
+              triggerClassName="!py-2 !px-3 !text-xs"
+            />
           </div>
-        </div>
-      )}
 
-      {showOutsideModal && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#1E1B4B]/45 p-4 backdrop-blur-xs">
-          <div className="w-[94vw] max-w-lg rounded-[24px] border border-[#1E1B4B]/10 bg-white p-6 shadow-2xl space-y-4 text-slate-900 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
-                  <span className="material-symbols-outlined text-[22px]">
-                    {softFlagMode === "unscheduled_day"
-                      ? "event_busy"
-                      : softFlagMode === "gps_unavailable"
-                        ? "location_disabled"
-                        : "wrong_location"}
-                  </span>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Start Time
+              </label>
+              <input
+                type="time"
+                required
+                value={otStartTime}
+                onChange={(e) => setOtStartTime(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#1E1B4B] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                End Time {otWindowPreview.crossesMidnight ? "(+1 day)" : ""}
+              </label>
+              <input
+                type="time"
+                required
+                value={otEndTime}
+                onChange={(e) => setOtEndTime(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#1E1B4B] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div
+            className={`rounded-xl border px-3 py-2 text-[11px] font-medium ${otWindowPreview.valid
+                ? "border-indigo-100 bg-indigo-50/60 text-[#1E1B4B]"
+                : "border-rose-200 bg-rose-50 text-rose-700"
+              }`}
+          >
+            {otWindowPreview.valid
+              ? `Duration: ${otWindowPreview.durationHours} hour${otWindowPreview.durationHours === 1 ? "" : "s"
+              }${otWindowPreview.crossesMidnight
+                ? " (Cross-midnight +1 calendar day)"
+                : ""
+              }`
+              : otWindowPreview.error}
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Reason <span className="text-rose-500">*</span>
+            </label>
+            <textarea
+              required
+              minLength={5}
+              rows={3}
+              value={otReason}
+              onChange={(e) => setOtReason(e.target.value)}
+              placeholder="Describe the coverage or urgent deliverable requiring overtime..."
+              className="w-full rounded-xl border border-slate-300 p-3 text-xs focus:border-[#1E1B4B] focus:outline-none"
+            />
+          </div>
+        </form>
+      </PwaModal>
+
+      <PwaModal
+        open={showOutsideModal}
+        onClose={() => {
+          setShowOutsideModal(false);
+          setFlagReason("");
+          setPendingCoords(null);
+        }}
+        closeDisabled={loading}
+        maxWidthClass="sm:max-w-lg"
+        title={
+          softFlagMode === "unscheduled_day"
+            ? "Unscheduled Work Day — Note Required"
+            : softFlagMode === "gps_unavailable"
+              ? "GPS Unavailable — Note Required"
+              : "Out-of-Zone Verification & Justification"
+        }
+        subtitle={
+          softFlagMode === "unscheduled_day"
+            ? "You do not have a scheduled shift or approved overtime for this date. Provide a note to clock in — your raw hours will be routed to your manager for review."
+            : softFlagMode === "gps_unavailable"
+              ? "Your GPS signal is unavailable or outside accuracy limits. You can retry GPS, switch work mode, or add a mandatory note to clock in for supervisor review."
+              : "Your live GPS is outside your assigned geofence. You can refresh GPS, switch your work mode, or submit a justified clock-in for Team Lead review."
+        }
+        headerIcon={
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+            <span className="material-symbols-outlined text-[22px]">
+              {softFlagMode === "unscheduled_day"
+                ? "event_busy"
+                : softFlagMode === "gps_unavailable"
+                  ? "location_disabled"
+                  : "wrong_location"}
+            </span>
+          </div>
+        }
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setShowOutsideModal(false);
+                setFlagReason("");
+                setPendingCoords(null);
+              }}
+              className="w-full sm:w-auto rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="flagged-clockin-form"
+              disabled={loading || !flagReason.trim()}
+              className="w-full sm:w-auto rounded-xl bg-[#1E1B4B] px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#2a2666] disabled:opacity-50 transition-colors cursor-pointer"
+            >
+              {loading ? "Submitting..." : "Submit Flagged Clock-In with Explanation"}
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          {softFlagMode !== "unscheduled_day" && (
+            <>
+              {/* Transparent Telemetry */}
+              <div className="grid grid-cols-3 gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-3 text-xs">
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    Distance
+                  </p>
+                  <p className="mt-0.5 font-bold text-rose-700">
+                    {pendingCoords?.distanceMeters != null
+                      ? `${pendingCoords.distanceMeters.toLocaleString()}m away`
+                      : "GPS Unavailable"}
+                  </p>
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-[#1E1B4B]">
-                    {softFlagMode === "unscheduled_day"
-                      ? "Unscheduled Work Day — Note Required"
-                      : softFlagMode === "gps_unavailable"
-                        ? "GPS Unavailable — Note Required"
-                        : "Out-of-Zone Verification & Justification"}
-                  </h3>
-                  <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                    {softFlagMode === "unscheduled_day"
-                      ? "You do not have a scheduled shift or approved overtime for this date. Provide a note to clock in — your raw hours will be routed to your manager for review."
-                      : softFlagMode === "gps_unavailable"
-                        ? "Your GPS signal is unavailable or outside accuracy limits. You can retry GPS, switch work mode, or add a mandatory note to clock in for supervisor review."
-                        : "Your live GPS is outside your assigned geofence. You can refresh GPS, switch your work mode, or submit a justified clock-in for Team Lead review."}
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    Allowed Zone
+                  </p>
+                  <p
+                    className="mt-0.5 font-bold text-[#1E1B4B] truncate"
+                    title={pendingCoords?.targetName ?? locationName}
+                  >
+                    {pendingCoords?.radiusMeters ?? allowedRadiusMeters}m (
+                    {pendingCoords?.targetName ?? locationName})
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    GPS Accuracy
+                  </p>
+                  <p className="mt-0.5 font-bold text-slate-700">
+                    {pendingCoords?.accuracy != null
+                      ? `±${Math.round(pendingCoords.accuracy)}m`
+                      : "—"}
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowOutsideModal(false);
-                  setFlagReason("");
-                  setPendingCoords(null);
-                }}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-              >
-                <span className="material-symbols-outlined text-[20px]">close</span>
-              </button>
-            </div>
 
-            {softFlagMode !== "unscheduled_day" && (
-              <>
-                {/* Transparent Telemetry */}
-                <div className="grid grid-cols-3 gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-3 text-xs">
-                  <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                      Distance
-                    </p>
-                    <p className="mt-0.5 font-bold text-rose-700">
-                      {pendingCoords?.distanceMeters != null
-                        ? `${pendingCoords.distanceMeters.toLocaleString()}m away`
-                        : "GPS Unavailable"}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                      Allowed Zone
-                    </p>
-                    <p
-                      className="mt-0.5 font-bold text-[#1E1B4B] truncate"
-                      title={pendingCoords?.targetName ?? locationName}
-                    >
-                      {pendingCoords?.radiusMeters ?? allowedRadiusMeters}m (
-                      {pendingCoords?.targetName ?? locationName})
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                      GPS Accuracy
-                    </p>
-                    <p className="mt-0.5 font-bold text-slate-700">
-                      {pendingCoords?.accuracy != null
-                        ? `±${Math.round(pendingCoords.accuracy)}m`
-                        : "—"}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Quick Self-Correction Actions */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={handleRetryGps}
-                    disabled={retryingGps || loading}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#1E1B4B]/15 bg-white px-3 py-2 text-xs font-semibold text-[#1E1B4B] hover:bg-indigo-50/70 disabled:opacity-50 transition-colors cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[15px]">my_location</span>
-                    {retryingGps ? "Refreshing GPS..." : "Retry GPS Location"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowOutsideModal(false);
-                      setWmDate(todayDateStr);
-                      setWmMode(isTodayOnsite ? "wfh" : "onsite");
-                      setShowWorkModeModal(true);
-                    }}
-                    disabled={loading}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-[#1E1B4B] hover:bg-indigo-100 disabled:opacity-50 transition-colors cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[15px]">swap_horiz</span>
-                    Switch to Work Mode Change Request
-                  </button>
-                </div>
-              </>
-            )}
-
-            <form onSubmit={handleModalSubmit} className="space-y-3.5 border-t border-slate-100 pt-3.5">
-              {softFlagMode !== "unscheduled_day" && (
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Reason Category <span className="text-rose-500">*</span>
-                  </label>
-                  <WorkspaceSelect
-                    value={justificationCategory}
-                    onChange={(val) =>
-                      setJustificationCategory(val as GeofenceJustificationCategory)
-                    }
-                    options={GEOFENCE_JUSTIFICATION_OPTIONS}
-                  />
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Explanation Note for Supervisor / Manager <span className="text-rose-500">*</span>
-                </label>
-                <textarea
-                  required
-                  rows={3}
-                  value={flagReason}
-                  onChange={(e) => setFlagReason(e.target.value)}
-                  placeholder={
-                    softFlagMode === "unscheduled_day"
-                      ? "Explain why you are clocking in on an unscheduled day (e.g., urgent production incident requested by manager)..."
-                      : "Describe why your GPS is outside the zone or unavailable (e.g., desktop ISP IP routing, temporary power/Wi-Fi backup, client visit)..."
-                  }
-                  className="w-full block rounded-xl border border-slate-200 p-3 text-xs focus:border-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#1E1B4B]/15"
-                />
-              </div>
-
-              <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
+              {/* Quick Self-Correction Actions */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleRetryGps}
+                  disabled={retryingGps || loading}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#1E1B4B]/15 bg-white px-3 py-2 text-xs font-semibold text-[#1E1B4B] hover:bg-indigo-50/70 disabled:opacity-50 transition-colors cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[15px]">my_location</span>
+                  {retryingGps ? "Refreshing GPS..." : "Retry GPS Location"}
+                </button>
                 <button
                   type="button"
                   onClick={() => {
                     setShowOutsideModal(false);
-                    setFlagReason("");
-                    setPendingCoords(null);
+                    setWmDate(todayDateStr);
+                    setWmMode(isTodayOnsite ? "wfh" : "onsite");
+                    setShowWorkModeModal(true);
                   }}
-                  className="w-full sm:w-auto rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                  disabled={loading}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-[#1E1B4B] hover:bg-indigo-100 disabled:opacity-50 transition-colors cursor-pointer"
                 >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={loading || !flagReason.trim()}
-                  className="w-full sm:w-auto rounded-xl bg-[#1E1B4B] px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#2a2666] disabled:opacity-50 transition-colors cursor-pointer"
-                >
-                  {loading ? "Submitting..." : "Submit Flagged Clock-In with Explanation"}
+                  <span className="material-symbols-outlined text-[15px]">swap_horiz</span>
+                  Switch to Work Mode Change Request
                 </button>
               </div>
-            </form>
-          </div>
+            </>
+          )}
+
+          <form id="flagged-clockin-form" onSubmit={handleModalSubmit} className="space-y-3.5 border-t border-slate-100 pt-3.5">
+            {softFlagMode !== "unscheduled_day" && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Reason Category <span className="text-rose-500">*</span>
+                </label>
+                <WorkspaceSelect
+                  value={justificationCategory}
+                  onChange={(val) =>
+                    setJustificationCategory(val as GeofenceJustificationCategory)
+                  }
+                  options={GEOFENCE_JUSTIFICATION_OPTIONS}
+                />
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Explanation Note for Supervisor / Manager <span className="text-rose-500">*</span>
+              </label>
+              <textarea
+                required
+                rows={3}
+                value={flagReason}
+                onChange={(e) => setFlagReason(e.target.value)}
+                placeholder={
+                  softFlagMode === "unscheduled_day"
+                    ? "Explain why you are clocking in on an unscheduled day (e.g., urgent production incident requested by manager)..."
+                    : "Describe why your GPS is outside the zone or unavailable (e.g., desktop ISP IP routing, temporary power/Wi-Fi backup, client visit)..."
+                }
+                className="w-full block rounded-xl border border-slate-200 p-3 text-xs focus:border-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#1E1B4B]/15"
+              />
+            </div>
+          </form>
         </div>
-      )}
+      </PwaModal>
     </div>
   );
 }

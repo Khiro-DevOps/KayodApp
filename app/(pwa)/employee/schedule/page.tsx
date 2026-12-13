@@ -384,51 +384,69 @@ export default async function EmployeeSchedulePage() {
       ? (overrideModeNormalized as "onsite" | "wfh")
       : null;
 
+  const rawStartDate =
+    typeof (employee as { start_date?: string | null }).start_date === "string" &&
+    (employee as { start_date?: string | null }).start_date!.trim()
+      ? (employee as { start_date?: string | null }).start_date!.slice(0, 10)
+      : null;
+
   // Single synced weekly day map shared by Today Status Strip, 7-day strip, and daily shift rows
   const weekDays: WeeklyShiftRow[] = weekDates.map((date, i) => {
     const dateStr = toIsoDateUtc(date);
     const isToday = dateStr === todayPhtStr;
     const isPast = dateStr < todayPhtStr;
-    const leaveEntry = getLeaveForDate(dateStr);
+    const isPreStart = Boolean(rawStartDate && dateStr < rawStartDate);
+    const leaveEntry = isPreStart ? null : getLeaveForDate(dateStr);
 
-    const resolvedModel = resolveDailyWorkModel({
-      contractWorkSetup: effectiveWorkMode,
-      schedule: scheduleInputForResolver,
-      date: new Date(`${dateStr}T12:00:00+08:00`),
-    });
+    const resolvedModel = isPreStart
+      ? "off"
+      : resolveDailyWorkModel({
+          contractWorkSetup: effectiveWorkMode,
+          schedule: scheduleInputForResolver,
+          date: new Date(`${dateStr}T12:00:00+08:00`),
+        });
 
-    const dayMode: "onsite" | "wfh" | "off" =
-      isToday && validTodayOverride ? validTodayOverride : resolvedModel;
-    const isOnsite = dayMode === "onsite";
-    const isOff = dayMode === "off";
+    const dayMode: "onsite" | "wfh" | "off" = isPreStart
+      ? "off"
+      : isToday && validTodayOverride
+        ? validTodayOverride
+        : resolvedModel;
+    const isOnsite = !isPreStart && dayMode === "onsite";
+    const isOff = isPreStart || dayMode === "off";
 
-    const shiftTitle = leaveEntry
-      ? `On Leave (${leaveEntry.leave_type})`
-      : isOff
-        ? "No Shift"
-        : isOnsite
-          ? "Standard Shift"
-          : "Remote Work";
+    const shiftTitle = isPreStart
+      ? "Pre-Start"
+      : leaveEntry
+        ? `On Leave (${leaveEntry.leave_type})`
+        : isOff
+          ? "Rest Day"
+          : isOnsite
+            ? "Standard Shift"
+            : "Remote Work";
 
-    const statusLabel = leaveEntry
-      ? "On Leave"
-      : isOff
-        ? "OFF"
-        : isToday
-          ? "ACTIVE"
-          : isPast
-            ? "COMPLETED"
-            : "UPCOMING";
+    const statusLabel = isPreStart
+      ? "Pre-Start"
+      : leaveEntry
+        ? "On Leave"
+        : isOff
+          ? "Rest Day"
+          : isToday
+            ? "Active"
+            : isPast
+              ? "Completed"
+              : "Upcoming";
 
-    const statusStyle = leaveEntry
-      ? "bg-amber-100 text-amber-800 border-amber-200"
-      : isOff
-        ? "bg-gray-100 text-gray-600 border-gray-200"
-        : isToday
-          ? "bg-[#1e1b4b] text-white border-[#1e1b4b]"
-          : isPast
-            ? "bg-emerald-100 text-emerald-800 border-emerald-200"
-            : "bg-gray-100 text-gray-700 border-gray-200";
+    const statusStyle = isPreStart
+      ? "bg-slate-100 text-slate-500 border-slate-200"
+      : leaveEntry
+        ? "bg-amber-50 text-amber-800 border-amber-200"
+        : isOff
+          ? "bg-slate-100 text-slate-600 border-slate-200"
+          : isToday
+            ? "bg-[#1E1B4B] text-white border-[#1E1B4B]"
+            : isPast
+              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+              : "bg-slate-100 text-slate-700 border-slate-200";
 
     return {
       dateStr,
@@ -437,6 +455,7 @@ export default async function EmployeeSchedulePage() {
       dayNumber: date.getUTCDate(),
       isToday,
       isPast,
+      isPreStart,
       isOff,
       isOnsite,
       dayMode,
@@ -490,10 +509,6 @@ export default async function EmployeeSchedulePage() {
     day: "numeric",
   })}`;
 
-  const rawStartDate =
-    typeof (employee as { start_date?: string | null }).start_date === "string"
-      ? (employee as { start_date?: string | null }).start_date!.slice(0, 10)
-      : null;
   const day1IsScheduled = rawStartDate
     ? resolveDailyWorkModel({
         contractWorkSetup: effectiveWorkMode,
@@ -513,6 +528,7 @@ export default async function EmployeeSchedulePage() {
       <div className="w-full min-w-0 space-y-6">
         <ScheduleClient
           employeeId={employee.id}
+          employeeStartDate={rawStartDate}
           initialPreStart={initialPreStart}
           hasSupervisor={Boolean(employee.reports_to)}
           availableVlCredits={availableVlCredits}

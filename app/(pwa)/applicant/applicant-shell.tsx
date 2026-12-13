@@ -4,7 +4,6 @@ import Link from "next/link";
 import { KayodLogo } from "@/components/brand/KayodLogo";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { createClient } from "@/lib/supabase/client";
 import NotificationBell from "@/components/notifications/notification-bell";
 import InterviewReminderListener from "@/components/notifications/interview-reminder-listener";
 import { NotificationsProvider } from "@/components/shared/NotificationsProvider";
@@ -54,15 +53,15 @@ export default function ApplicantShell({
   const displayName = initialDisplayName;
   const initials = initialUserInitials;
   const avatarUrl = initialAvatarUrl ?? null;
-  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
   const [pendingNav, setPendingNav] = useState<{ href: string; fromPathname: string } | null>(null);
 
-  const dropdownRef = useRef<HTMLDivElement | null>(null);
   const mainScrollRef = useRef<HTMLElement | null>(null);
   const activePathname =
     pendingNav && pendingNav.fromPathname === pathname ? pendingNav.href : pathname;
   const setPendingHref = (href: string) => setPendingNav({ href, fromPathname: pathname });
+  const isProfileActive =
+    activePathname === "/applicant/profile" || activePathname.startsWith("/applicant/profile/");
 
   useEffect(() => {
     const rafId = requestAnimationFrame(() => {
@@ -71,44 +70,10 @@ export default function ApplicantShell({
     return () => cancelAnimationFrame(rafId);
   }, [pathname]);
 
-  useEffect(() => {
-    if (!isDropdownOpen) return;
-
-    const handleOutsideClick = (event: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setIsDropdownOpen(false);
-      }
-    };
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setIsDropdownOpen(false);
-      }
-    };
-
-    document.addEventListener("mousedown", handleOutsideClick);
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", handleOutsideClick);
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isDropdownOpen]);
-
-  const handleSignOut = async () => {
-    setIsDropdownOpen(false);
-    try {
-      const supabase = createClient();
-      await supabase.auth.signOut();
-    } catch {
-      // Proceed to login redirect even if signOut throws
-    }
-    window.location.href = "/login";
-  };
-
   if (isInterviewRoom) {
     return (
       <PwaShellContext.Provider value={true}>
-        <div className="h-screen h-dvh overflow-hidden flex flex-col bg-[#F5F6FB] text-[#1E1B4B]">
+        <div className="h-dvh overflow-hidden flex flex-col bg-[#F8FAFC] text-[#1E1B4B]">
           <main className="flex-1 w-full min-w-0 min-h-0 overflow-y-auto">
             {children}
           </main>
@@ -120,7 +85,7 @@ export default function ApplicantShell({
   return (
     <NotificationsProvider userId={userId} portalScope="applicant">
     <PwaShellContext.Provider value={true}>
-      <div className="h-screen h-dvh overflow-hidden overflow-x-hidden flex flex-col bg-[#F5F6FB] text-[#1E1B4B] antialiased">
+      <div className="h-dvh overflow-hidden overflow-x-hidden flex flex-col bg-[#F8FAFC] text-[#1E1B4B] antialiased">
         {/* Top Navigation Header (Solid #1E1B4B at all scroll positions) */}
         <header
           className={`sticky top-0 z-40 h-[56px] w-full bg-[#1E1B4B] text-white flex items-center justify-between gap-2 sm:gap-4 px-3 sm:px-6 shrink-0 transition-shadow duration-200 ${
@@ -156,16 +121,14 @@ export default function ApplicantShell({
               <span className="material-symbols-outlined text-[20px]">settings</span>
             </Link>
 
-            <div
-              ref={dropdownRef}
-              className="relative flex items-center gap-2.5 ml-1 pl-3 border-l border-white/20"
-            >
-              <button
-                type="button"
-                onClick={() => setIsDropdownOpen((prev) => !prev)}
-                aria-haspopup="menu"
-                aria-expanded={isDropdownOpen}
-                className="flex items-center gap-2.5 text-left rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-white/40 cursor-pointer"
+            <div className="relative flex items-center gap-2.5 ml-1 pl-3 border-l border-white/20">
+              <Link
+                href="/applicant/profile"
+                prefetch={true}
+                onClick={() => setPendingHref("/applicant/profile")}
+                aria-label="My Profile"
+                aria-current={isProfileActive ? "page" : undefined}
+                className="flex items-center gap-2.5 text-left rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-white/40 transition-opacity hover:opacity-95"
               >
                 <div className="text-right mr-0.5 hidden lg:block">
                   <p className="text-xs font-semibold text-white leading-tight max-w-[160px] truncate">
@@ -178,62 +141,25 @@ export default function ApplicantShell({
                 {avatarUrl ? (
                   <img
                     alt={displayName}
-                    className="w-8 h-8 rounded-full object-cover border border-white/20"
+                    className={`w-8 h-8 rounded-full object-cover border transition-all ${
+                      isProfileActive
+                        ? "border-white ring-2 ring-white ring-offset-2 ring-offset-[#1E1B4B]"
+                        : "border-white/20"
+                    }`}
                     src={avatarUrl}
                   />
                 ) : (
-                  <div className="w-8 h-8 rounded-full bg-white text-[#1E1B4B] border border-white/20 flex items-center justify-center text-xs font-bold">
+                  <div
+                    className={`w-8 h-8 rounded-full bg-white text-[#1E1B4B] border flex items-center justify-center text-xs font-bold transition-all ${
+                      isProfileActive
+                        ? "border-white ring-2 ring-white ring-offset-2 ring-offset-[#1E1B4B]"
+                        : "border-white/20"
+                    }`}
+                  >
                     {initials}
                   </div>
                 )}
-              </button>
-
-              {/* Floating Profile Popover Menu */}
-              {isDropdownOpen && (
-                <div
-                  role="menu"
-                  className="absolute right-0 top-full mt-2 w-60 z-50 rounded-[20px] border border-[#1E1B4B]/[0.08] bg-white p-2.5 shadow-[0_20px_44px_-12px_rgba(30,27,75,0.18)] text-[#1E1B4B]"
-                >
-                  <div className="px-3 py-2 border-b border-slate-100 mb-1.5">
-                    <p className="text-[10px] font-bold text-[#5B5896] uppercase tracking-wider">
-                      APPLICANT
-                    </p>
-                    <p className="text-[13px] font-semibold text-[#1E1B4B] truncate">
-                      {displayName}
-                    </p>
-                  </div>
-                  <div className="space-y-0.5">
-                    <Link
-                      href="/applicant/profile"
-                      role="menuitem"
-                      onClick={() => setIsDropdownOpen(false)}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-medium rounded-xl hover:bg-[#F5F6FB] text-[#1E1B4B] transition-colors text-left"
-                    >
-                      <span className="material-symbols-outlined text-[18px] text-[#5B5896]">person</span>
-                      My Profile
-                    </Link>
-                    <Link
-                      href="/applicant/resume"
-                      role="menuitem"
-                      onClick={() => setIsDropdownOpen(false)}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-medium rounded-xl hover:bg-[#F5F6FB] text-[#1E1B4B] transition-colors text-left"
-                    >
-                      <span className="material-symbols-outlined text-[18px] text-[#5B5896]">description</span>
-                      My Resumes
-                    </Link>
-                  </div>
-                  <div className="my-1.5 border-t border-slate-100" />
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={handleSignOut}
-                    className="w-full flex items-center gap-2.5 px-3 py-2.5 text-[13px] font-semibold rounded-xl hover:bg-rose-50 text-rose-600 transition-colors text-left cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[18px]">logout</span>
-                    Sign Out
-                  </button>
-                </div>
-              )}
+              </Link>
             </div>
           </div>
         </header>
@@ -307,14 +233,14 @@ export default function ApplicantShell({
           <main
             ref={mainScrollRef}
             onScroll={(e) => setIsScrolled(e.currentTarget.scrollTop > 8)}
-            className="relative flex-1 w-full min-w-0 min-h-0 overflow-y-auto overflow-x-hidden bg-[#F5F6FB] scrollbar-none"
+            className="relative flex-1 w-full min-w-0 min-h-0 overflow-y-auto overflow-x-hidden bg-[#F8FAFC] pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-8 scrollbar-none"
           >
             <AmbientCanvas />
             <div
-              className={`relative z-10 w-full min-w-0 px-4 space-y-4 lg:px-8 lg:pt-7 lg:pb-8 lg:space-y-6 ${
+              className={`relative z-10 w-full min-w-0 px-4 space-y-4 lg:px-8 lg:pt-7 lg:pb-0 lg:space-y-6 ${
                 isNotificationsRoute
-                  ? "pt-4 pb-8"
-                  : "pt-0 pb-20 lg:pb-8"
+                  ? "pt-4 pb-2"
+                  : "pt-0 pb-2"
               }`}
             >
               {children}
@@ -327,7 +253,7 @@ export default function ApplicantShell({
               aria-label="Mobile navigation"
               className={`${pwaNavBase} lg:hidden`}
             >
-              {APPLICANT_NAV_ITEMS.map((item) => {
+              {APPLICANT_NAV_ITEMS.filter((item) => item.href !== "/applicant/profile").map((item) => {
                 const isActive = isActiveNavItem(activePathname, item);
                 return (
                   <Link

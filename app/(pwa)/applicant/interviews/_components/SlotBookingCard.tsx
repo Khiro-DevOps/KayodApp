@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useTransition } from "react";
+import { PwaModal } from "@/components/ui/PwaModal";
 import Link from "next/link";
 import { selectInterviewSlot, requestReschedule, TimeSlot } from "@/app/actions/interviews";
 import { CalendarExportButton } from "./CalendarExportButton";
@@ -394,42 +395,45 @@ export function SlotBookingCard({ interview }: SlotBookingCardProps) {
       )}
 
       {/* Reschedule Modal */}
-      {isRescheduleOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl space-y-4">
-            <h4 className="text-base font-bold text-slate-900">Request Reschedule</h4>
-            <p className="text-xs text-slate-600">
-              Please provide a reason or your preferred availability for HR to review.
-            </p>
-            <form onSubmit={handleRequestReschedule} className="space-y-4">
-              <textarea
-                value={rescheduleReason}
-                onChange={(e) => setRescheduleReason(e.target.value)}
-                placeholder="Explain why you need to reschedule and suggest alternative dates..."
-                rows={3}
-                required
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-purple-600"
-              />
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsRescheduleOpen(false)}
-                  className="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isPending || !rescheduleReason.trim()}
-                  className="rounded-xl bg-purple-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-purple-700 disabled:opacity-50"
-                >
-                  {isPending ? "Submitting..." : "Submit Request"}
-                </button>
-              </div>
-            </form>
+      <PwaModal
+        open={isRescheduleOpen}
+        onClose={() => setIsRescheduleOpen(false)}
+        closeDisabled={isPending}
+        maxWidthClass="sm:max-w-md"
+        title="Request Reschedule"
+        subtitle="Please provide a reason or your preferred availability for HR to review."
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setIsRescheduleOpen(false)}
+              disabled={isPending}
+              className="w-full sm:w-auto rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="reschedule-interview-form"
+              disabled={isPending || !rescheduleReason.trim()}
+              className="w-full sm:w-auto rounded-xl bg-[#1E1B4B] px-5 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-[#2d2b68] disabled:opacity-50 transition-colors cursor-pointer"
+            >
+              {isPending ? "Submitting..." : "Submit Request"}
+            </button>
           </div>
-        </div>
-      )}
+        }
+      >
+        <form id="reschedule-interview-form" onSubmit={handleRequestReschedule}>
+          <textarea
+            value={rescheduleReason}
+            onChange={(e) => setRescheduleReason(e.target.value)}
+            placeholder="Explain why you need to reschedule and suggest alternative dates..."
+            rows={4}
+            required
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-900 focus:border-[#1E1B4B] focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#1E1B4B]/15"
+          />
+        </form>
+      </PwaModal>
     </div>
   );
 }

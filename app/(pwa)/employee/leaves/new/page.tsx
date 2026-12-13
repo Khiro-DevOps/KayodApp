@@ -156,10 +156,10 @@ export default async function NewLeavePage({ searchParams }: Props) {
   const showSilTile = sil.exists || (!vl.exists && !sl.exists);
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 md:pb-10 space-y-6">
-      {/* Kayod Signature Indigo Hero Card */}
-      <section className="rounded-[2rem] bg-[#1E1B4B] p-6 sm:p-8 text-white shadow-sm">
-        <div className="space-y-3">
+    <div className="w-full max-w-7xl mx-auto space-y-6 min-w-0">
+      {/* Kayod Signature Indigo Hero Card: edge-to-edge on mobile, rounded card on md+ */}
+      <section className="-mx-4 -mt-px rounded-t-none rounded-b-3xl bg-[#1E1B4B] px-4 pt-4 pb-6 text-white md:mx-0 md:mt-0 md:rounded-2xl md:p-6 lg:p-8 md:shadow-sm">
+        <div className="space-y-2.5">
           <Link
             href="/employee/leaves"
             className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-semibold text-indigo-100 transition-colors hover:bg-white/20"
@@ -168,10 +168,10 @@ export default async function NewLeavePage({ searchParams }: Props) {
             Back to Leaves
           </Link>
           <div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+            <h1 className="text-xl sm:text-2xl md:text-3xl font-bold tracking-tight text-white">
               File a Leave Request
             </h1>
-            <p className="mt-1 text-sm text-indigo-200">
+            <p className="mt-0.5 text-xs sm:text-sm text-indigo-200">
               {supervisorName
                 ? `Routes to ${supervisorName} → HR`
                 : "Routes directly to HR"}
@@ -179,34 +179,34 @@ export default async function NewLeavePage({ searchParams }: Props) {
           </div>
         </div>
 
-        {/* Live Remaining Balance Tiles */}
+        {/* Live Remaining Balance Tiles: compact 2-col row on mobile */}
         <div
-          className={`mt-6 grid grid-cols-1 gap-3 ${
+          className={`mt-5 grid grid-cols-2 gap-2.5 sm:gap-4 ${
             showSilTile ? "sm:grid-cols-3" : "sm:grid-cols-2"
           }`}
         >
-          <div className="bg-white rounded-2xl p-4 text-slate-900 shadow-sm">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+          <div className="min-w-0 rounded-2xl bg-white p-3 sm:p-4 text-slate-900 shadow-sm">
+            <p className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-slate-500 truncate">
               Vacation Leave (VL)
             </p>
-            <p className="mt-1 text-2xl font-bold text-[#1E1B4B]">
+            <p className="mt-1 text-xl sm:text-2xl font-bold text-[#1E1B4B] tabular-nums">
               {vl.available}d
             </p>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <p className="mt-0.5 text-[11px] sm:text-xs text-slate-500 truncate">
               {vl.exists
                 ? `${vl.entitled} entitled · ${vl.used} used · ${vl.pending} pending`
                 : "Not enrolled in VL pool"}
             </p>
           </div>
 
-          <div className="bg-white rounded-2xl p-4 text-slate-900 shadow-sm">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+          <div className="min-w-0 rounded-2xl bg-white p-3 sm:p-4 text-slate-900 shadow-sm">
+            <p className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-slate-500 truncate">
               Sick Leave (SL)
             </p>
-            <p className="mt-1 text-2xl font-bold text-[#1E1B4B]">
+            <p className="mt-1 text-xl sm:text-2xl font-bold text-[#1E1B4B] tabular-nums">
               {sl.available}d
             </p>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <p className="mt-0.5 text-[11px] sm:text-xs text-slate-500 truncate">
               {sl.exists
                 ? `${sl.entitled} entitled · ${sl.used} used · ${sl.pending} pending`
                 : "Not enrolled in SL pool"}
@@ -214,14 +214,14 @@ export default async function NewLeavePage({ searchParams }: Props) {
           </div>
 
           {showSilTile && (
-            <div className="bg-white rounded-2xl p-4 text-slate-900 shadow-sm">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            <div className="col-span-2 sm:col-span-1 min-w-0 rounded-2xl bg-white p-3 sm:p-4 text-slate-900 shadow-sm">
+              <p className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-slate-500 truncate">
                 Service Incentive Leave (SIL)
               </p>
-              <p className="mt-1 text-2xl font-bold text-[#1E1B4B]">
+              <p className="mt-1 text-xl sm:text-2xl font-bold text-[#1E1B4B] tabular-nums">
                 {sil.available}d
               </p>
-              <p className="mt-0.5 text-xs text-slate-500">
+              <p className="mt-0.5 text-[11px] sm:text-xs text-slate-500 truncate">
                 {sil.exists
                   ? `${sil.entitled} entitled · ${sil.used} used · ${sil.pending} pending`
                   : "Labor Code Art. 95"}
