@@ -5,6 +5,7 @@ import { DatePicker } from "@/components/ui/DatePicker";
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { LogOut } from "lucide-react";
 import { toast } from "sonner";
 import {
   cancelOvertimeRequestAction,
@@ -2674,41 +2675,34 @@ export default function ScheduleClient({
       <PwaModal
         open={showClockOutModal}
         onClose={() => setShowClockOutModal(false)}
+        variant="card"
         closeDisabled={loading}
-        maxWidthClass="sm:max-w-md"
         title="Confirm Clock Out?"
-        headerIcon={
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-rose-100 text-rose-600">
-            <span className="material-symbols-outlined text-[22px]">logout</span>
-          </div>
-        }
+        headerIcon={<LogOut className="h-7 w-7" />}
         footer={
-          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setShowClockOutModal(false)}
-              disabled={loading}
-              className="w-full sm:w-auto rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
-            >
-              Keep Working
-            </button>
+          <>
             <button
               type="button"
               onClick={handleClockOut}
               disabled={loading}
-              className="w-full sm:w-auto rounded-xl bg-rose-600 px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-rose-700 disabled:opacity-50 transition-colors cursor-pointer"
+              className="w-full py-2.5 rounded-xl bg-[#1E1B4B] text-white text-sm font-semibold hover:bg-[#1E1B4B]/90 disabled:opacity-50 transition-colors cursor-pointer"
             >
               {loading ? "Clocking Out..." : "Yes, Clock Out"}
             </button>
-          </div>
+            <button
+              type="button"
+              onClick={() => setShowClockOutModal(false)}
+              disabled={loading}
+              className="w-full py-2 text-xs font-medium text-slate-500 hover:text-slate-800 transition-colors cursor-pointer"
+            >
+              Keep Working
+            </button>
+          </>
         }
       >
-        <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-          Clocking out ends your shift for the day. If you are only stepping away,
-          please use{" "}
-          <span className="font-semibold text-slate-800">Start Break</span> or{" "}
-          <span className="font-semibold text-slate-800">Start Lunch</span> instead.
-        </p>
+        Clocking out ends your shift for the day. If you are only stepping away, please use{" "}
+        <span className="font-semibold text-slate-700">Start Break</span> or{" "}
+        <span className="font-semibold text-slate-700">Start Lunch</span> instead.
       </PwaModal>
 
       <PwaModal

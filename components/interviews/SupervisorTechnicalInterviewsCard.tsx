@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { PwaModal } from "@/components/ui/PwaModal";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -703,51 +704,30 @@ function InterviewCardItem({ item }: { item: SupervisorTechnicalInterviewItem })
       ) : null}
 
       {/* Scoped Resume Modal */}
-      {resumeModal.isOpen ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/60 p-3 sm:p-6 backdrop-blur-xs"
-          onClick={() => setResumeModal((prev) => ({ ...prev, isOpen: false }))}
-        >
-          <div
-            className="flex max-h-[90dvh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
-              <h3 className="text-sm font-bold text-[#1C1A4E]">
-                Scoped Candidate Resume — {item.candidateName}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setResumeModal((prev) => ({ ...prev, isOpen: false }))}
-                className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto p-4 sm:p-5">
-              {resumeModal.loading ? (
-                <div className="flex items-center justify-center py-12 text-xs text-slate-500 gap-2">
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Generating signed resume access...</span>
-                </div>
-              ) : (
-                <ResumeViewer
-                  resume={{
-                    id: item.applicationId,
-                    title: resumeModal.title,
-                    pdf_url: resumeModal.signedUrl,
-                    content_text: resumeModal.contentText,
-                  }}
-                  candidateName={item.candidateName}
-                  signedResumeUrl={resumeModal.signedUrl}
-                />
-              )}
-            </div>
+      <PwaModal
+        open={resumeModal.isOpen}
+        onClose={() => setResumeModal((prev) => ({ ...prev, isOpen: false }))}
+        maxWidthClass="sm:max-w-3xl"
+        title={`Scoped Candidate Resume — ${item.candidateName}`}
+      >
+        {resumeModal.loading ? (
+          <div className="flex items-center justify-center py-12 text-xs text-slate-500 gap-2">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            <span>Generating signed resume access...</span>
           </div>
-        </div>
-      ) : null}
+        ) : (
+          <ResumeViewer
+            resume={{
+              id: item.applicationId,
+              title: resumeModal.title,
+              pdf_url: resumeModal.signedUrl,
+              content_text: resumeModal.contentText,
+            }}
+            candidateName={item.candidateName}
+            signedResumeUrl={resumeModal.signedUrl}
+          />
+        )}
+      </PwaModal>
     </article>
   );
 }

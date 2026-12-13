@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Building2, Calendar, CheckCircle2, MapPin, Wallet, Briefcase, Laptop, X } from "lucide-react";
+import { Building2, Calendar, CheckCircle2, FileText, MapPin, Wallet, Briefcase, Laptop, X } from "lucide-react";
 import type { JobPosting, Resume } from "@/lib/types";
 import {
   computeCompensationTotals,
@@ -12,6 +12,7 @@ import {
 import { submitApplication } from "@/app/(dashboard)/hr/applicants/actions";
 import { createClient } from "@/lib/supabase/client";
 import { MatchScorePill } from "@/components/ui/match-score-pill";
+import { PwaModal } from "@/components/ui/PwaModal";
 
 function formatEmploymentType(employmentType: JobPosting["employment_type"]): string {
   return String(employmentType ?? "")
@@ -55,8 +56,10 @@ interface JobDetailContentProps {
   hasApplied: boolean;
   matchScore: number | null;
   isCandidate: boolean;
+  hasResume?: boolean;
   onClose?: () => void;
   onApplicationSubmitted?: (jobId: string) => void;
+  onRequireResume?: (jobTitle: string) => void;
 }
 
 export default function JobDetailContent({
@@ -64,8 +67,10 @@ export default function JobDetailContent({
   hasApplied: initialHasApplied,
   matchScore,
   isCandidate,
+  hasResume = true,
   onClose,
   onApplicationSubmitted,
+  onRequireResume,
 }: JobDetailContentProps) {
   const [view, setView] = useState<"details" | "resume_required">("details");
   const [isApplying, setIsApplying] = useState(false);
@@ -81,6 +86,10 @@ export default function JobDetailContent({
 
   const handleApplyClick = async () => {
     if (isApplying || hasApplied) return;
+    if (!hasResume && onRequireResume) {
+      onRequireResume(job.title);
+      return;
+    }
     setIsApplying(true);
     setApplyError(null);
 
@@ -101,7 +110,11 @@ export default function JobDetailContent({
 
       const resumesList = (data ?? []) as Array<Pick<Resume, "id">>;
       if (resumesList.length === 0) {
-        setView("resume_required");
+        if (onRequireResume) {
+          onRequireResume(job.title);
+        } else {
+          setView("resume_required");
+        }
         return;
       }
 
@@ -132,48 +145,6 @@ export default function JobDetailContent({
 
   const handleBackToDetails = () => setView("details");
 
-  if (view === "resume_required") {
-    return (
-      <div className="flex flex-col h-full max-h-[85vh] md:max-h-[90vh]">
-        <div className="flex items-center justify-between p-4 md:p-6 border-b shrink-0 bg-white">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              onClick={handleBackToDetails}
-              type="button"
-              className="p-2 rounded-full hover:bg-gray-100 transition-colors text-text-muted hover:text-text-main"
-              aria-label="Back to details"
-            >
-              <span className="material-symbols-outlined text-[20px]">arrow_back</span>
-            </button>
-            <h1 className="text-xl font-bold text-text-main truncate">Resume Required</h1>
-          </div>
-        </div>
-        
-        <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-4">
-          <div className="rounded-xl border border-border bg-card-bg p-6">
-            <p className="w-full text-sm leading-6 text-text-muted mb-6">
-              You need to create a resume before applying for jobs. Would you like to create one now?
-            </p>
-            <div className="flex w-full gap-3 pt-2">
-              <button
-                onClick={handleBackToDetails}
-                className="flex-1 rounded-xl border border-border bg-card-bg px-3 py-2.5 text-sm font-medium text-text-main transition-colors hover:bg-surface-container-low"
-              >
-                Cancel
-              </button>
-              <Link
-                href="/applicant/resume/create"
-                className="flex-1 rounded-xl bg-primary px-3 py-2.5 text-center text-sm font-medium text-white transition-colors hover:bg-primary-hover"
-              >
-                Create Resume
-              </Link>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   const companyName = resolveCompanyName(job);
   const salaryLabel =
     job.salary_min && job.salary_max
@@ -193,7 +164,7 @@ export default function JobDetailContent({
       )}
 
       {/* Header */}
-      <div className="px-6 py-5 border-b border-slate-100 bg-slate-50/60 shrink-0 flex items-start justify-between gap-4">
+      <div className="px-5 py-4 sm:px-8 sm:py-6 border-b border-slate-100 bg-slate-50/60 shrink-0 flex items-start justify-between gap-4">
         <div className="min-w-0 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-xs font-semibold text-slate-700">
@@ -230,7 +201,7 @@ export default function JobDetailContent({
       </div>
 
       {/* Metadata Strip */}
-      <div className="px-6 py-3.5 border-b border-slate-100 flex flex-wrap gap-2 shrink-0 bg-white">
+      <div className="px-5 py-3.5 sm:px-8 border-b border-slate-100 flex flex-wrap gap-2 shrink-0 bg-white">
         {job.location && (
           <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700">
             <MapPin className="h-3.5 w-3.5 text-slate-500" />
@@ -258,7 +229,7 @@ export default function JobDetailContent({
       </div>
 
       {/* Scrollable Body */}
-      <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6 text-sm text-slate-700 leading-relaxed">
+      <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-8 sm:py-6 space-y-6 text-sm text-slate-700 leading-relaxed">
         <section className="space-y-2">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
             About the Role
@@ -279,24 +250,6 @@ export default function JobDetailContent({
           </section>
         )}
 
-        {job.required_skills && job.required_skills.length > 0 && (
-          <section className="space-y-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Skills
-            </h2>
-            <div className="flex flex-wrap gap-1.5">
-              {job.required_skills.map((skill) => (
-                <span
-                  key={skill}
-                  className="rounded-full border border-[#E0D9FC] bg-[#F0ECFF] px-3 py-1 text-xs font-medium text-[#1F195E]"
-                >
-                  {skill}
-                </span>
-              ))}
-            </div>
-          </section>
-        )}
-
         {(() => {
           const settings =
             (
@@ -304,33 +257,61 @@ export default function JobDetailContent({
                 offer_letter_settings?: Record<string, unknown> | null;
               }
             ).offer_letter_settings ?? null;
-          if (!settings) return null;
-          const pkg = parseCompensationPackage(settings.compensation_package, settings);
-          const { selectedBenefitLabels } = computeCompensationTotals(pkg);
-          if (selectedBenefitLabels.length === 0) return null;
+          const pkg = settings
+            ? parseCompensationPackage(settings.compensation_package, settings)
+            : null;
+          const selectedBenefitLabels = pkg
+            ? computeCompensationTotals(pkg).selectedBenefitLabels
+            : [];
+          const hasSkills = Boolean(job.required_skills && job.required_skills.length > 0);
+          const hasBenefits = selectedBenefitLabels.length > 0;
+          if (!hasSkills && !hasBenefits) return null;
+
           return (
-            <section className="space-y-2">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Allowances &amp; Benefits
-              </h2>
-              <div className="flex flex-wrap gap-1.5">
-                {selectedBenefitLabels.map((label) => (
-                  <span
-                    key={label}
-                    className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800"
-                  >
-                    {label}
-                  </span>
-                ))}
-              </div>
-            </section>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {hasSkills && (
+                <section className="space-y-2">
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Skills
+                  </h2>
+                  <div className="flex flex-wrap gap-1.5">
+                    {job.required_skills!.map((skill) => (
+                      <span
+                        key={skill}
+                        className="rounded-full border border-[#E0D9FC] bg-[#F0ECFF] px-3 py-1 text-xs font-medium text-[#1F195E]"
+                      >
+                        {skill}
+                      </span>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {hasBenefits && (
+                <section className="space-y-2">
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Allowances &amp; Benefits
+                  </h2>
+                  <div className="flex flex-wrap gap-1.5">
+                    {selectedBenefitLabels.map((label) => (
+                      <span
+                        key={label}
+                        className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800"
+                      >
+                        {label}
+                      </span>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </div>
           );
         })()}
       </div>
 
       {/* Sticky Footer */}
       {isCandidate && (
-        <div className="px-6 py-4 pb-6 sm:pb-4 border-t border-slate-100 bg-white flex flex-col gap-2 shrink-0">
+        <div className="px-5 py-4 sm:px-8 border-t border-slate-100 bg-white flex flex-col gap-2 shrink-0">
           {applyError && (
             <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
               {applyError}
@@ -357,13 +338,15 @@ export default function JobDetailContent({
             ) : (
               <>
                 <p className="text-xs text-slate-500">
-                  Submit your application directly with your selected resume.
+                  {hasResume
+                    ? "Submit your application directly with your selected resume."
+                    : "Upload or create a resume to apply for this role."}
                 </p>
                 <button
                   type="button"
                   disabled={isApplying}
                   onClick={handleApplyClick}
-                  className="w-full sm:w-auto rounded-xl bg-[#1F195E] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#2a2376] disabled:opacity-60 disabled:cursor-not-allowed transition-colors shadow-xs"
+                  className="w-full sm:w-auto shrink-0 whitespace-nowrap rounded-xl bg-[#1F195E] px-6 py-2.5 text-sm font-semibold text-white hover:bg-[#2a2376] disabled:opacity-60 disabled:cursor-not-allowed transition-colors shadow-xs"
                 >
                   {isApplying ? "Submitting..." : "Apply with Selected Resume"}
                 </button>
@@ -372,6 +355,35 @@ export default function JobDetailContent({
           </div>
         </div>
       )}
+
+      <PwaModal
+        open={view === "resume_required"}
+        onClose={handleBackToDetails}
+        variant="card"
+        size="sm"
+        title="Resume Required to Apply"
+        subtitle={job.title}
+        headerIcon={<FileText className="h-7 w-7" />}
+        footer={
+          <>
+            <Link
+              href="/applicant/resume"
+              className="w-full py-2.5 rounded-xl bg-[#1E1B4B] text-white text-sm font-semibold hover:bg-[#1E1B4B]/90 transition-colors text-center"
+            >
+              Create or Upload Resume
+            </Link>
+            <button
+              type="button"
+              onClick={handleBackToDetails}
+              className="w-full py-2 text-xs font-medium text-slate-500 hover:text-slate-800 transition-colors cursor-pointer"
+            >
+              Maybe Later
+            </button>
+          </>
+        }
+      >
+        Upload a PDF resume or build one with AI so employers can review your qualifications and match score.
+      </PwaModal>
     </div>
   );
 }

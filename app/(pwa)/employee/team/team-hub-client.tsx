@@ -4,6 +4,7 @@ import { DatePicker } from "@/components/ui/DatePicker";
 import { PwaModal } from "@/components/ui/PwaModal";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
+import { createPortal } from "react-dom";
 import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
 import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
 import { useRouter } from "next/navigation";
@@ -1498,11 +1499,12 @@ export default function TeamHubClient({
       )}
 
       {/* Right-Side Inspector Drawer (Desktop lg:) / Slide-Up Sheet (Mobile < lg) */}
-      {selectedMember ? (
+      {selectedMember && typeof document !== "undefined"
+        ? createPortal(
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-[70] flex items-end justify-end bg-slate-950/50 backdrop-blur-xs lg:items-stretch"
+          className="fixed inset-0 z-[70] flex items-end justify-end bg-slate-950/50 backdrop-blur-[2px] lg:items-stretch"
           onClick={closeMemberModal}
         >
           <div
@@ -2247,7 +2249,8 @@ export default function TeamHubClient({
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       ) : null}
 
       {/* Supervisor Report Incident Modal */}

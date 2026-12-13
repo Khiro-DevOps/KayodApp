@@ -23,7 +23,7 @@ import Link from "next/link";
 import { JOB_INDUSTRIES } from "@/lib/constants";
 import ApplicantJobsClient from "./jobs-client";
 import JobsFilterBar from "./jobs-filter-bar";
-import { PortalHeroBanner, PortalHeroStatTile } from "@/components/pwa/PortalHeroBanner";
+import { PortalHeroBanner } from "@/components/pwa/PortalHeroBanner";
 import { resolveUserRoutingContext } from "@/lib/offboarding-server";
 import { buildAppliedJobsState } from "@/lib/applicant-jobs";
 
@@ -331,26 +331,16 @@ export default async function JobsPage({ searchParams }: Props) {
             : "Explore all open roles or upload a resume for AI score-matching"
         }
       >
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
-          <PortalHeroStatTile label="Top Matches" value={recommendedJobs.length} />
-          <PortalHeroStatTile label="All Open Roles" value={allJobs.length} />
-          <PortalHeroStatTile
-            label="Active Resume"
-            value={selectedResume?.title || (hasResume ? "Default Resume" : "No resume yet")}
-            className="col-span-2 sm:col-span-1"
-          />
-        </div>
+        <JobsFilterBar
+          resumes={(resumes ?? []).map((r) => ({ id: r.id, title: r.title, created_at: r.created_at }))}
+          selectedResumeId={selectedResume?.id ?? ""}
+          initialQuery={searchQuery}
+          initialPayMin={payMin}
+          initialPayMax={payMax}
+          initialLocation={location ?? "all"}
+          initialWorkSetup={work_setup ?? ""}
+        />
       </PortalHeroBanner>
-
-      <JobsFilterBar
-        resumes={(resumes ?? []).map((r) => ({ id: r.id, title: r.title, created_at: r.created_at }))}
-        selectedResumeId={selectedResume?.id ?? ""}
-        initialQuery={searchQuery}
-        initialPayMin={payMin}
-        initialPayMax={payMax}
-        initialLocation={location ?? "all"}
-        initialWorkSetup={work_setup ?? ""}
-      />
 
       <ApplicantJobsClient
         recommendedJobs={recommendedJobs}
