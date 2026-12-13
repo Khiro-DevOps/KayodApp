@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ArrowRight, Briefcase, Building2, CheckCircle2, FileText, Laptop, Wallet } from "lucide-react";
+import { ArrowRight, Briefcase, Building2, CheckCircle2, FileText, Laptop, SearchX, Wallet } from "lucide-react";
 import type { JobPosting } from "@/lib/types";
 import type { JobFitAnalysisOutput } from "@/lib/gemini";
 import { getDisplayMatchScore } from "@/lib/match-scoring";
@@ -23,6 +23,8 @@ interface ApplicantJobsClientProps {
   applicationsMap: Record<string, AppliedJobInfo>;
   isCandidate: boolean;
   hasResume?: boolean;
+  searchQuery?: string;
+  hasActiveFilters?: boolean;
 }
 
 function formatSalaryRange(job: JobPosting): string | null {
@@ -135,6 +137,8 @@ export default function ApplicantJobsClient({
   applicationsMap,
   isCandidate,
   hasResume = true,
+  searchQuery = "",
+  hasActiveFilters = false,
 }: ApplicantJobsClientProps) {
   const searchParams = useSearchParams();
   const [manualJob, setManualJob] = useState<JobPosting | null>(null);
@@ -417,6 +421,31 @@ export default function ApplicantJobsClient({
           }
         />
 
+        {allJobs.length === 0 ? (
+          <WorkspaceCard variant="glass" className="p-6 sm:p-8 flex flex-col items-center justify-center text-center gap-3">
+            <WorkspaceIconBadge tone="indigo" className="h-11 w-11">
+              <SearchX className="h-5 w-5" />
+            </WorkspaceIconBadge>
+            <div className="space-y-1 max-w-md">
+              <h3 className="text-sm sm:text-base font-bold text-[#1E1B4B]">
+                No matching roles found
+              </h3>
+              <p className="text-xs sm:text-sm text-[#5B5896] leading-relaxed">
+                {searchQuery
+                  ? `No open roles matched "${searchQuery}"${hasActiveFilters ? " with your current filters" : ""}. Try checking for typos or clearing your filters.`
+                  : "No open roles match your selected filters right now."}
+              </p>
+            </div>
+            {hasActiveFilters || searchQuery ? (
+              <Link
+                href="/applicant/jobs"
+                className="mt-1 inline-flex items-center justify-center rounded-xl bg-[#1E1B4B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E1B4B]/90 transition-colors"
+              >
+                Clear Search / Reset Filters
+              </Link>
+            ) : null}
+          </WorkspaceCard>
+        ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 min-w-0">
           {pagedAllJobs.map((job) => {
             const companyName = resolveCompanyName(job);
@@ -528,6 +557,7 @@ export default function ApplicantJobsClient({
             );
           })}
         </div>
+        )}
 
         <PaginationControls
           currentPage={safeAllJobsPage}

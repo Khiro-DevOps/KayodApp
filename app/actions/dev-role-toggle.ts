@@ -313,6 +313,25 @@ export async function toggleDevUserRole(
     }
 
     if (targetRole === "applicant") {
+      const empLookupFilter = updatedProfile.email
+        ? `profile_id.eq.${userId},email.eq.${updatedProfile.email}`
+        : `profile_id.eq.${userId}`;
+      const { data: userEmployees } = await admin
+        .from("employees")
+        .select("id")
+        .or(empLookupFilter);
+
+      const employeeIds = (userEmployees ?? [])
+        .map((row) => row.id)
+        .filter((id): id is string => Boolean(id));
+
+      if (employeeIds.length > 0) {
+        await admin
+          .from("employee_remote_residences")
+          .delete()
+          .in("employee_id", employeeIds);
+      }
+
       const { error: employeeInactivateError } = await admin
         .from("employees")
         .update({

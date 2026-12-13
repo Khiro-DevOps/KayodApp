@@ -41,33 +41,39 @@ export async function getTenantTeamNamesMap(
     return map;
   }
 
-  const { data: viewRows, error: viewError } = await supabase
+  const { data: viewRows } = await supabase
     .from("tenant_team_names")
     .select("id, first_name, last_name");
 
-  let rows: Array<{ id: string; first_name?: string | null; last_name?: string | null }> =
-    viewRows ?? [];
+  const admin = getAdminClient();
+  const { data: adminRows } = await admin
+    .from("profiles")
+    .select("id, first_name, last_name, email")
+    .eq("tenant_id", tenantId);
 
-  if (viewError || rows.length === 0) {
-    const admin = getAdminClient();
-    const { data: fallbackRows } = await admin
-      .from("profiles")
-      .select("id, first_name, last_name")
-      .eq("tenant_id", tenantId);
-    rows = fallbackRows ?? [];
-  }
+  const combinedRows: Array<{
+    id: string;
+    first_name?: string | null;
+    last_name?: string | null;
+    email?: string | null;
+  }> = [...(viewRows ?? []), ...(adminRows ?? [])];
 
-  for (const row of rows) {
+  for (const row of combinedRows) {
     if (!row?.id) continue;
     const first = (row.first_name ?? "").trim();
     const last = (row.last_name ?? "").trim();
-    const full = [first, last].filter(Boolean).join(" ").trim() || "HR Team";
-    map[row.id] = {
-      id: row.id,
-      firstName: first || full,
-      lastName: last,
-      fullName: full,
-    };
+    const emailFallback = (row.email ?? "").split("@")[0]?.trim() || "";
+    const full = [first, last].filter(Boolean).join(" ").trim() || emailFallback;
+    if (!full) continue;
+    const existing = map[row.id];
+    if (!existing || (existing.fullName === "HR Team" && full !== "HR Team")) {
+      map[row.id] = {
+        id: row.id,
+        firstName: first || full,
+        lastName: last,
+        fullName: full,
+      };
+    }
   }
 
   return map;

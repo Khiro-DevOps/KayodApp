@@ -78,7 +78,36 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Application not found" }, { status: 404 });
   }
 
-  // 2. Delete employees rows FIRST so employees_job_offer_id_fkey never blocks deleting job_offers
+  // 2. Delete employee_remote_residences & employees rows FIRST so FKs never block cleanup
+  let applicantEmail: string | null = null;
+  if (app.applicant_id) {
+    const { data: applicantProf } = await admin
+      .from("profiles")
+      .select("email")
+      .eq("id", app.applicant_id)
+      .maybeSingle<{ email: string | null }>();
+    applicantEmail = applicantProf?.email ?? null;
+  }
+
+  const employeeOrParts = [`application_id.eq.${applicationId}`];
+  if (app.applicant_id) employeeOrParts.push(`profile_id.eq.${app.applicant_id}`);
+  if (applicantEmail) employeeOrParts.push(`email.eq.${applicantEmail}`);
+
+  const { data: matchingEmployees } = await admin
+    .from("employees")
+    .select("id")
+    .or(employeeOrParts.join(","));
+  const matchingEmployeeIds = (matchingEmployees ?? [])
+    .map((row) => row.id)
+    .filter((id): id is string => Boolean(id));
+
+  if (matchingEmployeeIds.length > 0) {
+    await admin
+      .from("employee_remote_residences")
+      .delete()
+      .in("employee_id", matchingEmployeeIds);
+  }
+
   const employeeDeleteQuery = app.applicant_id
     ? admin
         .from("employees")

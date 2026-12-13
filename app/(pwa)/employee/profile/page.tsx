@@ -70,7 +70,7 @@ export default async function EmployeeProfilePage() {
     employee?.id
       ? admin
           .from("employee_remote_residences")
-          .select("id, employee_id, tenant_id, address, latitude, longitude, geofence_radius_meters, status, review_notes, reviewed_by, reviewed_at, created_at, updated_at")
+          .select("*")
           .eq("employee_id", employee.id)
           .maybeSingle()
       : Promise.resolve({ data: null }),

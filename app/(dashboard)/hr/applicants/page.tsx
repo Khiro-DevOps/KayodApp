@@ -81,6 +81,34 @@ export default async function HRApplicantsHubPage({
     created_by?: string | null;
     created_at?: string | null;
   }>;
+  const missingCreatorIds = Array.from(
+    new Set(
+      rawJobs
+        .map((j) => j.created_by)
+        .filter((id): id is string => typeof id === "string" && id.length > 0)
+        .filter((id) => !teamNamesMap[id])
+    )
+  );
+  if (missingCreatorIds.length > 0) {
+    const { data: missingProfiles } = await admin
+      .from("profiles")
+      .select("id, first_name, last_name, email")
+      .in("id", missingCreatorIds);
+    for (const row of missingProfiles ?? []) {
+      const first = (row.first_name ?? "").trim();
+      const last = (row.last_name ?? "").trim();
+      const emailFallback = (row.email ?? "").split("@")[0]?.trim() || "";
+      const full = [first, last].filter(Boolean).join(" ").trim() || emailFallback;
+      if (row.id && full) {
+        teamNamesMap[row.id] = {
+          id: row.id,
+          firstName: first || full,
+          lastName: last,
+          fullName: full,
+        };
+      }
+    }
+  }
   const activeJobs = rawJobs.map((j) => ({
     id: j.id,
     title: j.title,

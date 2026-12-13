@@ -494,10 +494,10 @@ export function ResumePreviewSection({
   const education = asRecordArray(parsedSource?.education);
   const updatedLabel = resume?.updated_at
     ? `Updated ${new Date(resume.updated_at).toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      })}`
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    })}`
     : application.resume_id
       ? `Submitted ${formatApplicationTime(application.submitted_at)}`
       : "No resume file attached";
@@ -545,177 +545,177 @@ export function ResumePreviewSection({
 
       {isModalOpen && typeof document !== "undefined"
         ? createPortal(
+          <div
+            className="fixed inset-0 z-[130] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="kanban-resume-modal-title"
+            onClick={() => setIsModalOpen(false)}
+          >
             <div
-              className="fixed inset-0 z-[130] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="kanban-resume-modal-title"
-              onClick={() => setIsModalOpen(false)}
+              className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
             >
-              <div
-                className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-                  <div className="min-w-0">
-                    <h2
-                      id="kanban-resume-modal-title"
-                      className="truncate text-base font-bold text-slate-900"
-                    >
-                      {resume?.title || defaultTitle}
-                    </h2>
-                    <p className="text-xs text-slate-600">{updatedLabel}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsModalOpen(false)}
-                    aria-label="Close resume preview"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition-colors"
+              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+                <div className="min-w-0">
+                  <h2
+                    id="kanban-resume-modal-title"
+                    className="truncate text-base font-bold text-slate-900"
                   >
-                    <span className="material-symbols-outlined text-[20px]">close</span>
-                  </button>
+                    {resume?.title || defaultTitle}
+                  </h2>
+                  <p className="text-xs text-slate-600">{updatedLabel}</p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  aria-label="Close resume preview"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[20px]">close</span>
+                </button>
+              </div>
 
-                <div className="flex-1 overflow-y-auto p-5 space-y-5">
-                  {!application.resume_id ? (
-                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-600">
-                      No resume was attached to this application.
-                    </div>
-                  ) : isLoading ? (
-                    <div className="flex items-center justify-center py-12 text-sm text-slate-600">
-                      Loading resume preview...
-                    </div>
-                  ) : loadError ? (
-                    <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
-                      {loadError}
-                    </div>
-                  ) : (
-                    <>
-                      {(resume?.pdf_url || resume?.file_path) && pdfAvailable ? (
-                        <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
-                          <iframe
-                            src={`/api/resume/${encodeURIComponent(resume.id)}/download?inline=1`}
-                            title={resume.title || defaultTitle}
-                            className="h-[55vh] w-full"
-                          />
-                        </div>
-                      ) : pdfUnavailableReason ? (
-                        <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-6 text-center">
-                          <h4 className="text-sm font-semibold text-[#1E1B4B]">
-                            Resume PDF Unavailable
-                          </h4>
-                          <p className="mt-1 text-xs text-slate-600">
-                            {pdfUnavailableReason}
-                          </p>
-                        </div>
-                      ) : null}
+              <div className="flex-1 overflow-y-auto p-5 space-y-5">
+                {!application.resume_id ? (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-600">
+                    No resume was attached to this application.
+                  </div>
+                ) : isLoading ? (
+                  <div className="flex items-center justify-center py-12 text-sm text-slate-600">
+                    Loading resume preview...
+                  </div>
+                ) : loadError ? (
+                  <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
+                    {loadError}
+                  </div>
+                ) : (
+                  <>
+                    {(resume?.pdf_url || resume?.file_path) && pdfAvailable ? (
+                      <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                        <iframe
+                          src={`/api/resume/${encodeURIComponent(resume.id)}/download?inline=1`}
+                          title={resume.title || defaultTitle}
+                          className="h-[55vh] w-full"
+                        />
+                      </div>
+                    ) : pdfUnavailableReason ? (
+                      <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-6 text-center">
+                        <h4 className="text-sm font-semibold text-[#1E1B4B]">
+                          Resume PDF Unavailable
+                        </h4>
+                        <p className="mt-1 text-xs text-slate-600">
+                          {pdfUnavailableReason}
+                        </p>
+                      </div>
+                    ) : null}
 
-                      {summaryText ? (
-                        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-                          <h4 className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                            Summary
-                          </h4>
-                          <p className="text-sm leading-relaxed text-slate-700 whitespace-pre-wrap">
-                            {summaryText}
-                          </p>
-                        </div>
-                      ) : null}
+                    {summaryText ? (
+                      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                        <h4 className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                          Summary
+                        </h4>
+                        <p className="text-sm leading-relaxed text-slate-700 whitespace-pre-wrap">
+                          {summaryText}
+                        </p>
+                      </div>
+                    ) : null}
 
-                      {skills.length > 0 ? (
-                        <div>
-                          <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                            Skills
-                          </h4>
-                          <div className="flex flex-wrap gap-1.5">
-                            {skills.map((skill, idx) => (
-                              <span
-                                key={`${skill}-${idx}`}
-                                className="rounded-full border border-purple-200 bg-purple-50 px-2.5 py-0.5 text-xs font-medium text-purple-700"
-                              >
-                                {skill}
-                              </span>
-                            ))}
-                          </div>
+                    {skills.length > 0 ? (
+                      <div>
+                        <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                          Skills
+                        </h4>
+                        <div className="flex flex-wrap gap-1.5">
+                          {skills.map((skill, idx) => (
+                            <span
+                              key={`${skill}-${idx}`}
+                              className="rounded-full border border-purple-200 bg-purple-50 px-2.5 py-0.5 text-xs font-medium text-purple-700"
+                            >
+                              {skill}
+                            </span>
+                          ))}
                         </div>
-                      ) : null}
+                      </div>
+                    ) : null}
 
-                      {experience.length > 0 ? (
-                        <div className="space-y-2.5">
-                          <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                            Experience
-                          </h4>
-                          <div className="space-y-2">
-                            {experience.map((exp, idx) => (
-                              <div
-                                key={idx}
-                                className="rounded-xl border border-slate-200 bg-white p-3.5"
-                              >
-                                <p className="text-sm font-semibold text-slate-900">
-                                  {String(exp.title ?? exp.role ?? "Role")}
-                                  {exp.company ? ` — ${String(exp.company)}` : ""}
+                    {experience.length > 0 ? (
+                      <div className="space-y-2.5">
+                        <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                          Experience
+                        </h4>
+                        <div className="space-y-2">
+                          {experience.map((exp, idx) => (
+                            <div
+                              key={idx}
+                              className="rounded-xl border border-slate-200 bg-white p-3.5"
+                            >
+                              <p className="text-sm font-semibold text-slate-900">
+                                {String(exp.title ?? exp.role ?? "Role")}
+                                {exp.company ? ` — ${String(exp.company)}` : ""}
+                              </p>
+                              {exp.duration || exp.dates || exp.period ? (
+                                <p className="text-xs text-slate-500 mt-0.5">
+                                  {String(exp.duration ?? exp.dates ?? exp.period)}
                                 </p>
-                                {exp.duration || exp.dates || exp.period ? (
-                                  <p className="text-xs text-slate-500 mt-0.5">
-                                    {String(exp.duration ?? exp.dates ?? exp.period)}
-                                  </p>
-                                ) : null}
-                                {exp.description ? (
-                                  <p className="mt-1.5 text-xs leading-relaxed text-slate-600 whitespace-pre-wrap">
-                                    {String(exp.description)}
-                                  </p>
-                                ) : null}
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      ) : null}
-
-                      {education.length > 0 ? (
-                        <div className="space-y-2.5">
-                          <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                            Education
-                          </h4>
-                          <div className="space-y-2">
-                            {education.map((edu, idx) => (
-                              <div
-                                key={idx}
-                                className="rounded-xl border border-slate-200 bg-white p-3.5"
-                              >
-                                <p className="text-sm font-semibold text-slate-900">
-                                  {String(edu.degree ?? edu.program ?? "Degree")}
+                              ) : null}
+                              {exp.description ? (
+                                <p className="mt-1.5 text-xs leading-relaxed text-slate-600 whitespace-pre-wrap">
+                                  {String(exp.description)}
                                 </p>
-                                <p className="text-xs text-slate-600 mt-0.5">
-                                  {String(edu.school ?? edu.institution ?? "")}
-                                  {edu.year || edu.dates ? ` • ${String(edu.year ?? edu.dates)}` : ""}
-                                </p>
-                              </div>
-                            ))}
-                          </div>
+                              ) : null}
+                            </div>
+                          ))}
                         </div>
-                      ) : null}
+                      </div>
+                    ) : null}
 
-                      {(!resume?.pdf_url && !resume?.file_path || !pdfAvailable) &&
+                    {education.length > 0 ? (
+                      <div className="space-y-2.5">
+                        <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                          Education
+                        </h4>
+                        <div className="space-y-2">
+                          {education.map((edu, idx) => (
+                            <div
+                              key={idx}
+                              className="rounded-xl border border-slate-200 bg-white p-3.5"
+                            >
+                              <p className="text-sm font-semibold text-slate-900">
+                                {String(edu.degree ?? edu.program ?? "Degree")}
+                              </p>
+                              <p className="text-xs text-slate-600 mt-0.5">
+                                {String(edu.school ?? edu.institution ?? "")}
+                                {edu.year || edu.dates ? ` • ${String(edu.year ?? edu.dates)}` : ""}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {(!resume?.pdf_url && !resume?.file_path || !pdfAvailable) &&
                       !pdfUnavailableReason &&
                       !summaryText &&
                       skills.length === 0 &&
                       experience.length === 0 &&
                       education.length === 0 ? (
-                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-center">
-                          <h4 className="text-sm font-semibold text-[#1E1B4B]">
-                            Resume PDF Unavailable
-                          </h4>
-                          <p className="mt-1 text-xs text-slate-600">
-                            No PDF or parsed resume content is available for this application.
-                          </p>
-                        </div>
-                      ) : null}
-                    </>
-                  )}
-                </div>
+                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-center">
+                        <h4 className="text-sm font-semibold text-[#1E1B4B]">
+                          Resume PDF Unavailable
+                        </h4>
+                        <p className="mt-1 text-xs text-slate-600">
+                          No PDF or parsed resume content is available for this application.
+                        </p>
+                      </div>
+                    ) : null}
+                  </>
+                )}
               </div>
-            </div>,
-            document.body,
-          )
+            </div>
+          </div>,
+          document.body,
+        )
         : null}
     </section>
   );

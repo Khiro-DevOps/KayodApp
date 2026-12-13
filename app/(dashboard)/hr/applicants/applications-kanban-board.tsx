@@ -37,7 +37,7 @@ import OfferStageBody from "@/components/hr/stage-bodies/OfferStageBody";
 import HiredStageBody from "@/components/hr/stage-bodies/HiredStageBody";
 import RejectedStageBody from "@/components/hr/stage-bodies/RejectedStageBody";
 import AssignTechnicalInterviewModal from "@/components/hr/AssignTechnicalInterviewModal";
-import { ScheduleInterviewDrawer } from "@/app/(dashboard)/hr/interviews/_components/ScheduleInterviewDrawer";
+import { ScheduleInterviewDrawerForm } from "@/app/(dashboard)/hr/interviews/_components/ScheduleInterviewDrawerForm";
 import { getApplicationInterviewsForHub } from "@/app/actions/interviews";
 import { formatPhtDate, formatPhtTime } from "@/lib/interview-date";
 import {
@@ -863,6 +863,9 @@ function ApplicationDrawer({
   currentHrRole = "recruiter",
   hasHrSignatureOnFile = false,
   isOpen,
+  drawerMode,
+  onSetDrawerMode,
+  interviewers,
   onClose,
   onReject,
   onAdvance,
@@ -881,6 +884,9 @@ function ApplicationDrawer({
   currentHrRole?: string;
   hasHrSignatureOnFile?: boolean;
   isOpen: boolean;
+  drawerMode: "details" | "schedule";
+  onSetDrawerMode: (mode: "details" | "schedule") => void;
+  interviewers: Array<{ id: string; name: string }>;
   onClose: () => void;
   onReject: (applicationId: string) => void;
   onAdvance: (applicationId: string) => void;
@@ -986,24 +992,78 @@ function ApplicationDrawer({
         }`}
         aria-hidden={!isOpen}
       >
-      <div className="flex items-center justify-between border-b border-card-border p-6">
-        <button type="button" className="text-outline transition-colors hover:text-on-surface" onClick={onClose} aria-label="Close drawer">
-          <span className="material-symbols-outlined">close</span>
-        </button>
-
-        <div className="flex gap-2">
-          {/* Placeholder for future share/options actions */}
-        </div>
-      </div>
-
-      {application ? (
-        renderStageBody(application)
-      ) : (
-        <div className="flex-1 overflow-y-auto p-6 modern-scrollbar">
-          <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-card-border bg-surface p-6 text-center text-[14px] text-secondary">
-            Select a candidate to inspect their application details.
+      {drawerMode === "schedule" && application ? (
+        <>
+          <div className="flex items-center justify-between gap-3 border-b border-card-border px-5 py-4">
+            <button
+              type="button"
+              onClick={() => onSetDrawerMode("details")}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-[#5B5896] transition-colors hover:bg-slate-100 hover:text-[#1E1B4B]"
+            >
+              <span aria-hidden="true">←</span>
+              <span>Back</span>
+            </button>
+            <div className="min-w-0 flex-1 text-center">
+              <h3 className="truncate text-sm font-bold text-[#1E1B4B]">
+                {stageKey === "technical_interview"
+                  ? "Schedule Technical Interview"
+                  : "Schedule HR Interview"}
+              </h3>
+              <p className="truncate text-[11px] text-slate-500">
+                {getApplicantName(resolveProfile(application))} · {getRoleTitle(application)}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="shrink-0 rounded-lg p-1 text-outline transition-colors hover:bg-slate-100 hover:text-on-surface"
+              onClick={onClose}
+              aria-label="Close drawer"
+            >
+              <span className="material-symbols-outlined">close</span>
+            </button>
           </div>
-        </div>
+
+          <ScheduleInterviewDrawerForm
+            applications={[
+              {
+                id: application.id,
+                candidateName: getApplicantName(resolveProfile(application)),
+                jobTitle: getRoleTitle(application),
+              },
+            ]}
+            interviewers={interviewers}
+            defaultApplicationId={application.id}
+            hideCandidateCard
+            compact
+            onCancel={() => onSetDrawerMode("details")}
+            onSuccess={() => {
+              onInterviewUpdated?.();
+              onSetDrawerMode("details");
+            }}
+          />
+        </>
+      ) : (
+        <>
+          <div className="flex items-center justify-between border-b border-card-border p-6">
+            <button type="button" className="text-outline transition-colors hover:text-on-surface" onClick={onClose} aria-label="Close drawer">
+              <span className="material-symbols-outlined">close</span>
+            </button>
+
+            <div className="flex gap-2">
+              {/* Placeholder for future share/options actions */}
+            </div>
+          </div>
+
+          {application ? (
+            renderStageBody(application)
+          ) : (
+            <div className="flex-1 overflow-y-auto p-6 modern-scrollbar">
+              <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-card-border bg-surface p-6 text-center text-[14px] text-secondary">
+                Select a candidate to inspect their application details.
+              </div>
+            </div>
+          )}
+        </>
       )}
       </aside>
     </>
@@ -1035,10 +1095,7 @@ export default function ApplicationsKanbanBoard({
   const [technicalInterviewMap, setTechnicalInterviewMap] = useState<Record<string, ExtendedInterviewScheduleItem>>({});
   const [scorecardMap, setScorecardMap] = useState<Record<string, TechnicalScorecardRecord>>({});
   const [panelistNameMap, setPanelistNameMap] = useState<Record<string, string>>({});
-  const [scheduleDrawer, setScheduleDrawer] = useState<{
-    isOpen: boolean;
-    application: ApplicationHubCard | null;
-  }>({ isOpen: false, application: null });
+  const [drawerMode, setDrawerMode] = useState<"details" | "schedule">("details");
   const [interviewers, setInterviewers] = useState<Array<{ id: string; name: string }>>([]);
   const [assignModal, setAssignModal] = useState<{
     isOpen: boolean;
@@ -1344,6 +1401,7 @@ export default function ApplicationsKanbanBoard({
 
   const handleSelectApplication = (applicationId: string) => {
     setSelectedApplicationId(applicationId);
+    setDrawerMode("details");
   };
 
   const [sendingOfferIds, setSendingOfferIds] = useState<Set<string>>(() => new Set());
@@ -1491,7 +1549,8 @@ export default function ApplicationsKanbanBoard({
   };
 
   const handleScheduleInterview = (application: ApplicationHubCard) => {
-    setScheduleDrawer({ isOpen: true, application });
+    setSelectedApplicationId(application.id);
+    setDrawerMode("schedule");
   };
 
   useEffect(() => {
@@ -1709,7 +1768,13 @@ export default function ApplicationsKanbanBoard({
         currentHrRole={currentHrRole}
         hasHrSignatureOnFile={hasHrSignatureOnFile}
         isOpen={Boolean(selectedApplication)}
-        onClose={() => setSelectedApplicationId(null)}
+        drawerMode={drawerMode}
+        onSetDrawerMode={setDrawerMode}
+        interviewers={interviewers}
+        onClose={() => {
+          setSelectedApplicationId(null);
+          setDrawerMode("details");
+        }}
         onReject={handleRejectApplication}
         onAdvance={handleAdvanceApplication}
         onOpenFullApplication={handleOpenFullApplication}
@@ -1722,26 +1787,6 @@ export default function ApplicationsKanbanBoard({
           router.refresh();
         }}
       />
-
-      {scheduleDrawer.application ? (
-        <ScheduleInterviewDrawer
-          isOpen={scheduleDrawer.isOpen}
-          onClose={() => {
-            setScheduleDrawer((prev) => ({ ...prev, isOpen: false }));
-            setInterviewRefreshTick((t) => t + 1);
-            router.refresh();
-          }}
-          applications={[
-            {
-              id: scheduleDrawer.application.id,
-              candidateName: getApplicantName(resolveProfile(scheduleDrawer.application)),
-              jobTitle: getRoleTitle(scheduleDrawer.application),
-            },
-          ]}
-          interviewers={interviewers}
-          defaultApplicationId={scheduleDrawer.application.id}
-        />
-      ) : null}
 
       {assignModal.application ? (
         <AssignTechnicalInterviewModal

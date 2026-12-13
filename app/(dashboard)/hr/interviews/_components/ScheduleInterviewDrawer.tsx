@@ -3,6 +3,7 @@
 import { DatePicker } from "@/components/ui/DatePicker";
 
 import React, { useState, useTransition } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
   createInterviewInvite,
@@ -182,7 +183,7 @@ export function ScheduleInterviewDrawer({
     };
   }, [isOpen, candidateMode, applicationId, interviewerId, durationMinutes, touchedStarts]);
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === "undefined") return null;
 
   const handleAddSlot = () => {
     if (slots.length >= 3) return;
@@ -341,17 +342,17 @@ export function ScheduleInterviewDrawer({
     }
   };
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-8 bg-[#1E1B4B]/40 backdrop-blur-sm"
+      className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-[#1E1B4B]/40 backdrop-blur-sm"
       onClick={() => {
         if (!isPending) onClose();
       }}
     >
       <div
-        className="w-full max-w-2xl max-h-[calc(100vh-4rem)] flex flex-col overflow-hidden rounded-[24px] bg-white shadow-2xl"
+        className="w-full max-w-2xl max-h-[calc(100vh-2rem)] flex flex-col overflow-hidden rounded-[24px] bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Fixed Header */}
@@ -859,6 +860,7 @@ export function ScheduleInterviewDrawer({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

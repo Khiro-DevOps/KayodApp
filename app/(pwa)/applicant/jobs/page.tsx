@@ -28,6 +28,7 @@ import JobsFilterBar from "./jobs-filter-bar";
 import { PortalHeroBanner } from "@/components/pwa/PortalHeroBanner";
 import { resolveUserRoutingContext } from "@/lib/offboarding-server";
 import { buildAppliedJobsState } from "@/lib/applicant-jobs";
+import { matchesJobSearch } from "@/lib/job-search";
 
 interface Props {
   searchParams: Promise<{ resume_id?: string; payMin?: string; payMax?: string; location?: string; work_setup?: string; q?: string }>;
@@ -214,7 +215,6 @@ export default async function JobsPage({ searchParams }: Props) {
     console.error("ApplicantJobsPage tenant lookup error:", err);
   }
 
-  const normalizedQuery = searchQuery.toLowerCase();
   const jobsWithCompany = (jobs ?? []).map((rawJob) => {
     const job = rawJob as JobPosting & { created_by?: string | null };
     const tenantRel = Array.isArray(job.tenant) ? job.tenant[0] : job.tenant;
@@ -231,10 +231,15 @@ export default async function JobsPage({ searchParams }: Props) {
   });
   const filteredJobs = jobsWithCompany.filter((job) => {
     if (!filterByPayRange(job, payMin, payMax)) return false;
-    if (!normalizedQuery) return true;
-    const haystack = `${job.title ?? ""} ${job.companyName ?? ""} ${job.description ?? ""} ${job.location ?? ""} ${job.job_category ?? ""}`.toLowerCase();
-    return haystack.includes(normalizedQuery);
+    return matchesJobSearch(job, searchQuery);
   });
+  const hasActiveFilters = Boolean(
+    searchQuery ||
+      payMin !== null ||
+      payMax !== null ||
+      (location && location !== "all") ||
+      work_setup
+  );
   const resumeText = selectedResume ? buildResumeText(selectedResume) : "";
 
   // Fetch candidate application statuses for all jobs shown from canonical table
@@ -425,6 +430,8 @@ export default async function JobsPage({ searchParams }: Props) {
         applicationsMap={applicationsMap}
         isCandidate={isCandidate}
         hasResume={hasResume}
+        searchQuery={searchQuery}
+        hasActiveFilters={hasActiveFilters}
       />
     </div>
   );

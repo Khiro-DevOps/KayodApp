@@ -57,12 +57,12 @@ type RawApplication = {
 };
 
 function mapTopCandidates(apps: RawApplication[], limit = 4): TopCandidateMatch[] {
+  const excludedStatuses = new Set(["rejected", "withdrawn", "hired", "hire_confirmed"]);
   const activeApps = apps.filter(
-    (app) => !["rejected", "withdrawn"].includes(String(app.status ?? "").toLowerCase())
+    (app) => !excludedStatuses.has(String(app.status ?? "").toLowerCase())
   );
-  const source = activeApps.length > 0 ? activeApps : apps;
 
-  return [...source]
+  return [...activeApps]
     .sort((a, b) => {
       const aScore = a.match_score !== null && a.match_score !== undefined ? Number(a.match_score) : -1;
       const bScore = b.match_score !== null && b.match_score !== undefined ? Number(b.match_score) : -1;
