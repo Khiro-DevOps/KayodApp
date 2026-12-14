@@ -18,6 +18,7 @@ import {
 } from "@/lib/offer-status";
 import type { ApplicationHubCard } from "@/app/(dashboard)/hr/applicants/applications-kanban-board";
 import type { InterviewScheduleItem } from "@/components/hr/HRInterviewCardSection";
+import type { TechnicalScorecardRecord } from "@/lib/technical-interviews";
 import AiMinutesCard from "@/components/hr/AiMinutesCard";
 import {
   CandidateHeaderSection,
@@ -26,6 +27,7 @@ import {
   MatchBreakdownSection,
   MetadataGridSection,
   ResumePreviewSection,
+  TechnicalScorecardSummarySection,
 } from "./shared";
 
 export interface OfferStageBodyProps {
@@ -34,6 +36,7 @@ export interface OfferStageBodyProps {
   hasHrSignatureOnFile?: boolean;
   interview?: InterviewScheduleItem | null;
   technicalInterview?: InterviewScheduleItem | null;
+  technicalScorecard?: TechnicalScorecardRecord | null;
   scoreDisplay?: string | null;
   onReject: (applicationId: string) => void;
   onOpenFullApplication: (applicationId: string) => void;
@@ -82,6 +85,7 @@ export default function OfferStageBody({
   hasHrSignatureOnFile = false,
   interview,
   technicalInterview,
+  technicalScorecard,
   scoreDisplay,
   onOpenFullApplication,
 }: OfferStageBodyProps) {
@@ -355,6 +359,7 @@ export default function OfferStageBody({
 
         <MatchBreakdownSection application={application} stageKey="offer" scoreDisplay={scoreDisplay} />
         <InterviewNotesScorecardSection interview={interview} />
+        <TechnicalScorecardSummarySection technicalScorecard={technicalScorecard} />
         <AiMinutesCard
           minutes={interview?.ai_minutes}
           title="HR Interview AI Minutes"

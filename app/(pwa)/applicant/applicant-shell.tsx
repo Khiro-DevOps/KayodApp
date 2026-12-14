@@ -9,6 +9,10 @@ import InterviewReminderListener from "@/components/notifications/interview-remi
 import { NotificationsProvider } from "@/components/shared/NotificationsProvider";
 import { AmbientCanvas } from "@/components/ui/option-b-surfaces";
 import {
+  EMPTY_APPLICANT_SIDEBAR_BADGES,
+  type ApplicantSidebarBadges,
+} from "@/lib/pwa-sidebar-badges";
+import {
   PwaNavLucideIcon,
   PwaShellContext,
   pwaNavBase,
@@ -37,6 +41,7 @@ export interface ApplicantShellProps {
   initialDisplayName: string;
   initialUserInitials: string;
   initialAvatarUrl?: string | null;
+  initialBadges?: ApplicantSidebarBadges;
 }
 
 export default function ApplicantShell({
@@ -45,6 +50,7 @@ export default function ApplicantShell({
   initialDisplayName,
   initialUserInitials,
   initialAvatarUrl = null,
+  initialBadges = EMPTY_APPLICANT_SIDEBAR_BADGES,
 }: ApplicantShellProps) {
   const pathname = usePathname() ?? "";
   const isInterviewRoom = /^\/applicant\/interviews\/[^/]+\/room(?:\/|$)/.test(pathname);
@@ -174,45 +180,78 @@ export default function ApplicantShell({
               </p>
               {APPLICANT_NAV_ITEMS.map((item) => {
                 const isActive = isActiveNavItem(activePathname, item);
+                const badge =
+                  item.href === "/applicant/applications" ? initialBadges.applications : null;
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
                     prefetch={true}
                     onClick={() => setPendingHref(item.href)}
-                    className={`rounded-xl my-0.5 flex items-center gap-3 px-3.5 py-2.5 text-sm transition-colors ${
+                    className={`rounded-xl my-0.5 flex items-center justify-between gap-2 px-3.5 py-2.5 text-sm transition-colors ${
                       isActive
                         ? "bg-[#EDE9F9] text-[#1E1B4B] font-semibold"
                         : "text-slate-600 hover:bg-white/80 hover:text-[#1E1B4B] font-medium"
                     }`}
                   >
-                    <span
-                      className={`material-symbols-outlined text-[20px] ${
-                        isActive ? "text-[#1E1B4B]" : "text-slate-500"
-                      }`}
-                    >
-                      {item.icon}
-                    </span>
-                    <span>{item.label}</span>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span
+                        className={`material-symbols-outlined text-[20px] ${
+                          isActive ? "text-[#1E1B4B]" : "text-slate-500"
+                        }`}
+                      >
+                        {item.icon}
+                      </span>
+                      <span className="truncate">{item.label}</span>
+                    </div>
+                    {badge ? (
+                      <span
+                        className={`hidden md:inline-flex shrink-0 items-center justify-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          isActive
+                            ? "bg-[#1E1B4B] text-white"
+                            : "bg-[#EDE9F9] text-[#1E1B4B]"
+                        }`}
+                      >
+                        {badge}
+                      </span>
+                    ) : null}
                   </Link>
                 );
               })}
             </nav>
 
             <div className="pt-2 border-t border-indigo-100/80 space-y-0.5 shrink-0">
-              <Link
-                href="/applicant/interviews"
-                prefetch={true}
-                onClick={() => setPendingHref("/applicant/interviews")}
-                className={`rounded-xl flex items-center gap-3 px-3.5 py-2.5 text-sm transition-colors ${
-                  activePathname.startsWith("/applicant/interviews")
-                    ? "bg-[#EDE9F9] text-[#1E1B4B] font-semibold"
-                    : "text-slate-600 hover:bg-white/80 hover:text-[#1E1B4B] font-medium"
-                }`}
-              >
-                <span className="material-symbols-outlined text-[20px]">event</span>
-                <span>Interviews</span>
-              </Link>
+              {(() => {
+                const isInterviewsActive = activePathname.startsWith("/applicant/interviews");
+                return (
+                  <Link
+                    href="/applicant/interviews"
+                    prefetch={true}
+                    onClick={() => setPendingHref("/applicant/interviews")}
+                    className={`rounded-xl flex items-center justify-between gap-2 px-3.5 py-2.5 text-sm transition-colors ${
+                      isInterviewsActive
+                        ? "bg-[#EDE9F9] text-[#1E1B4B] font-semibold"
+                        : "text-slate-600 hover:bg-white/80 hover:text-[#1E1B4B] font-medium"
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="material-symbols-outlined text-[20px]">event</span>
+                      <span className="truncate">Interviews</span>
+                    </div>
+                    {initialBadges.interviews ? (
+                      <span
+                        className={`hidden md:inline-flex shrink-0 items-center justify-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          isInterviewsActive
+                            ? "bg-[#1E1B4B] text-white"
+                            : "bg-[#EDE9F9] text-[#1E1B4B]"
+                        }`}
+                      >
+                        {initialBadges.interviews}
+                      </span>
+                    ) : null}
+                  </Link>
+                );
+              })()}
               <Link
                 href="/applicant/notifications"
                 prefetch={true}

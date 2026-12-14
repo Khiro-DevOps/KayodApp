@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { getObjectPathFromPublicUrl, getResumeBucketName } from "@/lib/supabase/storage";
+import { extractResumeStoragePath, getResumeBucketName } from "@/lib/supabase/storage";
 import { isHRRole } from "@/lib/roles";
 
 export async function GET(
@@ -72,22 +72,9 @@ export async function GET(
 
     let signedPdfUrl: string | null = null;
     const bucketName = getResumeBucketName();
-    let storagePath: string | null = resume.file_path?.trim() || null;
-
-    if (!storagePath && resume.pdf_url) {
-      const rawUrl = resume.pdf_url.trim();
-      storagePath = getObjectPathFromPublicUrl(rawUrl, bucketName);
-      if (!storagePath) {
-        const storageMatch = rawUrl.match(
-          new RegExp(`/storage/v1/object/(?:public|sign|authenticated)/${bucketName}/([^?]+)`)
-        );
-        if (storageMatch?.[1]) {
-          storagePath = decodeURIComponent(storageMatch[1]);
-        } else if (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://")) {
-          storagePath = rawUrl.replace(/^\/+/, "");
-        }
-      }
-    }
+    const storagePath =
+      extractResumeStoragePath(resume.file_path, bucketName) ??
+      extractResumeStoragePath(resume.pdf_url, bucketName);
 
     if (storagePath) {
       const { data: signed } = await admin.storage

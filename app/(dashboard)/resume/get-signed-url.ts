@@ -1,7 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
-import { getObjectPathFromPublicUrl, getResumeBucketName } from "@/lib/supabase/storage";
+import { extractResumeStoragePath, getResumeBucketName } from "@/lib/supabase/storage";
 
 export async function getResumeSignedUrl(
   resumeId: string,
@@ -24,13 +24,9 @@ export async function getResumeSignedUrl(
     throw new Error(`Resume not found or access denied: ${fetchError?.message ?? "Unknown error"}`);
   }
 
-  let filePath = resume.pdf_url;
-  if (filePath) {
-    const objectPath = getObjectPathFromPublicUrl(filePath, resumeBucketName);
-    if (objectPath) filePath = objectPath;
-  } else {
-    filePath = `${user.id}/${resumeId}.pdf`;
-  }
+  const filePath =
+    extractResumeStoragePath(resume.pdf_url, resumeBucketName) ??
+    `${user.id}/${resumeId}.pdf`;
 
   const { data, error } = await supabase.storage
     .from(resumeBucketName)

@@ -40,7 +40,7 @@ type ScheduleRecord = {
     match_score: number | null;
     technical_alignment: number | null;
     role_fit: number | null;
-    resume: { id?: string; title?: string | null; pdf_url: string | null } | null;
+    resume: { id?: string; title?: string | null; pdf_url: string | null; file_path?: string | null } | null;
     job: { id?: string; title: string | null; work_setup: string | null; tenant_id?: string | null; created_by?: string | null } | null;
     applicant: Candidate | null;
   } | null;
@@ -90,7 +90,7 @@ export default async function HRInterviewsPage({
         direct_job:job_postings!interview_schedules_job_id_fkey ( id, title, work_setup, tenant_id, created_by ),
         application:job_applications!interview_schedules_application_id_fkey (
           id, applicant_id, match_score, technical_alignment, role_fit,
-          resume:resumes!job_applications_resume_id_fkey ( id, title, pdf_url ),
+          resume:resumes!job_applications_resume_id_fkey ( id, title, pdf_url, file_path ),
           job:job_postings!job_applications_job_id_fkey ( id, title, work_setup, tenant_id, created_by ),
           applicant:profiles!job_applications_applicant_id_fkey ( first_name, last_name, email, avatar_url )
         ),
@@ -170,7 +170,11 @@ export default async function HRInterviewsPage({
       roleFit: application?.role_fit ?? null,
       workSetup: resolvedJob?.work_setup ?? null,
       resumeTitle: application?.resume?.title ?? null,
-      resumeUrl: application?.resume?.pdf_url ?? null,
+      resumeUrl:
+        application?.resume?.id &&
+        (application.resume.pdf_url?.trim() || application.resume.file_path?.trim())
+          ? `/api/resume/${encodeURIComponent(application.resume.id)}/download?inline=1`
+          : null,
       jobCreatedBy: resolvedJob?.created_by ?? null,
       ownerName: resolveOwnerName(teamNamesMap, resolvedJob?.created_by, "full"),
     };

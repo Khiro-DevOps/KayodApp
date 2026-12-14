@@ -242,6 +242,7 @@ export default async function ResumePage() {
           title="Resumes & AI Builder"
           subtitle="You get 3 AI-assisted generations per account and can upload your own PDF resumes directly anytime."
           keepBadgeRightOnMobile
+          allowWrap
           actions={
             <ResumeBuilderModal
               resumes={resumeList}
@@ -251,17 +252,27 @@ export default async function ResumePage() {
             />
           }
         >
-          <div className="grid grid-cols-1 gap-3 sm:max-w-xl sm:grid-cols-3 sm:gap-4">
-            <PortalHeroStatTile label="Saved Resumes" value={`${resumeCount} / 3 Slots`} />
-            <PortalHeroStatTile
-              label="AI Resume Generations"
-              value={`${aiGenerationsUsed} / 3 Used`}
-            />
-            <PortalHeroStatTile
-              label="AI Matching"
-              value={resumeCount > 0 ? "Active & Ready" : "Upload Needed"}
-            />
-          </div>
+            <div className="grid grid-cols-3 gap-2 sm:gap-4">
+              <PortalHeroStatTile
+                className="p-2.5 sm:p-4"
+                label="Saved Resumes"
+                value={<span className="text-sm sm:text-2xl">{resumeCount} / 3 Slots</span>}
+              />
+              <PortalHeroStatTile
+                className="p-2.5 sm:p-4"
+                label="AI Generations"
+                value={<span className="text-sm sm:text-2xl">{aiGenerationsUsed} / 3 Used</span>}
+              />
+              <PortalHeroStatTile
+                className="p-2.5 sm:p-4"
+                label="AI Matching"
+                value={
+                  <span className="text-sm sm:text-2xl">
+                    {resumeCount > 0 ? "Active & Ready" : "Upload Needed"}
+                  </span>
+                }
+              />
+            </div>
         </PortalHeroBanner>
 
         <div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(300px,0.85fr)] items-start min-w-0">
@@ -291,11 +302,10 @@ export default async function ResumePage() {
                 subtitle="Parsed skills & matching signal"
                 action={
                   <span
-                    className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                      resumeCount > 0
+                    className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-bold ${resumeCount > 0
                         ? "bg-[#ECEAF9] text-[#1E1B4B]"
                         : "bg-amber-50 text-amber-800 border border-amber-200"
-                    }`}
+                      }`}
                   >
                     {resumeCount > 0 ? (
                       <>

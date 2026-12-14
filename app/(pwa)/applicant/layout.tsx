@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 
 import { getCachedProfile, getCachedRoutingContext, getCachedUser } from "@/lib/supabase/server";
+import { getAdminClient } from "@/lib/supabase/admin";
+import { computeApplicantSidebarBadges } from "@/lib/pwa-sidebar-badges";
 
 import ApplicantShell from "./applicant-shell";
 
@@ -17,9 +19,11 @@ export default async function ApplicantLayout({
 
   const rawMetadata = ((user as { raw_user_meta_data?: Record<string, unknown> }).raw_user_meta_data ?? {}) as Record<string, unknown>;
   const authRole = (user.user_metadata?.role ?? rawMetadata.role) as string | undefined;
-  const [profile, routing] = await Promise.all([
+  const admin = getAdminClient();
+  const [profile, routing, initialBadges] = await Promise.all([
     getCachedProfile(user.id),
     getCachedRoutingContext(user.id, authRole),
+    computeApplicantSidebarBadges({ client: admin, userId: user.id }),
   ]);
 
   const role = routing.role;
@@ -50,6 +54,7 @@ export default async function ApplicantLayout({
       initialDisplayName={displayName}
       initialUserInitials={userInitials}
       initialAvatarUrl={profile?.avatar_url ?? null}
+      initialBadges={initialBadges}
     >
       {children}
     </ApplicantShell>

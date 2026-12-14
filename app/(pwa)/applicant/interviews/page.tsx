@@ -359,7 +359,11 @@ export default async function ApplicantInterviewsPage({ searchParams }: { search
             {Object.entries(groupedSchedules).map(([group, interviews]) => (
               <section key={group} className="space-y-3">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">{group}</h3>
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div
+                  className={`grid grid-cols-1 gap-4 ${
+                    view !== "history" && interviews.length > 1 ? "lg:grid-cols-2" : ""
+                  }`}
+                >
                   {interviews.map((interview) => (
                     <SlotBookingCard key={interview.id} interview={interview} />
                   ))}

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { getObjectPathFromPublicUrl, getResumeBucketName } from "@/lib/supabase/storage";
+import { extractResumeStoragePath, getResumeBucketName } from "@/lib/supabase/storage";
 import { effectiveRole, isHRRole } from "@/lib/roles";
 import { stampKayodPdfWatermark } from "@/lib/kayod-resume-pdf";
 
@@ -23,7 +23,7 @@ export async function GET(
     const admin = getAdminClient();
     const { data: resume, error } = await admin
       .from("resumes")
-      .select("id, candidate_id, title, pdf_url, input_data, generated_content, gemini_model")
+      .select("id, candidate_id, title, pdf_url, file_path, input_data, generated_content, gemini_model")
       .eq("id", resumeId)
       .maybeSingle();
 
@@ -66,23 +66,13 @@ export async function GET(
       }
     }
 
-    if (!resume.pdf_url) {
+    const rawSource = resume.file_path?.trim() || resume.pdf_url?.trim() || "";
+    if (!rawSource) {
       return NextResponse.json({ error: "No PDF file associated with this resume" }, { status: 404 });
     }
 
     const bucketName = getResumeBucketName();
-    const rawPath = resume.pdf_url.trim();
-    let objectPath = getObjectPathFromPublicUrl(rawPath, bucketName);
-    if (!objectPath) {
-      const storageMatch = rawPath.match(
-        new RegExp(`/storage/v1/object/(?:public|sign|authenticated)/${bucketName}/([^?]+)`)
-      );
-      if (storageMatch?.[1]) {
-        objectPath = decodeURIComponent(storageMatch[1]);
-      } else if (!rawPath.startsWith("http://") && !rawPath.startsWith("https://")) {
-        objectPath = rawPath.replace(/^\/+/, "");
-      }
-    }
+    const objectPath = extractResumeStoragePath(rawSource, bucketName);
     if (!objectPath) {
       return NextResponse.json({ error: "Invalid resume storage path" }, { status: 400 });
     }

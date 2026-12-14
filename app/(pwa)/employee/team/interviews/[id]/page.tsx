@@ -21,7 +21,7 @@ function SupervisorRoomUnavailable({
   message: string;
 }) {
   return (
-    <div className="flex min-h-[calc(100vh-4rem)] items-center justify-center bg-[#F7F5F0] px-4 py-10">
+    <div className="flex min-h-dvh items-center justify-center bg-gradient-to-br from-[#F7F6FC] via-[#EFEBF9] to-[#E6E2F8] px-4 py-10">
       <div className="mx-auto w-full max-w-md space-y-4 rounded-3xl border border-slate-200/80 bg-white p-8 text-center shadow-sm">
         <h1 className="text-xl font-bold text-[#1C1A4E]">{title}</h1>
         <p className="text-sm text-slate-600">{message}</p>

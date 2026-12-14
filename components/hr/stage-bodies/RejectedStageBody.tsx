@@ -2,6 +2,7 @@
 
 import type { ApplicationHubCard } from "@/app/(dashboard)/hr/applicants/applications-kanban-board";
 import type { InterviewScheduleItem } from "@/components/hr/HRInterviewCardSection";
+import type { TechnicalScorecardRecord } from "@/lib/technical-interviews";
 import {
   CandidateHeaderSection,
   CoverLetterSection,
@@ -9,11 +10,13 @@ import {
   MatchBreakdownSection,
   MetadataGridSection,
   ResumePreviewSection,
+  TechnicalScorecardSummarySection,
 } from "./shared";
 
 export interface RejectedStageBodyProps {
   application: ApplicationHubCard;
   interview?: InterviewScheduleItem | null;
+  technicalScorecard?: TechnicalScorecardRecord | null;
   scoreDisplay?: string | null;
   onOpenFullApplication: (applicationId: string) => void;
 }
@@ -21,6 +24,7 @@ export interface RejectedStageBodyProps {
 export default function RejectedStageBody({
   application,
   interview,
+  technicalScorecard,
   scoreDisplay,
   onOpenFullApplication,
 }: RejectedStageBodyProps) {
@@ -30,6 +34,7 @@ export default function RejectedStageBody({
         <CandidateHeaderSection application={application} stageKey="closed" scoreDisplay={scoreDisplay} />
         <MatchBreakdownSection application={application} stageKey="closed" scoreDisplay={scoreDisplay} />
         <InterviewNotesScorecardSection interview={interview} />
+        <TechnicalScorecardSummarySection technicalScorecard={technicalScorecard} />
         <MetadataGridSection application={application} />
         <ResumePreviewSection application={application} onOpenFullApplication={onOpenFullApplication} />
         <CoverLetterSection application={application} />

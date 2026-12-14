@@ -519,7 +519,7 @@ function ApplicationCard({
           onSelect(application.id);
         }
       }}
-      className="flex h-[132px] shrink-0 cursor-pointer flex-col justify-between rounded-[18px] border border-[#1E1B4B]/[0.08] bg-white p-3.5 shadow-xs transition-all duration-150 hover:border-[#1E1B4B]/30 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-[#1E1B4B]/20"
+      className="flex min-h-[138px] shrink-0 cursor-pointer flex-col justify-between gap-2.5 rounded-lg border border-slate-200 bg-white p-3.5 shadow-xs transition-all duration-150 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-[#1E1B4B]/20"
       onClick={() => onSelect(application.id)}
     >
       {/* Row 1: Candidate Name + Match Score / Walk-In Pill */}
@@ -564,12 +564,19 @@ function ApplicationCard({
           : ""}
       </p>
 
-      {/* Row 3: Footer — Real Sub-Status Pill + Date / Action Trigger */}
-      <div className="flex items-center justify-between gap-2 pt-0.5">
+      {/* Row 3: Real Sub-Status Pill (untruncated) */}
+      <div className="flex items-center">
         <span
-          className={`inline-flex max-w-[168px] truncate whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold capitalize ${subStatusMeta.cls}`}
+          className={`inline-flex shrink-0 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold capitalize ${subStatusMeta.cls}`}
         >
           {subStatusMeta.label}
+        </span>
+      </div>
+
+      {/* Row 4: Footer — Timestamp + Primary Action Trigger */}
+      <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2">
+        <span className="text-[11px] font-medium text-slate-400">
+          {formatApplicationTime(application.submitted_at)}
         </span>
 
         <button
@@ -591,9 +598,9 @@ function ApplicationCard({
             }
           }}
           disabled={isSendingOffer}
-          className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-[#5B5896] hover:text-[#1E1B4B] transition-colors disabled:opacity-50"
+          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-semibold text-[#1E1B4B] transition-colors hover:bg-[#1E1B4B]/10 disabled:opacity-50"
         >
-          {formatApplicationTime(application.submitted_at)} · {actionLabel.split(" ")[0]} →
+          {actionLabel.split(" ")[0]} →
         </button>
       </div>
     </article>
@@ -649,14 +656,24 @@ function PipelineColumn({
         )
       : [];
 
+  const stageAccent = {
+    new_screening: { borderTop: "border-t-slate-400", dot: "bg-slate-400" },
+    hr_interview: { borderTop: "border-t-amber-500", dot: "bg-amber-500" },
+    technical_interview: { borderTop: "border-t-[#1E1B4B]", dot: "bg-[#1E1B4B]" },
+    offer: { borderTop: "border-t-emerald-500", dot: "bg-emerald-500" },
+    hired: { borderTop: "border-t-emerald-600", dot: "bg-emerald-600" },
+    closed: { borderTop: "border-t-rose-400", dot: "bg-rose-400" },
+    other: { borderTop: "border-t-slate-400", dot: "bg-slate-400" },
+  }[stage.key];
+
   return (
-    <WorkspaceCard
-      variant="glass"
-      className="flex min-h-0 max-h-[calc(100vh-280px)] flex-col p-3.5 min-w-[265px] flex-1"
+    <div
+      className={`flex min-h-0 max-h-[calc(100vh-280px)] min-w-[276px] flex-1 flex-col rounded-xl border border-slate-200/80 border-t-[3px] ${stageAccent.borderTop} bg-[#F1F5F9] p-3`}
     >
-      <div className="mb-3 flex items-center justify-between gap-2 px-1 relative">
+      <div className="mb-2 flex items-center justify-between gap-2 px-1 relative">
         <div className="flex items-center gap-2">
-          <span className="text-sm font-bold text-text-main">{stage.label}</span>
+          <span className={`h-2 w-2 shrink-0 rounded-full ${stageAccent.dot}`} />
+          <span className="text-sm font-bold text-slate-900">{stage.label}</span>
           <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${stage.badgeClassName}`}>
             {applications.length}
           </span>
@@ -714,14 +731,11 @@ function PipelineColumn({
 
       <p className="mb-3 px-1 text-xs text-text-muted">{stage.description}</p>
 
-      <div className="flex flex-1 min-h-0 flex-col space-y-3 overflow-y-auto pr-1 modern-scrollbar">
+      <div className="flex flex-1 min-h-0 flex-col space-y-2.5 overflow-y-auto pr-1 kanban-scrollbar">
         {applications.length === 0 ? (
-          <WorkspaceCard
-            variant="inset"
-            className="flex h-[132px] shrink-0 items-center justify-center border-dashed px-4 text-center text-xs text-text-muted"
-          >
+          <div className="flex h-[132px] shrink-0 items-center justify-center rounded-lg border border-dashed border-slate-300/80 bg-white/50 px-4 text-center text-xs text-slate-500">
             No candidates yet
-          </WorkspaceCard>
+          </div>
         ) : (
           applications.map((application) => {
             const techIv = technicalInterviewMap[application.id];
@@ -752,7 +766,7 @@ function PipelineColumn({
           })
         )}
       </div>
-    </WorkspaceCard>
+    </div>
   );
 }
 
@@ -948,6 +962,7 @@ function ApplicationDrawer({
             hasHrSignatureOnFile={hasHrSignatureOnFile}
             interview={interview}
             technicalInterview={technicalInterview}
+            technicalScorecard={technicalScorecard}
             scoreDisplay={scoreDisplay}
             onReject={onReject}
             onOpenFullApplication={onOpenFullApplication}
@@ -958,6 +973,7 @@ function ApplicationDrawer({
           <HiredStageBody
             application={app}
             interview={interview}
+            technicalScorecard={technicalScorecard}
             scoreDisplay={scoreDisplay}
             onViewEmployee={onViewEmployee}
             onOpenFullApplication={onOpenFullApplication}
@@ -970,6 +986,7 @@ function ApplicationDrawer({
           <RejectedStageBody
             application={app}
             interview={interview}
+            technicalScorecard={technicalScorecard}
             scoreDisplay={scoreDisplay}
             onOpenFullApplication={onOpenFullApplication}
           />
@@ -1721,31 +1738,37 @@ export default function ApplicationsKanbanBoard({
     <div className="relative flex h-full w-full flex-1 min-h-0 min-w-0 overflow-hidden">
       <div className="flex h-full w-full flex-1 min-h-0 flex-col gap-4">
         {/* Active pipeline columns */}
-        <div className="flex items-start gap-4 overflow-x-auto pb-3 w-full modern-scrollbar">
-          {ACTIVE_STAGES.map((stage) => (
-            <PipelineColumn
-              key={stage.key}
-              stage={stage}
-              applications={stageColumns[stage.key]}
-              showJobSubtitle={showJobSubtitle}
-              currentHrRole={currentHrRole}
-              interviewMap={interviewMap}
-              technicalInterviewMap={technicalInterviewMap}
-              scorecardMap={scorecardMap}
-              panelistNameMap={panelistNameMap}
-              sendingOfferIds={sendingOfferIds}
-              bulkSendingOffers={bulkSendingOffers}
-              onSelect={handleSelectApplication}
-              onPrimaryAction={handlePrimaryAction}
-              onSchedule={handleScheduleInterview}
-              onOverrideTechnical={handleOpenOverrideTechnical}
-              onCustomizeOffer={handleCustomizeOffer}
-              onBulkSendOffers={handleBulkSendOffers}
-              onCountersignHire={handleCountersignHire}
-              onExtendOffer={handleExtendOffer}
-              onWithdrawOffer={handleWithdrawOffer}
-            />
-          ))}
+        <div className="relative w-full">
+          <div className="flex items-start gap-4 overflow-x-auto pb-3 w-full kanban-scrollbar pr-6">
+            {ACTIVE_STAGES.map((stage) => (
+              <PipelineColumn
+                key={stage.key}
+                stage={stage}
+                applications={stageColumns[stage.key]}
+                showJobSubtitle={showJobSubtitle}
+                currentHrRole={currentHrRole}
+                interviewMap={interviewMap}
+                technicalInterviewMap={technicalInterviewMap}
+                scorecardMap={scorecardMap}
+                panelistNameMap={panelistNameMap}
+                sendingOfferIds={sendingOfferIds}
+                bulkSendingOffers={bulkSendingOffers}
+                onSelect={handleSelectApplication}
+                onPrimaryAction={handlePrimaryAction}
+                onSchedule={handleScheduleInterview}
+                onOverrideTechnical={handleOpenOverrideTechnical}
+                onCustomizeOffer={handleCustomizeOffer}
+                onBulkSendOffers={handleBulkSendOffers}
+                onCountersignHire={handleCountersignHire}
+                onExtendOffer={handleExtendOffer}
+                onWithdrawOffer={handleWithdrawOffer}
+              />
+            ))}
+          </div>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-[#F8FAFC] to-transparent"
+          />
         </div>
 
         {/* Collapsed "Closed" section for rejected + withdrawn */}

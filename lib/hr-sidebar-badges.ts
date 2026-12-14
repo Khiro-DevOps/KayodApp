@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getStatusesForStage } from "@/lib/application-stages";
 import { getHrJobScope } from "@/lib/hr-job-scope";
+import { getRoomAccess } from "@/lib/interview-room-access";
 import { canHr, type HrSubRole } from "@/lib/rbac/permissions";
 
 export interface HrSidebarBadges {
@@ -40,14 +41,16 @@ function toBadge(count: number | null | undefined): string | null {
   return count && count > 0 ? String(count) : null;
 }
 
-function getPhtTodayStartIso(): string {
+function getPhtTodayBoundsIso(): { startIso: string; endIso: string } {
   const phtDate = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Manila",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
   }).format(new Date());
-  return new Date(`${phtDate}T00:00:00+08:00`).toISOString();
+  const start = new Date(`${phtDate}T00:00:00+08:00`);
+  const end = new Date(start.getTime() + 24 * 60 * 60_000);
+  return { startIso: start.toISOString(), endIso: end.toISOString() };
 }
 
 export async function computeHrSidebarBadges(params: {
@@ -83,7 +86,7 @@ export async function computeHrSidebarBadges(params: {
   const scopedJobIds = (jobsRes.data ?? []).map((j: { id: string }) => j.id).filter(Boolean);
   const tenantEmpIds = (empRes.data ?? []).map((e: { id: string }) => e.id).filter(Boolean);
 
-  const phtTodayStartIso = getPhtTodayStartIso();
+  const phtTodayBounds = getPhtTodayBoundsIso();
 
   const [
     applicantsRes,
@@ -107,15 +110,16 @@ export async function computeHrSidebarBadges(params: {
           .in("status", getStatusesForStage("new_screening"))
       : Promise.resolve({ count: 0 }),
 
-    // 2. Interviews (upcoming active from PHT today onward)
+    // 2. Interviews (active interviews scheduled for today in PHT, excluding ended sessions)
     canInterviews
       ? client
           .from("interview_schedules")
           .select(
-            "id, tenant_id, interviewer_id, direct_job:job_postings!interview_schedules_job_id_fkey(tenant_id), application:job_applications!interview_schedules_application_id_fkey(job:job_postings!job_applications_job_id_fkey(tenant_id))"
+            "id, tenant_id, interviewer_id, scheduled_at, duration_minutes, status, meeting_type, direct_job:job_postings!interview_schedules_job_id_fkey(tenant_id), application:job_applications!interview_schedules_application_id_fkey(job:job_postings!job_applications_job_id_fkey(tenant_id))"
           )
-          .in("status", ["scheduled", "confirmed", "in_progress"])
-          .gte("scheduled_at", phtTodayStartIso)
+          .in("status", ["scheduled", "confirmed", "in_progress", "rescheduled"])
+          .gte("scheduled_at", phtTodayBounds.startIso)
+          .lt("scheduled_at", phtTodayBounds.endIso)
       : Promise.resolve({ data: [], error: null }),
 
     // 3. Schedule (Pending Leave Requests)
@@ -206,18 +210,32 @@ export async function computeHrSidebarBadges(params: {
       : Promise.resolve({ count: 0 }),
   ]);
 
-  // Compute Interviews count
+  // Compute Interviews count (today only, excluding ended sessions)
   let interviewsCount = 0;
   if (canInterviews && !interviewsRes.error && interviewsRes.data) {
     interviewsCount = interviewsRes.data.filter((row: {
       tenant_id?: string | null;
       interviewer_id?: string | null;
+      scheduled_at?: string | null;
+      duration_minutes?: number | null;
+      status?: string | null;
+      meeting_type?: string | null;
       direct_job?: { tenant_id?: string | null } | Array<{ tenant_id?: string | null }> | null;
       application?:
         | { job?: { tenant_id?: string | null } | Array<{ tenant_id?: string | null }> | null }
         | Array<{ job?: { tenant_id?: string | null } | Array<{ tenant_id?: string | null }> | null }>
         | null;
     }) => {
+      const access = getRoomAccess({
+        scheduled_at: row.scheduled_at,
+        duration_minutes: row.duration_minutes,
+        status: row.status,
+        meeting_type: "online",
+      });
+      if (access.state === "ended" || access.state === "closed") {
+        return false;
+      }
+
       const directJob = Array.isArray(row.direct_job) ? row.direct_job[0] : row.direct_job;
       const app = Array.isArray(row.application) ? row.application[0] : row.application;
       const appJob = Array.isArray(app?.job) ? app?.job[0] : app?.job;

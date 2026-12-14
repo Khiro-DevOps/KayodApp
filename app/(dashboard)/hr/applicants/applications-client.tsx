@@ -433,7 +433,7 @@ export function ApplicationsHubClient({
       />
 
       {/* Single-Row Job Selector Bar */}
-      <div className="flex flex-col gap-2.5 rounded-2xl border border-indigo-100/80 bg-white/80 px-3.5 py-2.5 shadow-[0_8px_30px_rgb(30,27,75,0.04)] backdrop-blur-md sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-2.5 overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden rounded-2xl border border-slate-200/80 bg-white/90 px-3.5 py-2.5 shadow-xs backdrop-blur-md sm:flex-row sm:items-center sm:justify-between">
         {scopedJobs.length === 0 ? (
           <div className="px-1 py-1 text-xs text-text-muted">
             {scope === "mine"
@@ -519,8 +519,8 @@ export function ApplicationsHubClient({
         )}
       </div>
 
-      {/* Kanban Board (directly on #F5F6FB canvas) */}
-      <div className="flex-1 min-h-[500px] w-full min-w-0">
+      {/* Kanban Board (on #F8FAFC canvas) */}
+      <div className="flex-1 min-h-[500px] w-full min-w-0 rounded-2xl bg-[#F8FAFC] p-3 sm:p-4 border border-slate-200/70">
         <ApplicationsKanbanBoard
           applications={selectedApplications}
           currentCompanyId={currentCompanyId}

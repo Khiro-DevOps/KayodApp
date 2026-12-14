@@ -2,6 +2,7 @@
 
 import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
+import { CheckCircle2, FileText, UploadCloud, X } from "lucide-react";
 
 interface ResumeUploadClientProps {
   resumeCount?: number;
@@ -59,6 +60,7 @@ export default function ResumeUploadClient({
       }
 
       if (fileInputRef.current) fileInputRef.current.value = "";
+      setSelectedFileName("");
       setSuccess(true);
       router.refresh();
     } catch {
@@ -72,7 +74,12 @@ export default function ResumeUploadClient({
     setSelectedFileName(e.target.files?.[0]?.name ?? "");
   }
 
-  function handleDrop(e: React.DragEvent<HTMLLabelElement>) {
+  function clearSelectedFile() {
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    setSelectedFileName("");
+  }
+
+  function handleDrop(e: React.DragEvent<HTMLDivElement>) {
     e.preventDefault();
     if (isLimitReached) return;
     const file = e.dataTransfer.files[0];
@@ -93,20 +100,48 @@ export default function ResumeUploadClient({
       )}
 
       <form onSubmit={handleUpload} className="space-y-3">
-        <label
-          htmlFor="resume-upload"
+        <div
           onDragOver={(event) => event.preventDefault()}
           onDrop={handleDrop}
-          className={`flex min-h-36 flex-col items-center justify-center rounded-xl border border-dashed border-border bg-surface-bg px-4 py-5 text-center transition-colors ${
+          className={`flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#1E1B4B]/20 bg-[#F8F9FC] px-4 py-6 text-center transition-colors ${
             isLimitReached
               ? "cursor-not-allowed opacity-60"
-              : "cursor-pointer hover:border-primary hover:bg-primary-light/30"
+              : "hover:border-[#1E1B4B]/40 hover:bg-[#EDE9F9]/30"
           }`}
         >
-          <span className="material-symbols-outlined text-3xl text-primary">upload_file</span>
-          <span className="mt-2 text-sm font-medium text-text-primary">Drag and drop your file here</span>
-          <span className="mt-1 text-xs text-text-secondary">PDF, DOC, DOCX, or TXT (max 5MB)</span>
-          <span className="mt-3 rounded-lg bg-primary px-3 py-2 text-xs font-medium text-white">Browse Files</span>
+          <label
+            htmlFor="resume-upload"
+            className={`inline-flex items-center gap-2 rounded-xl border border-[#1E1B4B]/15 bg-white px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-[#1E1B4B] shadow-2xs transition-colors ${
+              isLimitReached
+                ? "cursor-not-allowed"
+                : "cursor-pointer hover:border-[#1E1B4B]/35 hover:bg-[#EDE9F9]/50"
+            }`}
+          >
+            <UploadCloud className="h-4 w-4 text-[#1E1B4B]" />
+            <span>Browse File to Upload</span>
+          </label>
+          <span className="mt-2 text-[11px] text-slate-500">
+            Drag &amp; drop or browse · PDF, DOC, DOCX, or TXT (max 5MB)
+          </span>
+
+          {selectedFileName && (
+            <div className="mt-4 flex max-w-full flex-wrap items-center justify-center gap-2">
+              <span className="text-xs font-medium text-slate-500">Selected:</span>
+              <div className="inline-flex max-w-full items-center gap-2 rounded-lg border border-indigo-200 bg-[#EDE9F9] px-3 py-1.5 text-xs font-semibold text-[#1E1B4B]">
+                <FileText className="h-3.5 w-3.5 shrink-0 text-[#1E1B4B]" />
+                <span className="max-w-[200px] truncate">{selectedFileName}</span>
+                <button
+                  type="button"
+                  aria-label="Remove selected file"
+                  onClick={clearSelectedFile}
+                  className="rounded p-0.5 text-[#1E1B4B]/70 transition-colors hover:bg-[#1E1B4B]/10 hover:text-[#1E1B4B]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+
           <input
             id="resume-upload"
             ref={fileInputRef}
@@ -116,9 +151,7 @@ export default function ResumeUploadClient({
             onChange={handleFileChange}
             className="sr-only"
           />
-        </label>
-
-        {selectedFileName && <p className="truncate text-xs text-text-secondary">Selected: {selectedFileName}</p>}
+        </div>
 
         <div
           role="radiogroup"
@@ -208,9 +241,10 @@ export default function ResumeUploadClient({
 
         {error && <p className="text-xs text-danger">{error}</p>}
         {success && (
-          <p className="text-xs text-green-600">
-            ✅ Resume uploaded successfully!
-          </p>
+          <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            <span>Resume uploaded successfully!</span>
+          </div>
         )}
 
         <button

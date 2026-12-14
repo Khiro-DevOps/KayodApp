@@ -87,7 +87,13 @@ interface SupervisorTechnicalInterviewsCardProps {
   onOpenInterviewsTab?: () => void;
 }
 
-function InterviewCardItem({ item }: { item: SupervisorTechnicalInterviewItem }) {
+function InterviewCardItem({
+  item,
+  isArchived = false,
+}: {
+  item: SupervisorTechnicalInterviewItem;
+  isArchived?: boolean;
+}) {
   const router = useRouter();
   const defaultThreeDaySlot = getDefaultThreeWorkingDaysSlot();
   const [slotInput, setSlotInput] = useState<string>(
@@ -120,7 +126,7 @@ function InterviewCardItem({ item }: { item: SupervisorTechnicalInterviewItem })
   });
 
   const [showScorecardForm, setShowScorecardForm] = useState<boolean>(
-    Boolean(item.scorecard) || item.status === "scheduled"
+    isArchived ? false : Boolean(item.scorecard) || item.status === "scheduled"
   );
   const [scores, setScores] = useState({
     technical_depth: item.scorecard?.technical_depth ?? 4,
@@ -859,9 +865,9 @@ export default function SupervisorTechnicalInterviewsCard({
           </button>
 
           {showArchived ? (
-            <div className="space-y-4">
+            <div className="space-y-3">
               {archivedItems.map((item) => (
-                <InterviewCardItem key={item.id} item={item} />
+                <InterviewCardItem key={item.id} item={item} isArchived />
               ))}
             </div>
           ) : null}

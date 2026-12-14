@@ -8,6 +8,7 @@ import {
 } from "@/lib/pre-employment-actions";
 import type { OnboardingDocumentStatus } from "@/lib/types";
 import type { InterviewScheduleItem } from "@/components/hr/HRInterviewCardSection";
+import type { TechnicalScorecardRecord } from "@/lib/technical-interviews";
 import {
   CandidateHeaderSection,
   CoverLetterSection,
@@ -15,6 +16,7 @@ import {
   MatchBreakdownSection,
   MetadataGridSection,
   ResumePreviewSection,
+  TechnicalScorecardSummarySection,
   formatApplicationTime,
   getRoleTitle,
   resolveProfile,
@@ -30,6 +32,7 @@ const STATUS_BADGE_CLASSES: Record<OnboardingDocumentStatus, string> = {
 export interface HiredStageBodyProps {
   application: ApplicationHubCard;
   interview?: InterviewScheduleItem | null;
+  technicalScorecard?: TechnicalScorecardRecord | null;
   scoreDisplay?: string | null;
   onViewEmployee: (application: ApplicationHubCard) => void;
   onOpenFullApplication: (applicationId: string) => void;
@@ -38,6 +41,7 @@ export interface HiredStageBodyProps {
 export default function HiredStageBody({
   application,
   interview,
+  technicalScorecard,
   scoreDisplay,
   onViewEmployee,
   onOpenFullApplication,
@@ -168,6 +172,7 @@ export default function HiredStageBody({
 
         <MatchBreakdownSection application={application} stageKey="hired" scoreDisplay={scoreDisplay} />
         <InterviewNotesScorecardSection interview={interview} />
+        <TechnicalScorecardSummarySection technicalScorecard={technicalScorecard} />
         <MetadataGridSection application={application} />
         <ResumePreviewSection application={application} onOpenFullApplication={onOpenFullApplication} />
         <CoverLetterSection application={application} />

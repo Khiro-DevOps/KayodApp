@@ -5,6 +5,10 @@ import { getAdminClient } from "@/lib/supabase/admin";
 import { effectiveRole } from "@/lib/roles";
 import { normalizeJobLevel } from "@/lib/workforce-hierarchy";
 import { enforceEffectiveSeparationIfDue } from "@/lib/offboarding-server";
+import {
+  computeEmployeeSidebarBadges,
+  EMPTY_EMPLOYEE_SIDEBAR_BADGES,
+} from "@/lib/pwa-sidebar-badges";
 
 import PwaShell from "@/components/layout/pwa-shell";
 
@@ -101,6 +105,7 @@ export default async function EmployeeLayout({
 
   let companyName: string | null = null;
   let showMyTeamNav = false;
+  let sidebarBadges = EMPTY_EMPLOYEE_SIDEBAR_BADGES;
   const isSeparated = myEmployee?.employment_status === "separated";
   try {
     const admin = getAdminClient();
@@ -139,9 +144,19 @@ export default async function EmployeeLayout({
     companyName = tenantRes.data?.name?.trim() || null;
     showMyTeamNav =
       isLeadOrAbove || (reportsRes.count ?? 0) > 0 || (interviewsRes.count ?? 0) > 0;
+
+    sidebarBadges = await computeEmployeeSidebarBadges({
+      client: admin,
+      userId: user.id,
+      employeeId: myEmployee?.id,
+      tenantId,
+      showMyTeamNav,
+      isSeparated: isSeparated || allowSeparatedReadOnly,
+    });
   } catch {
     companyName = null;
     showMyTeamNav = false;
+    sidebarBadges = EMPTY_EMPLOYEE_SIDEBAR_BADGES;
   }
 
   const navItems = isSeparated || allowSeparatedReadOnly
@@ -152,10 +167,10 @@ export default async function EmployeeLayout({
       ]
     : [
         { label: "Home", href: "/employee/dashboard", icon: "home" },
-        { label: "Schedule", href: "/employee/schedule", icon: "calendar_today" },
-        { label: "Leaves", href: "/employee/leaves", icon: "event_note" },
+        { label: "Schedule", href: "/employee/schedule", icon: "calendar_today", badge: sidebarBadges.schedule ?? undefined },
+        { label: "Leaves", href: "/employee/leaves", icon: "event_note", badge: sidebarBadges.leaves ?? undefined },
         ...(showMyTeamNav
-          ? [{ label: "My Team", href: "/employee/team", icon: "groups" }]
+          ? [{ label: "My Team", href: "/employee/team", icon: "groups", badge: sidebarBadges.team ?? undefined }]
           : []),
         { label: "Payslips", href: "/employee/payslips", icon: "payments" },
         { label: "Profile", href: "/employee/profile", icon: "person" },
@@ -172,6 +187,10 @@ export default async function EmployeeLayout({
       config={{
         label: "Employee Portal",
         navItems,
+        bottomBadges: {
+          onboarding: sidebarBadges.onboarding,
+          notices: sidebarBadges.notices,
+        },
       }}
     >
       {children}

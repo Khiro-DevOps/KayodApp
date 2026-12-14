@@ -8,6 +8,8 @@ import {
   acceptProposalSlotAction,
   requestScheduleChangeAction,
 } from "@/app/actions/interview-negotiation";
+import JoinInterviewButton from "@/components/interviews/JoinInterviewButton";
+import { getRoomAccess } from "@/lib/interview-room-access";
 import { formatPhtDate, formatPhtTime } from "@/lib/interview-date";
 import {
   type InterviewModality,
@@ -185,24 +187,58 @@ function SingleNegotiationCard({
         </div>
       ) : null}
 
-      {schedule.negotiationStatus === "CONFIRMED" && (schedule.confirmedSlot || schedule.scheduledAt) ? (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs text-emerald-900 space-y-1">
-          <p className="flex items-center gap-1.5 font-bold">
-            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-            <span>
-              Confirmed: {formatPhtDate(schedule.confirmedSlot ?? schedule.scheduledAt)} ·{" "}
-              {formatPhtTime(schedule.confirmedSlot ?? schedule.scheduledAt)} PHT ({schedule.durationMinutes} mins)
-            </span>
-          </p>
-          {schedule.modality === "ONLINE" ? (
-            <p className="text-emerald-800">
-              Online video room will open 10 minutes before your scheduled time.
-            </p>
-          ) : (
-            <p className="text-emerald-800">Onsite interview at the company office.</p>
-          )}
-        </div>
-      ) : null}
+      {schedule.negotiationStatus === "CONFIRMED" && (schedule.confirmedSlot || schedule.scheduledAt) ? (() => {
+        const confirmedAt = schedule.confirmedSlot ?? schedule.scheduledAt;
+        const isOnline = schedule.modality === "ONLINE";
+        const roomAccess = isOnline
+          ? getRoomAccess({
+              scheduled_at: confirmedAt,
+              duration_minutes: schedule.durationMinutes,
+              status: "confirmed",
+              meeting_type: "online",
+            })
+          : null;
+        const isRoomOpen = roomAccess?.state === "open";
+
+        return (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs text-emerald-900 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="flex items-center gap-1.5 font-bold">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                <span>
+                  Confirmed: {formatPhtDate(confirmedAt)} ·{" "}
+                  {formatPhtTime(confirmedAt)} PHT ({schedule.durationMinutes} mins)
+                </span>
+              </p>
+              {isRoomOpen ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
+                  Room Live
+                </span>
+              ) : null}
+            </div>
+            {isOnline ? (
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <p className="text-emerald-800">
+                  {isRoomOpen
+                    ? "Your interview room is active. You can join or rejoin anytime until the interviewer completes the session."
+                    : "Online video room will open 10 minutes before your scheduled time."}
+                </p>
+                <JoinInterviewButton
+                  interviewId={schedule.id}
+                  scheduledAt={confirmedAt}
+                  durationMinutes={schedule.durationMinutes}
+                  status="confirmed"
+                  meetingType="online"
+                  className="shrink-0"
+                />
+              </div>
+            ) : (
+              <p className="text-emerald-800">Onsite interview at the company office.</p>
+            )}
+          </div>
+        );
+      })() : null}
 
       {canRespond && activeProposal ? (
         <div className="space-y-4">

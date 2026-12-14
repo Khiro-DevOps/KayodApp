@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { Star } from "lucide-react";
 import type { ApplicationHubCard } from "@/app/(dashboard)/hr/applicants/applications-kanban-board";
 import type { InterviewScheduleItem } from "@/components/hr/HRInterviewCardSection";
 import { parseAiInterviewMinutes } from "@/lib/interview-minutes";
@@ -9,6 +10,11 @@ import { resolveHrRatingBadge } from "@/components/hr/AiMinutesCard";
 import { UI_STAGES, type UiStageKey } from "@/lib/application-stages";
 import { formatPhtDate, formatPhtTime } from "@/lib/interview-date";
 import { getDisplayMatchScore } from "@/lib/match-scoring";
+import {
+  getTechnicalRecommendationMeta,
+  SCORECARD_DIMENSIONS,
+  type TechnicalScorecardRecord,
+} from "@/lib/technical-interviews";
 import { MatchScorePill, getMatchScorePillClasses } from "@/components/ui/match-score-pill";
 import { createClient } from "@/lib/supabase/client";
 
@@ -287,6 +293,73 @@ function getMeetingTypeLabel(meetingType?: string | null): string {
     default:
       return "Online";
   }
+}
+
+export function TechnicalScorecardSummarySection({
+  technicalScorecard,
+}: {
+  technicalScorecard?: TechnicalScorecardRecord | null;
+}) {
+  if (!technicalScorecard) return null;
+  const recMeta = getTechnicalRecommendationMeta(technicalScorecard.recommendation);
+
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Star className="h-4 w-4 text-[#1C1A4E]" />
+          <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            1–5 Technical Scorecard
+          </h3>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="rounded-full bg-[#1C1A4E] px-2.5 py-0.5 text-xs font-bold text-white">
+            {Number(technicalScorecard.overall_score).toFixed(1)} / 5.0
+          </span>
+          <span
+            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${recMeta.badgeClassName}`}
+          >
+            {recMeta.label}
+          </span>
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        <div className="grid grid-cols-2 gap-2.5">
+          {SCORECARD_DIMENSIONS.map((dim) => {
+            const val = technicalScorecard[dim.key];
+            return (
+              <div
+                key={dim.key}
+                className="rounded-xl border border-slate-100 bg-slate-50/70 p-2.5"
+              >
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-slate-700">{dim.label}</span>
+                  <span className="font-bold text-[#1C1A4E]">{val}/5</span>
+                </div>
+                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                  <div
+                    className="h-full rounded-full bg-[#1C1A4E]"
+                    style={{ width: `${(val / 5) * 100}%` }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        {technicalScorecard.evaluation_notes ? (
+          <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-3">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Evaluation Notes
+            </p>
+            <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-slate-700">
+              {technicalScorecard.evaluation_notes}
+            </p>
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
 }
 
 export function InterviewNotesScorecardSection({

@@ -30,3 +30,35 @@ export function getObjectPathFromPublicUrl(publicUrl: string, bucketName: string
     return null;
   }
 }
+
+export function extractResumeStoragePath(
+  rawUrlOrPath: string | null | undefined,
+  bucketName: string = getResumeBucketName(),
+): string | null {
+  const raw = rawUrlOrPath?.trim();
+  if (!raw) return null;
+
+  const fromPublic = getObjectPathFromPublicUrl(raw, bucketName);
+  if (fromPublic) return fromPublic;
+
+  const escapedBucket = bucketName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const bucketMatch = raw.match(
+    new RegExp(`/storage/v1/object/(?:public|sign|authenticated)/${escapedBucket}/([^?]+)`),
+  );
+  if (bucketMatch?.[1]) {
+    return decodeURIComponent(bucketMatch[1]);
+  }
+
+  const anyBucketMatch = raw.match(
+    /\/storage\/v1\/object\/(?:public|sign|authenticated)\/[^/]+\/([^?]+)/,
+  );
+  if (anyBucketMatch?.[1]) {
+    return decodeURIComponent(anyBucketMatch[1]);
+  }
+
+  if (!raw.startsWith("http://") && !raw.startsWith("https://")) {
+    return raw.replace(/^\/+/, "");
+  }
+
+  return null;
+}

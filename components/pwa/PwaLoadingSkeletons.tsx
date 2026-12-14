@@ -919,12 +919,12 @@ export function ApplicantApplicationsSkeleton() {
 export function ApplicantResumeSkeleton() {
   return (
     <div className="space-y-6 min-w-0">
-      {/* Exact 1:1 Hero: top-right white button placeholder + 3 stat tiles */}
+      {/* Exact 1:1 Hero: top-right white button placeholder + 3-column stat tiles */}
       <HeroBannerSkeleton hasAction actionLayout="single" keepBadgeRightOnMobile>
-        <div className="grid grid-cols-1 gap-3 sm:max-w-xl sm:grid-cols-3 sm:gap-4">
-          <HeroStatTileSkeleton hasSublabel={false} />
-          <HeroStatTileSkeleton hasSublabel={false} />
-          <HeroStatTileSkeleton hasSublabel={false} />
+        <div className="grid grid-cols-3 gap-2 sm:gap-4">
+          <HeroStatTileSkeleton hasSublabel={false} className="p-2.5 sm:p-4" />
+          <HeroStatTileSkeleton hasSublabel={false} className="p-2.5 sm:p-4" />
+          <HeroStatTileSkeleton hasSublabel={false} className="p-2.5 sm:p-4" />
         </div>
       </HeroBannerSkeleton>
 
@@ -943,13 +943,22 @@ export function ApplicantResumeSkeleton() {
               {[0, 1].map((i) => (
                 <div
                   key={i}
-                  className="rounded-[16px] border border-[#1E1B4B]/[0.06] bg-[#F8F9FC] p-4 space-y-2.5"
+                  className="rounded-2xl border border-[#1E1B4B]/[0.06] bg-[#F8F9FC] p-3.5 sm:p-4"
                 >
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="h-4 w-44 animate-pulse rounded bg-indigo-100/90" />
-                    <div className="h-5 w-16 animate-pulse rounded-full bg-[#ECEAF9]" />
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
+                      <div className="h-10 w-10 shrink-0 animate-pulse rounded-xl bg-[#ECEAF9]" />
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="h-4 w-40 animate-pulse rounded bg-indigo-100/90" />
+                        <div className="h-3 w-28 animate-pulse rounded bg-slate-200/70" />
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center justify-end gap-1.5">
+                      <div className="h-8 w-20 animate-pulse rounded-xl bg-[#ECEAF9]" />
+                      <div className="h-8 w-8 animate-pulse rounded-xl bg-slate-200/70" />
+                      <div className="h-8 w-8 animate-pulse rounded-xl bg-rose-100/70" />
+                    </div>
                   </div>
-                  <div className="h-3 w-36 animate-pulse rounded bg-slate-200/70" />
                 </div>
               ))}
             </div>
@@ -983,6 +992,10 @@ export function ApplicantResumeSkeleton() {
               </div>
             </div>
             <div className="h-32 w-full animate-pulse rounded-2xl border-2 border-dashed border-indigo-100 bg-[#F7F6FC]" />
+            <div className="space-y-2.5">
+              <div className="h-16 w-full animate-pulse rounded-xl border border-[#1E1B4B]/10 bg-[#F8F9FC]" />
+              <div className="h-16 w-full animate-pulse rounded-xl border border-[#1E1B4B]/10 bg-[#F8F9FC]" />
+            </div>
             <div className="h-10 w-full animate-pulse rounded-xl bg-[#1E1B4B]/20" />
           </GlassCardSkeleton>
         </div>

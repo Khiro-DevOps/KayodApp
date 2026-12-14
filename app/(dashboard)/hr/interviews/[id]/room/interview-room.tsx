@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Maximize2, Mic, MicOff, Minimize2, MonitorOff, MonitorUp, PhoneOff, Sparkles, Video, VideoOff, FileText, Loader2 } from "lucide-react";
+import { CheckCircle2, ClipboardCheck, FileText, Loader2, Mic, MicOff, Minimize2, MonitorOff, MonitorUp, PhoneOff, Sparkles, Video, VideoOff } from "lucide-react";
+import { KayodLogo } from "@/components/brand/KayodLogo";
 import { createClient } from "@/lib/supabase/client";
 import { acquireMediaStream, parseMediaDeviceError } from "@/lib/media-devices";
 import { DEFAULT_STUN_URL } from "@/lib/webrtc-ice";
@@ -106,6 +107,9 @@ export default function InterviewRoom({
   const [isRemoteSharing, setIsRemoteSharing] = useState(false);
   const [hasRemoteScreenStream, setHasRemoteScreenStream] = useState(false);
   const [isEnding, setIsEnding] = useState(false);
+  const [isCompletingInterview, setIsCompletingInterview] = useState(false);
+  const [peerLeft, setPeerLeft] = useState(false);
+  const peerLeftRef = useRef(false);
   const [notes, setNotes] = useState(initialHrNotes ?? "");
   const [evaluation, setEvaluation] = useState<"poor" | "avg" | "excel" | null>(initialRating);
   const [hasRemoteStream, setHasRemoteStream] = useState(false);
@@ -513,6 +517,9 @@ export default function InterviewRoom({
         const remoteStream = event.streams[0];
         if (!remoteStream) return;
 
+        peerLeftRef.current = false;
+        setPeerLeft(false);
+
         if (
           !remoteCameraStreamRef.current ||
           remoteCameraStreamRef.current.id === remoteStream.id
@@ -545,6 +552,20 @@ export default function InterviewRoom({
         const state = pc.connectionState;
         if (state === "connected") {
           clearJoinPing();
+          peerLeftRef.current = false;
+          setPeerLeft(false);
+        } else if (state === "disconnected" || state === "closed") {
+          peerLeftRef.current = true;
+          setPeerLeft(true);
+          remoteCameraStreamRef.current = null;
+          remoteScreenStreamRef.current = null;
+          if (remoteVideoRef.current) {
+            remoteVideoRef.current.srcObject = null;
+          }
+          setHasRemoteStream(false);
+          setHasRemoteScreenStream(false);
+          setIsRemoteSharing(false);
+          offerSentRef.current = false;
         }
 
         setConnectionState(
@@ -634,8 +655,36 @@ export default function InterviewRoom({
 
         createPeerConnection(iceConfig, stream);
 
-        const channel = supabase.channel(`interview-room-${roomId}`);
+        const myRole = isHost ? "hr" : "applicant";
+        const channel = supabase.channel(`interview-room-${roomId}`, {
+          config: { presence: { key: myRole } },
+        });
         channelRef.current = channel;
+
+        const handleRemotePeerLeft = () => {
+          if (!active) return;
+          peerLeftRef.current = true;
+          setPeerLeft(true);
+          remoteCameraStreamRef.current = null;
+          remoteScreenStreamRef.current = null;
+          if (remoteVideoRef.current) {
+            remoteVideoRef.current.srcObject = null;
+          }
+          setHasRemoteStream(false);
+          setHasRemoteScreenStream(false);
+          setIsRemoteSharing(false);
+          setConnectionState("disconnected");
+          offerSentRef.current = false;
+          pendingIceCandidates.length = 0;
+
+          // Prepare a clean peer connection so the host/applicant can automatically reconnect on rejoin
+          if (localStreamRef.current) {
+            const stalePc = pcRef.current;
+            pcRef.current = null;
+            stalePc?.close();
+            createPeerConnection(iceConfigRef.current, localStreamRef.current);
+          }
+        };
 
         const applyRemoteDescription = async (description: RTCSessionDescriptionInit) => {
           if (!pcRef.current) return;
@@ -648,10 +697,43 @@ export default function InterviewRoom({
         channel.on("broadcast", { event: "join" }, async (evt: { payload?: { role?: string } }) => {
           if (!active) return;
           const payload = evt?.payload;
-          if (!isHost || offerSentRef.current || payload?.role !== "applicant") return;
+          if (!isHost || payload?.role !== "applicant") return;
+
+          const pcState = pcRef.current?.connectionState;
+          const needsFreshConnection =
+            peerLeftRef.current ||
+            !pcRef.current ||
+            pcState === "disconnected" ||
+            pcState === "failed" ||
+            pcState === "closed";
+
+          if (needsFreshConnection && localStreamRef.current) {
+            offerSentRef.current = false;
+            pendingIceCandidates.length = 0;
+            const stalePc = pcRef.current;
+            pcRef.current = null;
+            stalePc?.close();
+            createPeerConnection(iceConfigRef.current, localStreamRef.current);
+          }
+
+          if (offerSentRef.current) return;
+          peerLeftRef.current = false;
+          setPeerLeft(false);
+          setConnectionState("connecting");
           await createAndSendOffer().catch(() => {
             if (active) setConnectionState("failed");
           });
+        });
+
+        channel.on("broadcast", { event: "leave" }, (evt: { payload?: { role?: string } }) => {
+          if (!active) return;
+          if (evt?.payload?.role === myRole) return;
+          handleRemotePeerLeft();
+        });
+
+        channel.on("presence", { event: "leave" }, ({ key }: { key?: string }) => {
+          if (!active || !key || key === myRole) return;
+          handleRemotePeerLeft();
         });
 
         channel.on("broadcast", { event: "offer" }, async (evt: { payload?: { sdp?: RTCSessionDescriptionInit; senderRole?: string } }) => {
@@ -727,6 +809,7 @@ export default function InterviewRoom({
 
         await channel.subscribe(async (status: string) => {
           if (!active || status !== "SUBSCRIBED") return;
+          await channel.track({ role: myRole }).catch(() => {});
           await startJoinSignaling();
         });
 
@@ -925,15 +1008,15 @@ export default function InterviewRoom({
 
     setIsEnding(true);
     try {
+      const myRole = isHost ? "hr" : "applicant";
+      await channelRef.current?.send({
+        type: "broadcast",
+        event: "leave",
+        payload: { role: myRole },
+      }).catch(() => {});
+
       if (isHR) {
-        const result = await endInterviewFromRoom({
-          interviewId,
-          notes: notesRef.current,
-          rating: evaluation,
-        });
-        if (!result.success) {
-          await persistHrNotes();
-        }
+        await persistHrNotes().catch(() => {});
       }
 
       await closeSessionResources();
@@ -941,10 +1024,44 @@ export default function InterviewRoom({
       router.replace(resolvedBackUrl);
       router.refresh();
     } catch (error) {
-      console.error("Failed to cleanly terminate session:", error);
+      console.error("Failed to cleanly leave session:", error);
       router.replace(resolvedBackUrl);
     } finally {
       setIsEnding(false);
+    }
+  };
+
+  const handleConfirmCompleteInterview = async () => {
+    if (!isHR || isCompletingInterview) return;
+
+    setIsCompletingInterview(true);
+    try {
+      const myRole = "hr";
+      await channelRef.current?.send({
+        type: "broadcast",
+        event: "leave",
+        payload: { role: myRole },
+      }).catch(() => {});
+
+      const result = await endInterviewFromRoom({
+        interviewId,
+        notes: notesRef.current,
+        rating: evaluation,
+      });
+      if (!result.success) {
+        toast.error(result.error ?? "Failed to complete interview.");
+        return;
+      }
+
+      toast.success("Interview confirmed and marked as completed.");
+      await closeSessionResources();
+      router.replace(resolvedBackUrl);
+      router.refresh();
+    } catch (error) {
+      console.error("Failed to complete interview:", error);
+      toast.error("Failed to complete interview.");
+    } finally {
+      setIsCompletingInterview(false);
     }
   };
 
@@ -979,16 +1096,19 @@ export default function InterviewRoom({
 
   if (timeEnded) {
     return (
-      <div className="flex min-h-[calc(100vh-4rem)] items-center justify-center bg-[#F7F5F0] px-4 py-10">
-        <div className="mx-auto w-full max-w-md space-y-4 rounded-3xl border border-slate-200/80 bg-white p-8 text-center shadow-sm">
-          <h2 className="text-xl font-bold text-[#1C1A4E]">This interview session has ended</h2>
+      <div className="flex min-h-dvh items-center justify-center bg-gradient-to-br from-[#F7F6FC] via-[#EFEBF9] to-[#E6E2F8] px-4 py-10">
+        <div className="mx-auto w-full max-w-md space-y-4 rounded-3xl border border-[#1E1B4B]/10 bg-white/95 p-8 text-center shadow-lg">
+          <div className="mx-auto flex justify-center">
+            <KayodLogo variant="badge" size="md" showWordmark={false} />
+          </div>
+          <h2 className="text-xl font-bold text-[#1E1B4B]">This interview session has ended</h2>
           <p className="text-sm text-slate-600">
             The scheduled interview window has closed. Thank you for participating.
           </p>
           <button
             type="button"
             onClick={() => router.replace(resolvedBackUrl)}
-            className="inline-flex items-center justify-center rounded-xl bg-[#1C1A4E] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#15133D]"
+            className="inline-flex items-center justify-center rounded-xl bg-[#1E1B4B] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#2a2666]"
           >
             {isSupervisorTechnical
               ? "Back to Team Hub"
@@ -1003,24 +1123,24 @@ export default function InterviewRoom({
 
   if (connectionState === "failed" && deviceError) {
     return (
-      <div className="flex h-screen items-center justify-center bg-gray-950 px-4">
-        <div className="w-full max-w-sm space-y-4 rounded-2xl border border-gray-800 bg-gray-900 p-8 text-center shadow-2xl">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-red-900/30">
-            <span className="text-2xl">📵</span>
+      <div className="flex h-dvh items-center justify-center bg-gradient-to-br from-[#F7F6FC] via-[#EFEBF9] to-[#E6E2F8] px-4">
+        <div className="w-full max-w-sm space-y-4 rounded-3xl border border-[#1E1B4B]/10 bg-white/95 p-8 text-center shadow-xl">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">
+            <VideoOff className="h-6 w-6" />
           </div>
-          <h2 className="font-semibold text-white">Camera/Microphone Error</h2>
-          <p className="text-sm text-gray-400">{deviceError}</p>
+          <h2 className="font-bold text-[#1E1B4B]">Camera/Microphone Error</h2>
+          <p className="text-sm text-slate-600">{deviceError}</p>
           <div className="flex flex-col gap-2 pt-2">
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="w-full rounded-xl bg-sky-600 py-3 text-sm font-semibold text-white transition-colors hover:bg-sky-500"
+              className="w-full rounded-xl bg-[#1E1B4B] py-3 text-sm font-semibold text-white transition-colors hover:bg-[#2a2666]"
             >
               Retry
             </button>
             <a
               href={resolvedBackUrl}
-              className="block w-full rounded-xl bg-gray-800 py-3 text-sm font-semibold text-gray-300 transition-colors hover:bg-gray-700"
+              className="block w-full rounded-xl border border-slate-200 bg-white py-3 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50"
             >
               Back to Interviews
             </a>
@@ -1031,35 +1151,37 @@ export default function InterviewRoom({
   }
 
   return (
-    <div className="fixed inset-0 z-50 h-screen w-screen overflow-hidden bg-slate-950 text-white">
-      {showEndingWarning && <div className="absolute left-1/2 top-4 z-40 -translate-x-1/2 rounded-full bg-amber-100 px-4 py-2 text-xs font-semibold text-amber-900">Interview ends in less than 5 minutes</div>}
+    <div className="fixed inset-0 z-50 h-dvh w-screen overflow-hidden bg-gradient-to-br from-[#F7F6FC] via-[#EFEBF9] to-[#E6E2F8] text-[#1E1B4B]">
+      {showEndingWarning && <div className="absolute left-1/2 top-4 z-40 -translate-x-1/2 rounded-full border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900 shadow-sm">Interview ends in less than 5 minutes</div>}
       {(connectionState === "disconnected" || connectionState === "failed") && (
-        <div className="absolute left-1/2 top-4 z-40 flex -translate-x-1/2 items-center gap-3 rounded-full border border-rose-400/50 bg-rose-950/90 px-4 py-2 text-xs font-semibold text-rose-100 shadow-lg backdrop-blur-md">
-          <span>
-            {connectionState === "failed"
-              ? "Connection lost. Click Reconnect to restore the call."
-              : "Peer disconnected. Waiting or click Reconnect."}
+        <div className="absolute left-1/2 top-4 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-full border border-rose-200 bg-white/95 px-4 py-2 text-xs font-semibold text-rose-800 shadow-lg backdrop-blur-md">
+          <span className="truncate">
+            {peerLeft
+              ? `${remotePeerLabel} left the room. Waiting to rejoin...`
+              : connectionState === "failed"
+                ? "Connection lost. Click Reconnect to restore the call."
+                : "Connection interrupted. Waiting or click Reconnect."}
           </span>
           <button
             type="button"
             onClick={() => void reconnectRef.current?.()}
-            className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-rose-900 transition-colors hover:bg-rose-100"
+            className="shrink-0 rounded-full bg-[#1E1B4B] px-3 py-1 text-xs font-semibold text-white transition-colors hover:bg-[#2a2666]"
           >
             Reconnect
           </button>
         </div>
       )}
-      <div className="relative h-full w-full overflow-hidden bg-slate-950">
+      <div className="relative h-full w-full overflow-hidden">
         {hasRemoteScreenStream && isRemoteSharing ? (
           <>
             <video
               ref={remoteScreenVideoRef}
               autoPlay
               playsInline
-              className="h-full w-full bg-slate-950 object-contain"
+              className="h-full w-full bg-[#EFEBF9] object-contain"
             />
             <div className="absolute left-4 top-16 sm:left-6 sm:top-20 z-20 flex flex-col items-start gap-2">
-              <div className="h-32 w-24 overflow-hidden rounded-2xl border border-white/25 bg-slate-900 shadow-lg sm:h-44 sm:w-36">
+              <div className="h-32 w-24 overflow-hidden rounded-2xl border border-[#1E1B4B]/15 bg-[#EDE9F9] shadow-lg sm:h-44 sm:w-36">
                 <video
                   ref={remotePipVideoRef}
                   autoPlay
@@ -1067,7 +1189,7 @@ export default function InterviewRoom({
                   className="h-full w-full object-cover"
                 />
               </div>
-              <div className="max-w-[calc(100vw-2rem)] truncate rounded-full border border-white/60 bg-white/90 px-3 py-1 text-[11px] font-semibold text-slate-800 shadow-md backdrop-blur-xl">
+              <div className="max-w-[calc(100vw-2rem)] truncate rounded-full border border-[#1E1B4B]/10 bg-white/90 px-3 py-1 text-[11px] font-semibold text-[#1E1B4B] shadow-md backdrop-blur-xl">
                 {remotePeerLabel}
               </div>
             </div>
@@ -1077,32 +1199,50 @@ export default function InterviewRoom({
             ref={remoteVideoRef}
             autoPlay
             playsInline
-            className="h-full w-full object-cover"
+            className={`h-full w-full object-cover transition-opacity duration-200 ${hasRemoteStream ? "opacity-100" : "opacity-0"}`}
           />
         )}
 
         {!hasRemoteStream && (
-          <div className="absolute inset-0 flex items-center justify-center">
-            <p className="text-sm text-slate-400">Waiting for {isHost ? "applicant" : "interviewer"}...</p>
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center">
+            <div className="flex h-20 w-20 items-center justify-center rounded-3xl border border-[#1E1B4B]/10 bg-white/90 shadow-[0_18px_40px_-14px_rgba(30,27,75,0.22)] backdrop-blur-md">
+              <KayodLogo variant="badge" size="lg" showWordmark={false} />
+            </div>
+            <p className="mt-5 text-base font-bold text-[#1E1B4B]">
+              {peerLeft
+                ? `${remotePeerLabel} left the room`
+                : `Waiting for ${isHost ? "applicant" : "interviewer"}...`}
+            </p>
+            <p className="mt-1.5 max-w-sm text-xs text-slate-500">
+              {peerLeft
+                ? "The room is still active. They can rejoin anytime while the session is open."
+                : "Your camera and microphone are ready. The call will connect automatically."}
+            </p>
           </div>
         )}
 
-        <div className="absolute right-4 top-4 sm:right-6 sm:top-6 z-20 h-36 w-28 overflow-hidden rounded-2xl border-2 border-white/80 bg-slate-900 object-cover shadow-2xl sm:h-56 sm:w-44">
+        <div className="absolute right-4 top-4 sm:right-6 sm:top-6 z-20 h-36 w-28 overflow-hidden rounded-2xl border-2 border-white bg-[#EDE9F9] shadow-xl ring-1 ring-[#1E1B4B]/10 sm:h-52 sm:w-40">
           <video
             ref={localVideoRef}
             autoPlay
             playsInline
             muted
-            className="h-full w-full object-cover"
+            className={`h-full w-full object-cover ${isCameraOff || !hasVideo ? "hidden" : ""}`}
             style={{ transform: "scaleX(-1)" }}
           />
+          {(isCameraOff || !hasVideo) && (
+            <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-[#EDE9F9] text-[#1E1B4B]/70">
+              <VideoOff className="h-6 w-6" />
+              <span className="text-[11px] font-semibold">Camera off</span>
+            </div>
+          )}
         </div>
 
-        <div className="absolute left-6 top-6 z-20 flex items-center gap-2 rounded-full border border-white/60 bg-white/80 px-3.5 py-1.5 text-xs font-semibold text-slate-800 shadow-md backdrop-blur-xl">
-          <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
-          <span>{connection.label}</span>
+        <div className="absolute left-4 top-4 sm:left-6 sm:top-6 z-20 flex items-center gap-2 rounded-full border border-[#1E1B4B]/10 bg-white/90 px-3.5 py-1.5 text-xs font-semibold text-[#1E1B4B] shadow-md backdrop-blur-xl">
+          <span className={`h-2 w-2 rounded-full ${peerLeft ? "bg-amber-500" : connection.color} ${connectionState === "connecting" ? "animate-pulse" : ""}`} />
+          <span>{peerLeft ? `${remotePeerLabel} left` : connection.label}</span>
           {isRemoteSharing && (
-            <span className="ml-1 rounded-full bg-purple-600 px-2 py-0.5 text-[10px] font-bold text-white">
+            <span className="ml-1 rounded-full bg-[#1E1B4B] px-2 py-0.5 text-[10px] font-bold text-white">
               Screen sharing
             </span>
           )}
@@ -1149,6 +1289,16 @@ export default function InterviewRoom({
                 </button>
               ))}
             </div>
+
+            <button
+              type="button"
+              disabled={isCompletingInterview}
+              onClick={() => void handleConfirmCompleteInterview()}
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#1E1B4B] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#2a2666] disabled:opacity-50"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              <span>{isCompletingInterview ? "Completing..." : "Confirm & Complete Interview"}</span>
+            </button>
           </div>
         )}
 
@@ -1420,23 +1570,38 @@ export default function InterviewRoom({
           </div>
         </div>
 
-        <div className="absolute bottom-24 left-4 sm:bottom-6 sm:left-6 z-20 flex max-w-[calc(100vw-2rem)] flex-wrap items-center gap-2">
-          {(isHR || isSupervisorTechnical) && isSidePanelCollapsed ? (
+        {/* Bottom-left: Remote peer label */}
+        {!(hasRemoteScreenStream && isRemoteSharing) ? (
+          <div className="absolute bottom-24 left-4 sm:bottom-6 sm:left-6 z-20 max-w-[calc(100vw-6rem)]">
+            <div className="truncate rounded-full border border-[#1E1B4B]/10 bg-white/90 px-4 py-2 text-xs font-semibold text-[#1E1B4B] shadow-md backdrop-blur-xl">
+              {remotePeerLabel}
+            </div>
+          </div>
+        ) : null}
+
+        {/* Bottom-right: Circular minimized Scorecard / HR Notes trigger */}
+        {(isHR || isSupervisorTechnical) && isSidePanelCollapsed ? (
+          <div className="absolute bottom-24 right-4 sm:bottom-6 sm:right-6 z-20">
             <button
               type="button"
               onClick={() => setIsSidePanelCollapsed(false)}
-              className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white/95 px-4 py-2 text-xs font-semibold text-[#1C1A4E] shadow-lg backdrop-blur-md transition-colors hover:bg-white"
+              title={isSupervisorTechnical ? "Open Technical Scorecard" : "Open Interview Notes"}
+              aria-label={isSupervisorTechnical ? "Open Technical Scorecard" : "Open Interview Notes"}
+              className="relative flex h-12 w-12 items-center justify-center rounded-full bg-[#1E1B4B] text-white shadow-xl ring-4 ring-white/85 transition-transform hover:scale-105 hover:bg-[#2a2666]"
             >
-              <Maximize2 className="h-3.5 w-3.5" />
-              <span>{isSupervisorTechnical ? "1–5 Scorecard" : "Interview Notes"}</span>
+              {isSupervisorTechnical ? (
+                <ClipboardCheck className="h-5 w-5" />
+              ) : (
+                <FileText className="h-5 w-5" />
+              )}
+              {isSupervisorTechnical ? (
+                <span className="absolute -right-1 -top-1 rounded-full border border-white bg-[#EDE9F9] px-1.5 py-0.5 text-[9px] font-bold leading-none text-[#1E1B4B] shadow-xs">
+                  {computeOverallScore(techScores).toFixed(1)}
+                </span>
+              ) : null}
             </button>
-          ) : null}
-          {!(hasRemoteScreenStream && isRemoteSharing) ? (
-            <div className="max-w-[calc(100vw-2rem)] truncate rounded-full border border-white/60 bg-white/85 px-4 py-2 text-xs font-semibold text-slate-800 shadow-md backdrop-blur-xl">
-              {remotePeerLabel}
-            </div>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
       </div>
     </div>
   );

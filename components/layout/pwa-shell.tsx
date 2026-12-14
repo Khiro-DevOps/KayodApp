@@ -81,6 +81,10 @@ export type PwaNavItem = {
 export type PwaShellConfig = {
   label: string;
   navItems: PwaNavItem[];
+  bottomBadges?: {
+    onboarding?: string | null;
+    notices?: string | null;
+  };
 };
 
 const defaultPwaShellConfigByVariant: Record<PwaVariant, PwaShellConfig> = {
@@ -123,11 +127,13 @@ function isActiveNavItem(pathname: string, item: PwaNavItem) {
 function PwaDesktopNav({
   variant,
   navItems,
+  bottomBadges,
   activePathname,
   onNavigate,
 }: {
   variant: PwaVariant;
   navItems: PwaNavItem[];
+  bottomBadges?: PwaShellConfig["bottomBadges"];
   activePathname: string;
   onNavigate: (href: string) => void;
 }) {
@@ -146,18 +152,31 @@ function PwaDesktopNav({
               href={item.href}
               prefetch={true}
               onClick={() => onNavigate(item.href)}
-              className={`flex items-center gap-3 rounded-xl my-0.5 px-3.5 py-2.5 text-sm transition-colors ${isActive
+              className={`flex items-center justify-between gap-2 rounded-xl my-0.5 px-3.5 py-2.5 text-sm transition-colors ${isActive
                 ? "bg-[#EDE9F9] text-[#1E1B4B] font-semibold"
                 : "text-slate-600 hover:bg-white/80 hover:text-[#1E1B4B] font-medium"
                 }`}
             >
-              <span
-                className={`material-symbols-outlined text-[20px] ${isActive ? "text-[#1E1B4B]" : "text-slate-500"
+              <div className="flex items-center gap-3 min-w-0">
+                <span
+                  className={`material-symbols-outlined text-[20px] ${isActive ? "text-[#1E1B4B]" : "text-slate-500"
+                    }`}
+                >
+                  {item.icon}
+                </span>
+                <span className="truncate">{item.label}</span>
+              </div>
+              {item.badge ? (
+                <span
+                  className={`hidden md:inline-flex shrink-0 items-center justify-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    isActive
+                      ? "bg-[#1E1B4B] text-white"
+                      : "bg-[#EDE9F9] text-[#1E1B4B]"
                   }`}
-              >
-                {item.icon}
-              </span>
-              <span className="truncate">{item.label}</span>
+                >
+                  {item.badge}
+                </span>
+              ) : null}
             </Link>
           );
         })}
@@ -165,30 +184,64 @@ function PwaDesktopNav({
 
       {variant === "employee" && (
         <div className="pt-2 border-t border-indigo-100/80 space-y-0.5 shrink-0">
-          <Link
-            href="/employee/onboarding"
-            prefetch={true}
-            onClick={() => onNavigate("/employee/onboarding")}
-            className={`rounded-xl flex items-center gap-3 px-3.5 py-2.5 text-sm transition-colors ${activePathname.startsWith("/employee/onboarding")
-              ? "bg-[#EDE9F9] text-[#1E1B4B] font-semibold"
-              : "text-slate-600 hover:bg-white/80 hover:text-[#1E1B4B] font-medium"
-              }`}
-          >
-            <span className="material-symbols-outlined text-[20px]">checklist</span>
-            <span>Onboarding</span>
-          </Link>
-          <Link
-            href="/employee/notices"
-            prefetch={true}
-            onClick={() => onNavigate("/employee/notices")}
-            className={`rounded-xl flex items-center gap-3 px-3.5 py-2.5 text-sm transition-colors ${activePathname.startsWith("/employee/notices")
-              ? "bg-[#EDE9F9] text-[#1E1B4B] font-semibold"
-              : "text-slate-600 hover:bg-white/80 hover:text-[#1E1B4B] font-medium"
-              }`}
-          >
-            <span className="material-symbols-outlined text-[20px]">campaign</span>
-            <span>Notices</span>
-          </Link>
+          {(() => {
+            const isOnboardingActive = activePathname.startsWith("/employee/onboarding");
+            const isNoticesActive = activePathname.startsWith("/employee/notices");
+            return (
+              <>
+                <Link
+                  href="/employee/onboarding"
+                  prefetch={true}
+                  onClick={() => onNavigate("/employee/onboarding")}
+                  className={`rounded-xl flex items-center justify-between gap-2 px-3.5 py-2.5 text-sm transition-colors ${isOnboardingActive
+                    ? "bg-[#EDE9F9] text-[#1E1B4B] font-semibold"
+                    : "text-slate-600 hover:bg-white/80 hover:text-[#1E1B4B] font-medium"
+                    }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="material-symbols-outlined text-[20px]">checklist</span>
+                    <span className="truncate">Onboarding</span>
+                  </div>
+                  {bottomBadges?.onboarding ? (
+                    <span
+                      className={`hidden md:inline-flex shrink-0 items-center justify-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        isOnboardingActive
+                          ? "bg-[#1E1B4B] text-white"
+                          : "bg-[#EDE9F9] text-[#1E1B4B]"
+                      }`}
+                    >
+                      {bottomBadges.onboarding}
+                    </span>
+                  ) : null}
+                </Link>
+                <Link
+                  href="/employee/notices"
+                  prefetch={true}
+                  onClick={() => onNavigate("/employee/notices")}
+                  className={`rounded-xl flex items-center justify-between gap-2 px-3.5 py-2.5 text-sm transition-colors ${isNoticesActive
+                    ? "bg-[#EDE9F9] text-[#1E1B4B] font-semibold"
+                    : "text-slate-600 hover:bg-white/80 hover:text-[#1E1B4B] font-medium"
+                    }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="material-symbols-outlined text-[20px]">campaign</span>
+                    <span className="truncate">Notices</span>
+                  </div>
+                  {bottomBadges?.notices ? (
+                    <span
+                      className={`hidden md:inline-flex shrink-0 items-center justify-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        isNoticesActive
+                          ? "bg-[#1E1B4B] text-white"
+                          : "bg-[#EDE9F9] text-[#1E1B4B]"
+                      }`}
+                    >
+                      {bottomBadges.notices}
+                    </span>
+                  ) : null}
+                </Link>
+              </>
+            );
+          })()}
         </div>
       )}
     </aside>
@@ -517,6 +570,18 @@ export default function PwaShell({
   const isProfileActive =
     activePathname === profileHref || activePathname.startsWith(`${profileHref}/`);
 
+  if (isInterviewRoom) {
+    return (
+      <PwaShellContext.Provider value={true}>
+        <div className="h-dvh overflow-hidden flex flex-col bg-[#F8FAFC] text-[#1E1B4B]">
+          <main className="flex-1 w-full min-w-0 min-h-0 overflow-y-auto">
+            {children}
+          </main>
+        </div>
+      </PwaShellContext.Provider>
+    );
+  }
+
   return (
     <NotificationsProvider userId={userId} portalScope={variant === "employee" ? "employee" : "applicant"}>
       <PwaShellContext.Provider value>
@@ -615,6 +680,7 @@ export default function PwaShell({
             <PwaDesktopNav
               variant={variant}
               navItems={resolvedConfig.navItems}
+              bottomBadges={resolvedConfig.bottomBadges}
               activePathname={activePathname}
               onNavigate={handleOptimisticNavigate}
             />
