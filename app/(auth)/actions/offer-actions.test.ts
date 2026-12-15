@@ -9,7 +9,7 @@ type FailureMode =
 type MockRow = Record<string, unknown>;
 
 type TableName =
-  | "applications"
+  | "job_applications"
   | "contract_templates"
   | "contract_templates_old"
   | "job_offers"
@@ -20,7 +20,7 @@ type TableName =
 
 function createMockDatabase() {
   const tables: Record<TableName, MockRow[]> = {
-    applications: [],
+    job_applications: [],
     contract_templates: [],
     contract_templates_old: [],
     job_offers: [],
@@ -31,7 +31,7 @@ function createMockDatabase() {
   };
 
   const counters: Record<TableName, number> = {
-    applications: 0,
+    job_applications: 0,
     contract_templates: 0,
     contract_templates_old: 0,
     job_offers: 0,
@@ -80,7 +80,7 @@ function createMockDatabase() {
     return table.filter((row) => matches(row, filters));
   }
 
-  function nextId(tableName: Exclude<TableName, "applications" | "job_postings">) {
+  function nextId(tableName: Exclude<TableName, "job_applications" | "job_postings">) {
     counters[tableName] += 1;
     const prefix =
       tableName === "job_offers"
@@ -260,11 +260,11 @@ async function callSendHydratedOffer(jobId: string, applicationId: string) {
 describe("sendHydratedOffer", () => {
   beforeEach(() => {
     mockDatabase.reset({
-      applications: [
+      job_applications: [
         {
           id: "app-1",
           status: "negotiating",
-          candidate_id: "candidate-1",
+          applicant_id: "candidate-1",
         },
       ],
       job_postings: [
@@ -293,7 +293,7 @@ describe("sendHydratedOffer", () => {
     });
 
     const offerRecord = await mockDatabase.query("job_offers").select().eq("id", "offer-1").single();
-    const applicationRecord = await mockDatabase.query("applications").select().eq("id", "app-1").single();
+    const applicationRecord = await mockDatabase.query("job_applications").select().eq("id", "app-1").single();
 
     expect(offerRecord.data).toMatchObject({
       id: "offer-1",
@@ -305,7 +305,7 @@ describe("sendHydratedOffer", () => {
     });
     expect(applicationRecord.data).toMatchObject({
       id: "app-1",
-      status: "offer_sent",
+      status: "offer",
     });
   });
 
@@ -324,9 +324,9 @@ describe("sendHydratedOffer", () => {
   });
 
   it("rolls back both writes when the application status update fails", async () => {
-    mockDatabase.setFailure("applications", "update", {
+    mockDatabase.setFailure("job_applications", "update", {
       kind: "throw",
-      message: "applications update failed",
+      message: "job_applications update failed",
     });
 
     const result = await callSendHydratedOffer("job-1", "app-1");
@@ -335,7 +335,7 @@ describe("sendHydratedOffer", () => {
 
     const offerRecord = await mockDatabase.query("job_offers").select().eq("application_id", "app-1").maybeSingle();
     const signedDocumentRecord = await mockDatabase.query("signed_documents").select().eq("application_id", "app-1").maybeSingle();
-    const applicationRecord = await mockDatabase.query("applications").select().eq("id", "app-1").single();
+    const applicationRecord = await mockDatabase.query("job_applications").select().eq("id", "app-1").single();
 
     expect(offerRecord.data).toBeNull();
     expect(signedDocumentRecord.data).toBeNull();

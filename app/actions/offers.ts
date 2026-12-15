@@ -295,14 +295,6 @@ export async function createAndSendJobOfferAction(
       candidateEmail = prof?.email?.trim() || null;
       candidateAddress =
         [prof?.address, prof?.city].filter(Boolean).join(", ").trim() || null;
-    } else {
-      // Fallback for legacy `applications` table in unit tests
-      const { data: legacyApp } = await admin
-        .from("applications")
-        .select("id, candidate_id")
-        .eq("id", applicationId)
-        .maybeSingle();
-      candidateId = (legacyApp as { candidate_id?: string } | null)?.candidate_id ?? null;
     }
 
     // 3. Resolve HR Signer Profile & Tenant (Company Name + Tier 1 Company Policies)
@@ -1132,7 +1124,7 @@ export async function createAndSendJobOfferAction(
       };
     }
 
-    // 14. Advance `job_applications` (and legacy `applications` if present) to `'offer'`
+    // 14. Advance `job_applications` to `'offer'`
     if (applicationRow) {
       const { error: appUpdateErr } = await admin
         .from("job_applications")
@@ -1151,14 +1143,6 @@ export async function createAndSendJobOfferAction(
           })
           .eq("id", applicationId);
       }
-    } else {
-      await admin
-        .from("applications")
-        .update({
-          status: "offer_sent",
-          updated_at: hrSignedAtIso,
-        })
-        .eq("id", applicationId);
     }
 
     // 15. Notify Candidate & Tenant HR Decision Makers
@@ -1883,8 +1867,9 @@ export interface CountersignAndConfirmHireResult {
  * HR Admin (`hr_role === 'hr_admin'`) 1-click countersigns a `CANDIDATE_SIGNED` offer
  * using the tenant's reusable signature from `/hr/policies`, generates the final
  * dual-signed 7-section PDF, transitions `job_offers.status` -> `'FULLY_SIGNED'`,
- * `job_applications.status` -> `'hired'`, provisions or reactivates `employees`,
- * updates `profiles.role` -> `'employee'`, and dispatches welcome notifications.
+ * and notifies the applicant to confirm onboarding at
+ * `/applicant/offers/[offerId]/confirm-transition` (without mutating role or
+ * activating `employees` until applicant confirmation).
  */
 export async function countersignAndConfirmHireAction(
   offerId: string
@@ -2273,8 +2258,8 @@ export async function countersignAndConfirmHireAction(
       );
     }
 
-    // 6. Atomically complete the hire transition:
-    //    (a) job_offers -> FULLY_SIGNED
+    // 6. Finalize dual-signed offer metadata (role promotion & employee activation
+    //    wait until the applicant explicitly confirms on /applicant/offers/[offerId]/confirm-transition):
     const updatedMeta: Record<string, unknown> = {
       ...offerMeta,
       signed_contract_pdf_path: signedContractPdfPath,
@@ -2284,6 +2269,7 @@ export async function countersignAndConfirmHireAction(
       accepted_at: countersignedAtIso,
       hr_signer_name: hrSignerName,
       hr_signer_title: hrSignerTitle,
+      ready_for_onboarding: true,
     };
 
     const fullCountersignUpdate: Record<string, unknown> = {
@@ -2326,28 +2312,309 @@ export async function countersignAndConfirmHireAction(
       };
     }
 
-    //    (b) job_applications -> 'hired'
+    // 7. Notify applicant that HR countersigned and prompt explicit onboarding confirmation
+    await sendNotification({
+      recipientId: application.applicant_id,
+      senderId: ctx.id,
+      type: "hire_confirmed",
+      portalScope: "applicant",
+      title: "Contract Countersigned — Confirm Onboarding",
+      body: `${tenantName} has countersigned your employment contract for ${jobTitle}. Review your signed contract and confirm to activate your Employee Portal.`,
+      actionUrl: `/applicant/offers/${normalizedOfferId}/confirm-transition`,
+      actionName: "countersignAndConfirmHireAction",
+    });
+
+    const recruiterUserId =
+      (typeof jobPosting?.recruiter_id === "string" && jobPosting.recruiter_id) ||
+      (typeof jobPosting?.created_by === "string" && jobPosting.created_by) ||
+      (typeof offerRow.created_by === "string" && offerRow.created_by) ||
+      null;
+
+    if (recruiterUserId && recruiterUserId !== ctx.id) {
+      await sendNotification({
+        recipientId: recruiterUserId,
+        senderId: ctx.id,
+        type: "hire_confirmed",
+        portalScope: "hr",
+        title: `Contract Dual-Signed: ${candidateName} (${jobTitle})`,
+        body: `${hrSignerName} countersigned the employment contract for ${candidateName} (${jobTitle}). Awaiting candidate confirmation to activate Employee Portal.`,
+        actionUrl: `/hr/offers/${normalizedOfferId}`,
+        actionName: "countersignAndConfirmHireAction",
+      });
+    }
+
+    revalidatePath("/hr/applicants");
+    revalidatePath("/hr/offers");
+    revalidatePath(`/hr/offers/${normalizedOfferId}`);
+    revalidatePath(`/hr/offers/${applicationId}`);
+    revalidatePath("/applicant/applications");
+    revalidatePath("/applicant/dashboard");
+    revalidatePath(`/applicant/applications/${applicationId}`);
+    revalidatePath(`/applicant/offer/${applicationId}`);
+    revalidatePath(`/applicant/offers/${normalizedOfferId}/confirm-transition`);
+    revalidatePath(`/job-offer/${normalizedOfferId}`);
+
+    return {
+      success: true,
+      offerId: normalizedOfferId,
+      applicationId,
+      employeeId: null,
+      signedContractPdfPath,
+      signedContractSha256: finalPdf.sha256,
+      countersignedAt: countersignedAtIso,
+    };
+  } catch (error) {
+    console.error("[countersignAndConfirmHireAction] Error:", error);
+    return {
+      success: false,
+      error:
+        error instanceof Error
+          ? error.message
+          : "Failed to countersign contract.",
+    };
+  }
+}
+
+export interface ConfirmTransitionResult {
+  success: boolean;
+  alreadyCompleted?: boolean;
+  redirectTo?: string;
+  employeeId?: string | null;
+  error?: string;
+}
+
+/**
+ * Step C of Dual-Sign Flow: Executed only when the applicant explicitly clicks
+ * "Confirm & Activate Employee Portal" on `/applicant/offers/[offerId]/confirm-transition`.
+ * Atomically transitions `job_applications.status` -> `'hired'`, provisions or
+ * reactivates `employees`, promotes `profiles.role` -> `'employee'`, and redirects
+ * into `/employee/onboarding`.
+ */
+export async function confirmApplicantToEmployeeTransition(
+  offerId: string
+): Promise<ConfirmTransitionResult> {
+  try {
+    const normalizedOfferId = String(offerId ?? "").trim();
+    if (!normalizedOfferId) {
+      return { success: false, error: "Offer ID is required." };
+    }
+
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      return { success: false, error: "Authentication required." };
+    }
+
+    const admin = getAdminClient();
+
+    // 1. Load offer + application + job + tenant
+    const { data: offerRow, error: offerErr } = await admin
+      .from("job_offers")
+      .select("*")
+      .eq("id", normalizedOfferId)
+      .maybeSingle<Record<string, unknown>>();
+
+    if (offerErr || !offerRow) {
+      return {
+        success: false,
+        error: offerErr?.message || "Job offer not found.",
+      };
+    }
+
+    const applicationId = String(offerRow.application_id ?? "");
+    const { data: application, error: appErr } = await admin
+      .from("job_applications")
+      .select(
+        `
+        id,
+        applicant_id,
+        job_id,
+        status,
+        job_postings!job_applications_job_id_fkey ( * )
+      `
+      )
+      .eq("id", applicationId)
+      .maybeSingle<{
+        id: string;
+        applicant_id: string;
+        job_id: string;
+        status: string;
+        job_postings: Record<string, unknown> | Record<string, unknown>[] | null;
+      }>();
+
+    if (appErr || !application) {
+      return {
+        success: false,
+        error: appErr?.message || "Associated application not found.",
+      };
+    }
+
+    if (application.applicant_id !== user.id) {
+      return {
+        success: false,
+        error: "Forbidden: This offer does not belong to your account.",
+      };
+    }
+
+    const offerMeta =
+      offerRow.job_metadata && typeof offerRow.job_metadata === "object"
+        ? (offerRow.job_metadata as Record<string, unknown>)
+        : {};
+
+    const statusUpper = String(offerRow.status ?? "").trim().toUpperCase();
+    const isCountersigned =
+      ["FULLY_SIGNED", "HIRED", "HIRE_CONFIRMED"].includes(statusUpper) ||
+      Boolean(offerRow.hr_countersigned_at) ||
+      Boolean(offerMeta.hr_countersigned_at);
+
+    if (!isCountersigned) {
+      return {
+        success: false,
+        error:
+          "This offer has not been countersigned by HR yet. Please wait for HR countersignature.",
+      };
+    }
+
+    const { data: callerProfile } = await admin
+      .from("profiles")
+      .select("role, tenant_id, first_name, last_name, email")
+      .eq("id", user.id)
+      .maybeSingle<{
+        role?: string | null;
+        tenant_id?: string | null;
+        first_name?: string | null;
+        last_name?: string | null;
+        email?: string | null;
+      }>();
+
+    const alreadyConfirmed =
+      Boolean(offerMeta.employee_transition_confirmed_at) ||
+      (String(application.status ?? "").toLowerCase() === "hired" &&
+        String(callerProfile?.role ?? "").toLowerCase() === "employee");
+
+    if (alreadyConfirmed) {
+      return {
+        success: true,
+        alreadyCompleted: true,
+        redirectTo: "/employee/onboarding",
+      };
+    }
+
+    const jobPosting = Array.isArray(application.job_postings)
+      ? application.job_postings[0]
+      : application.job_postings;
+
+    const resolvedTenantId =
+      (typeof offerRow.tenant_id === "string" && offerRow.tenant_id) ||
+      (typeof jobPosting?.tenant_id === "string" && jobPosting.tenant_id) ||
+      "";
+
+    const { data: tenantRow } = resolvedTenantId
+      ? await admin
+          .from("tenants")
+          .select("id, name, company_policies")
+          .eq("id", resolvedTenantId)
+          .maybeSingle<{
+            id: string;
+            name?: string | null;
+            company_policies?: unknown;
+          }>()
+      : { data: null };
+
+    const tenantName = tenantRow?.name?.trim() || "Company";
+    const resolvedLeave = resolveLeavePolicyFromSources(offerRow, {
+      ...(jobPosting ?? {}),
+      ...offerMeta,
+    });
+
+    const jobTitle =
+      (typeof jobPosting?.title === "string" && jobPosting.title.trim()) ||
+      (typeof offerRow.job_title === "string" && offerRow.job_title.trim()) ||
+      "Team Member";
+
+    const candidateName =
+      `${callerProfile?.first_name ?? ""} ${callerProfile?.last_name ?? ""}`.trim() ||
+      callerProfile?.email ||
+      "Applicant";
+
+    const targetJobLevel = normalizeJobLevel(
+      (typeof offerMeta.job_level === "string" && offerMeta.job_level) ||
+        (typeof jobPosting?.job_level === "string" && jobPosting.job_level) ||
+        "staff"
+    );
+
+    const workSetup =
+      (typeof offerRow.work_setup === "string" && offerRow.work_setup.trim()) ||
+      (typeof jobPosting?.work_setup === "string" &&
+        jobPosting.work_setup.trim()) ||
+      "Onsite";
+
+    let resolvedBranchId =
+      (typeof offerRow.office_branch_id === "string" &&
+        offerRow.office_branch_id) ||
+      (typeof offerRow.work_location_id === "string" &&
+        offerRow.work_location_id) ||
+      (typeof offerRow.branch_id === "string" && offerRow.branch_id) ||
+      (typeof jobPosting?.work_location_id === "string" &&
+        jobPosting.work_location_id) ||
+      (typeof jobPosting?.office_branch_id === "string" &&
+        jobPosting.office_branch_id) ||
+      (typeof jobPosting?.branch_id === "string" && jobPosting.branch_id) ||
+      (typeof offerMeta.office_branch_id === "string" &&
+        offerMeta.office_branch_id) ||
+      (typeof offerMeta.work_location_id === "string" &&
+        offerMeta.work_location_id) ||
+      null;
+
+    if (!resolvedBranchId && resolvedTenantId) {
+      const { data: defaultBranch } = await admin
+        .from("office_branches")
+        .select("id")
+        .eq("tenant_id", resolvedTenantId)
+        .order("is_default", { ascending: false })
+        .order("created_at", { ascending: true })
+        .limit(1)
+        .maybeSingle<{ id: string }>();
+      resolvedBranchId = defaultBranch?.id ?? null;
+    }
+
+    const offeredSalary = Number(offerRow.salary ?? offerRow.salary_max ?? 0);
+    const confirmedAtIso = new Date().toISOString();
+
+    const updatedMeta: Record<string, unknown> = {
+      ...offerMeta,
+      employee_transition_confirmed_at: confirmedAtIso,
+      employee_transition_confirmed_by: user.id,
+    };
+
+    // 2. Update job_offers metadata + job_applications -> 'hired'
+    await admin
+      .from("job_offers")
+      .update({
+        job_metadata: updatedMeta,
+        updated_at: confirmedAtIso,
+      })
+      .eq("id", normalizedOfferId);
+
     const { error: appHireErr } = await admin
       .from("job_applications")
       .update({
         status: "hired",
-        updated_at: countersignedAtIso,
+        updated_at: confirmedAtIso,
       })
       .eq("id", applicationId);
 
     if (appHireErr) {
-      // Rollback offer status
-      await admin
-        .from("job_offers")
-        .update({ status: offerRow.status, updated_at: offerRow.updated_at })
-        .eq("id", normalizedOfferId);
       return {
         success: false,
         error: `Failed to transition application to hired: ${appHireErr.message}`,
       };
     }
 
-    //    (c) Provision or reactivate public.employees (handles both new hires and previously 'separated' employees)
+    // 3. Provision or reactivate public.employees
     let provisionedEmployeeId: string | null = null;
     const {
       baseSalary: baseSalaryValue,
@@ -2379,7 +2646,7 @@ export async function countersignAndConfirmHireAction(
     const startDateStr =
       (typeof offerRow.start_date === "string" && offerRow.start_date) ||
       (typeof updatedMeta.start_date === "string" && updatedMeta.start_date) ||
-      countersignedAtIso.split("T")[0];
+      confirmedAtIso.split("T")[0];
 
     const employeePayload: Record<string, unknown> = {
       profile_id: application.applicant_id,
@@ -2389,7 +2656,7 @@ export async function countersignAndConfirmHireAction(
       department_id: (jobPosting?.department_id as string | null) ?? null,
       reports_to:
         (typeof updatedMeta.reports_to_employee_id === "string" &&
-          updatedMeta.reports_to_employee_id
+        updatedMeta.reports_to_employee_id
           ? updatedMeta.reports_to_employee_id
           : null) ??
         (jobPosting?.default_supervisor_id as string | null) ??
@@ -2408,17 +2675,19 @@ export async function countersignAndConfirmHireAction(
       pay_frequency: "semi_monthly",
       currency: "PHP",
       work_mode: workModeNorm,
-      work_location_id: resolvedBranch.branchId,
+      work_location_id: resolvedBranchId,
       work_days: initialSchedule.workDays,
       shift_start: initialSchedule.shiftStart,
       shift_end: initialSchedule.shiftEnd,
-      updated_at: countersignedAtIso,
+      updated_at: confirmedAtIso,
     };
 
     const { data: existingEmp } = await admin
       .from("employees")
       .select("id")
       .eq("profile_id", application.applicant_id)
+      .order("created_at", { ascending: false })
+      .limit(1)
       .maybeSingle<{ id: string }>();
 
     if (existingEmp?.id) {
@@ -2446,7 +2715,10 @@ export async function countersignAndConfirmHireAction(
       }
 
       if (empUpdErr) {
-        console.warn("[countersignAndConfirmHireAction] Employee reactivation warning:", empUpdErr.message);
+        console.warn(
+          "[confirmApplicantToEmployeeTransition] Employee reactivation warning:",
+          empUpdErr.message
+        );
       }
       provisionedEmployeeId = updatedEmp?.id ?? existingEmp.id;
     } else {
@@ -2472,7 +2744,10 @@ export async function countersignAndConfirmHireAction(
       }
 
       if (empInsErr) {
-        console.warn("[countersignAndConfirmHireAction] Employee insert warning:", empInsErr.message);
+        console.warn(
+          "[confirmApplicantToEmployeeTransition] Employee insert warning:",
+          empInsErr.message
+        );
       }
       provisionedEmployeeId = upsertedEmp?.id ?? null;
     }
@@ -2495,8 +2770,11 @@ export async function countersignAndConfirmHireAction(
                   : "office",
             notes: initialSchedule.workScheduleSummary,
             is_published: true,
-            created_by: ctx.id,
-            updated_at: countersignedAtIso,
+            created_by:
+              (typeof offerRow.hr_countersigned_by === "string" &&
+                offerRow.hr_countersigned_by) ||
+              user.id,
+            updated_at: confirmedAtIso,
           },
           { onConflict: "employee_id,week_start" }
         );
@@ -2509,21 +2787,24 @@ export async function countersignAndConfirmHireAction(
           year: new Date().getFullYear(),
         });
       } catch (schedLeaveErr) {
-        console.warn("[countersignAndConfirmHireAction] Schedule/leave warning:", schedLeaveErr);
+        console.warn(
+          "[confirmApplicantToEmployeeTransition] Schedule/leave warning:",
+          schedLeaveErr
+        );
       }
     }
 
-    //    (d) Transition profiles.role -> 'employee'
+    // 4. Transition profiles.role -> 'employee'
     await admin
       .from("profiles")
       .update({
         role: "employee",
         tenant_id: resolvedTenantId,
-        updated_at: countersignedAtIso,
+        updated_at: confirmedAtIso,
       })
       .eq("id", application.applicant_id);
 
-    //    (e) Cascade-close secondary open applications
+    // 5. Cascade-close secondary open applications
     try {
       await cascadeCloseSecondaryApplicationsOnHire({
         admin,
@@ -2532,19 +2813,31 @@ export async function countersignAndConfirmHireAction(
         jobTitle,
       });
     } catch (cascadeErr) {
-      console.warn("[countersignAndConfirmHireAction] hire-cascade warning:", cascadeErr);
+      console.warn(
+        "[confirmApplicantToEmployeeTransition] hire-cascade warning:",
+        cascadeErr
+      );
     }
 
-    //    (f) Dispatch hiring confirmation / welcome notifications
+    // 6. Mark applicant's countersign notifications read & send employee welcome + HR notice
+    await admin
+      .from("notifications")
+      .update({
+        is_read: true,
+        read_at: confirmedAtIso,
+      })
+      .eq("recipient_id", user.id)
+      .eq("type", "hire_confirmed")
+      .eq("is_read", false);
+
     await sendNotification({
-      recipientId: application.applicant_id,
-      senderId: ctx.id,
+      recipientId: user.id,
       type: "hire_confirmed",
       portalScope: "employee",
-      title: "Welcome Aboard — Hire Confirmed!",
-      body: `${tenantName} has countersigned your employment contract for ${jobTitle}. Your employee portal is now active.`,
-      actionUrl: "/employee/dashboard",
-      actionName: "countersignAndConfirmHireAction",
+      title: `Welcome to ${tenantName}!`,
+      body: `Your Employee Portal for ${jobTitle} is now active. Complete your onboarding documents to get started.`,
+      actionUrl: "/employee/onboarding",
+      actionName: "confirmApplicantToEmployeeTransition",
     });
 
     const recruiterUserId =
@@ -2553,48 +2846,46 @@ export async function countersignAndConfirmHireAction(
       (typeof offerRow.created_by === "string" && offerRow.created_by) ||
       null;
 
-    if (recruiterUserId && recruiterUserId !== ctx.id) {
+    if (recruiterUserId && recruiterUserId !== user.id) {
       await sendNotification({
         recipientId: recruiterUserId,
-        senderId: ctx.id,
+        senderId: user.id,
         type: "hire_confirmed",
         portalScope: "hr",
-        title: `Dual-Signed & Hired: ${candidateName} (${jobTitle})`,
-        body: `${hrSignerName} countersigned the employment contract for ${candidateName} (${jobTitle}). Candidate has been moved to Hired.`,
-        actionUrl: `/hr/offers/${normalizedOfferId}`,
-        actionName: "countersignAndConfirmHireAction",
+        title: `Employee Onboarded: ${candidateName} (${jobTitle})`,
+        body: `${candidateName} confirmed their transition and activated their Employee Portal for ${jobTitle}.`,
+        actionUrl: `/hr/employees`,
+        actionName: "confirmApplicantToEmployeeTransition",
       });
     }
 
+    revalidatePath("/applicant", "layout");
+    revalidatePath("/employee", "layout");
+    revalidatePath("/employee/dashboard");
+    revalidatePath("/employee/onboarding");
     revalidatePath("/hr/applicants");
     revalidatePath("/hr/offers");
     revalidatePath(`/hr/offers/${normalizedOfferId}`);
     revalidatePath(`/hr/offers/${applicationId}`);
     revalidatePath("/hr/employees");
-    revalidatePath("/employee/dashboard");
-    revalidatePath(`/applicant/applications`);
-    revalidatePath(`/applicant/dashboard`);
-    revalidatePath(`/applicant/applications/${applicationId}`);
-    revalidatePath(`/applicant/offer/${applicationId}`);
-    revalidatePath(`/job-offer/${normalizedOfferId}`);
+    revalidatePath("/applicant/applications");
+    revalidatePath("/applicant/dashboard");
+    revalidatePath(`/applicant/offers/${normalizedOfferId}/confirm-transition`);
 
     return {
       success: true,
-      offerId: normalizedOfferId,
-      applicationId,
+      alreadyCompleted: false,
+      redirectTo: "/employee/onboarding",
       employeeId: provisionedEmployeeId,
-      signedContractPdfPath,
-      signedContractSha256: finalPdf.sha256,
-      countersignedAt: countersignedAtIso,
     };
   } catch (error) {
-    console.error("[countersignAndConfirmHireAction] Error:", error);
+    console.error("[confirmApplicantToEmployeeTransition] Error:", error);
     return {
       success: false,
       error:
         error instanceof Error
           ? error.message
-          : "Failed to countersign contract and confirm hire.",
+          : "Failed to activate Employee Portal.",
     };
   }
 }
