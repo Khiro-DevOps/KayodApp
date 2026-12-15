@@ -60,6 +60,4 @@ export {
   flattenOfferLetterPhToFormData,
   validateOfferLetterPhFormData,
   createOfferLetterSummary,
-  formatOfferLetterPhForDocuSeal,
-  mapOfferLetterPhToJobPosting,
 } from "@/lib/offer-letter-ph-utils";
