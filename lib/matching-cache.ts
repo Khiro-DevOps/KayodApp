@@ -1,6 +1,6 @@
 import "server-only";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { CURRENT_MATCH_SCORING_VERSION } from "@/lib/matching";
+import { MATCH_SCORING_VERSION as CURRENT_MATCH_SCORING_VERSION } from "@/lib/match-scoring";
 
 export interface InvalidateMatchScoresParams {
   applicantId?: string;
