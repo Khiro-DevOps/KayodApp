@@ -315,13 +315,13 @@ export default function HrDashboardShell({
 
               {/* Dropdown Modal Menu */}
               {isDropdownOpen && (
-                <div className="absolute right-0 top-full pt-2 w-56 z-50">
+                <div className="absolute right-0 top-full pt-2 w-60 z-50">
                   <div className="rounded-xl border border-border bg-card-bg p-1.5 shadow-xl text-text-main">
                     <div className="px-3 py-2 border-b border-border mb-1">
                       <p className="text-[10px] font-bold text-text-muted uppercase tracking-wider">{displayRole}</p>
                       <p className="text-[13px] font-semibold text-text-main truncate">{displayName}</p>
                     </div>
-                    <div className="space-y-0.5">
+                    <div className="space-y-0.5 [&_a]:whitespace-nowrap [&_button]:whitespace-nowrap">
                       <Link
                         href="/hr/profile"
                         onClick={() => setIsDropdownOpen(false)}
@@ -334,7 +334,7 @@ export default function HrDashboardShell({
                         <Link
                           href="/employee/dashboard"
                           onClick={() => setIsDropdownOpen(false)}
-                          className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-semibold rounded-lg bg-[#F5F6FB] hover:bg-[#EDE9F9] text-[#1E1B4B] transition-colors text-left"
+                          className="w-full flex items-center gap-2.5 whitespace-nowrap px-3 py-2 text-[13px] font-semibold rounded-lg bg-[#F5F6FB] hover:bg-[#EDE9F9] text-[#1E1B4B] transition-colors text-left"
                         >
                           <span className="material-symbols-outlined text-[18px] text-[#1E1B4B]">swap_horiz</span>
                           Switch to Employee Portal
