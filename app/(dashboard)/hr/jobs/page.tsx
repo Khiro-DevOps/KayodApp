@@ -166,7 +166,6 @@ export default async function ManageJobsPage({
   }
 
   const jobIds = currentJobs?.map((job) => job.id) ?? [];
-  const legacyJobIds = legacyJobs?.map((job) => job.id) ?? [];
   const branchIds = Array.from(
     new Set(
       (currentJobs ?? [])
@@ -189,16 +188,10 @@ export default async function ManageJobsPage({
   }
 
   const countMap: Record<string, number> = {};
-  const legacyCountMap: Record<string, number> = {};
   let onlineHiredMap: Record<string, number> = {};
 
   if (jobIds.length) {
-    const [{ data: counts, error: countErr }, { data: jaCounts, error: jaCountErr }, fetchedOnlineHired] = await Promise.all([
-      supabase
-        .from("applications")
-        .select("job_posting_id, status")
-        .in("job_posting_id", jobIds as string[])
-        .not("status", "in", '("rejected","withdrawn")'),
+    const [{ data: jaCounts, error: jaCountErr }, fetchedOnlineHired] = await Promise.all([
       supabase
         .from("job_applications")
         .select("job_id, status")
@@ -208,40 +201,12 @@ export default async function ManageJobsPage({
     ]);
     onlineHiredMap = fetchedOnlineHired;
 
-    if (countErr) {
-      console.error("Applicant count fetch error (applications):", countErr);
-    } else {
-      counts?.forEach((app) => {
-        if (!app.job_posting_id) return;
-        countMap[app.job_posting_id] = (countMap[app.job_posting_id] ?? 0) + 1;
-      });
-    }
-
     if (jaCountErr) {
       console.info("job_applications count fetch notice:", jaCountErr.message);
     } else {
       jaCounts?.forEach((app) => {
         if (!app.job_id) return;
-        // Count from job_applications if not already counted via applications table
-        if (!countMap[app.job_id]) {
-          countMap[app.job_id] = (countMap[app.job_id] ?? 0) + 1;
-        }
-      });
-    }
-  }
-
-  if (legacyJobIds.length) {
-    const { data: counts, error: countErr } = await supabase
-      .from("applications")
-      .select("job_listing_id")
-      .in("job_listing_id", legacyJobIds as string[]);
-
-    if (countErr) {
-      console.error("Legacy applicant count fetch error:", countErr);
-    } else {
-      counts?.forEach((app) => {
-        if (!app.job_listing_id) return;
-        legacyCountMap[app.job_listing_id] = (legacyCountMap[app.job_listing_id] ?? 0) + 1;
+        countMap[app.job_id] = (countMap[app.job_id] ?? 0) + 1;
       });
     }
   }
@@ -298,7 +263,7 @@ export default async function ManageJobsPage({
         closes_at: null,
         departments: job.employers ? { name: job.employers.company_name } : null,
         required_skills: job.skills ?? null,
-        applicantCount: legacyCountMap[job.id] ?? 0,
+        applicantCount: 0,
         created_by: null,
         ownerName: "HR Team",
       };
