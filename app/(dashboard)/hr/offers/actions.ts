@@ -287,7 +287,7 @@ export async function declineOffer(offerId: string): Promise<{ success: boolean;
     // Fetch offer
     const { data: offer, error: offerError } = await supabase
       .from("job_offer_applications")
-      .select("id, applicant_id, hr_id, status")
+      .select("id, application_id, applicant_id, hr_id, status")
       .eq("id", offerId)
       .single();
 
@@ -313,7 +313,7 @@ export async function declineOffer(offerId: string): Promise<{ success: boolean;
     await supabase
       .from("job_applications")
       .update({ status: "rejected" })
-      .eq("id", offer.id);
+      .eq("id", offer.application_id);
 
     // Get applicant and job info for notification
     const { data: applicant } = await supabase
@@ -462,7 +462,7 @@ export async function revokeOffer(offerId: string): Promise<{ success: boolean; 
     // Fetch offer
     const { data: offer, error: offerError } = await supabase
       .from("job_offer_applications")
-      .select("id, hr_id, applicant_id, status")
+      .select("id, application_id, hr_id, applicant_id, status")
       .eq("id", offerId)
       .single();
 
@@ -492,7 +492,7 @@ export async function revokeOffer(offerId: string): Promise<{ success: boolean; 
     await supabase
       .from("job_applications")
       .update({ status: "rejected" })
-      .eq("id", offer.id);
+      .eq("id", offer.application_id);
 
     // Notify applicant
     await sendNotification({
