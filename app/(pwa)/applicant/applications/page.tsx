@@ -75,15 +75,6 @@ interface RawJobApplication {
 }
 
 /**
- * Legacy application data
- */
-interface LegacyApplication {
-  id: string;
-  job_posting_id: string | null;
-  status: string | null;
-}
-
-/**
  * Applicant document data
  */
 interface ApplicantDocument {
@@ -185,41 +176,18 @@ export default async function ApplicantApplicationsPage() {
     );
   }
 
-  // ============================================================
-  // 4. Get legacy applications
-  // ============================================================
+  const rawApplications =
+    (jobAppsData ?? []) as unknown as RawJobApplication[];
 
-  const { data: legacyAppsData, error: legacyAppsError } =
-    await supabase
-      .from("applications")
-      .select(`
-        id,
-        job_posting_id,
-        status
-      `)
-      .eq("candidate_id", user.id);
-
-  if (legacyAppsError) {
-    console.error(
-      "Error loading legacy applications:",
-      legacyAppsError
-    );
-  }
-
-  const legacyApps: LegacyApplication[] =
-    legacyAppsData ?? [];
-
-  const legacyIds = legacyApps.map(
-    (application) => application.id
-  );
+  const applicationIds = rawApplications.map((a) => a.id);
 
   // ============================================================
-  // 5. Get applicant documents
+  // 4. Get applicant documents
   // ============================================================
 
   let requestedDocuments: ApplicantDocument[] = [];
 
-  if (legacyIds.length > 0) {
+  if (applicationIds.length > 0) {
     const { data: documents, error: documentsError } =
       await supabase
         .from("applicant_documents")
@@ -228,7 +196,7 @@ export default async function ApplicantApplicationsPage() {
           file_url,
           hr_verified
         `)
-        .in("application_id", legacyIds);
+        .in("application_id", applicationIds);
 
     if (documentsError) {
       console.error(
@@ -241,13 +209,9 @@ export default async function ApplicantApplicationsPage() {
   }
 
   // ============================================================
-  // 6. Format applications
+  // 5. Format applications
   // ============================================================
 
-  const rawApplications =
-    (jobAppsData ?? []) as unknown as RawJobApplication[];
-
-  const applicationIds = rawApplications.map((a) => a.id);
   const offerByAppId = new Map<string, { id: string; status: string | null }>();
   if (applicationIds.length > 0) {
     const { data: offersData } = await admin
@@ -270,20 +234,11 @@ export default async function ApplicantApplicationsPage() {
   const formattedApplications: MasterDetailApplicationItem[] =
     rawApplications.map((app) => {
       /**
-       * Find the corresponding legacy application.
-       */
-      const legacyApplication = legacyApps.find(
-        (legacy) =>
-          legacy.job_posting_id === app.job_id
-      );
-
-      /**
        * Documents that are still requested/open.
        */
       const openDocuments = requestedDocuments.filter(
         (document) =>
-          document.application_id ===
-            legacyApplication?.id &&
+          document.application_id === app.id &&
           !document.file_url &&
           !document.hr_verified
       );
