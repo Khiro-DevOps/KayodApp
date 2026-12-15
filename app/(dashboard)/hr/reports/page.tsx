@@ -286,9 +286,8 @@ function StatCard({
   return (
     <div className="rounded-xl bg-card-bg border border-border p-4 text-center shadow-xs">
       <p
-        className={`font-h1 text-2xl font-bold ${
-          accent || "text-text-main"
-        }`}
+        className={`font-h1 text-2xl font-bold ${accent || "text-text-main"
+          }`}
       >
         {value}
       </p>

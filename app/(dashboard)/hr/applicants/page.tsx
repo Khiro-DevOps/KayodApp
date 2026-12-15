@@ -11,6 +11,7 @@ import { resolveOfferExpiresAt } from "@/lib/offer-expiration";
 import { ApplicationsHubClient } from "./applications-client";
 import type { ApplicationHubCard } from "./applications-kanban-board";
 import { getHrJobScope, getTenantTeamNamesMap, resolveOwnerName } from "@/lib/hr-job-scope";
+import { getRequiredRequirements } from "@/lib/onboarding-progress";
 import { computeAndStoreApplicationMatch } from "@/lib/match-scoring";
 
 function normalizeName(value: unknown): string {
@@ -290,15 +291,9 @@ export default async function HRApplicantsHubPage({
           reqRows = fallbackRes.data;
         }
 
-        const requiredIds = new Set(
-          (reqRows ?? [])
-            .filter((r) => r.is_required !== false)
-            .map((r) => r.id)
+        const targetReqIds = new Set(
+          getRequiredRequirements(reqRows ?? []).map((r) => r.id)
         );
-        const targetReqIds =
-          requiredIds.size > 0
-            ? requiredIds
-            : new Set((reqRows ?? []).map((r) => r.id));
 
         const empIds = Array.from(new Set(Array.from(empByProfileId.values())));
         const approvedByEmpId = new Map<string, Set<string>>();

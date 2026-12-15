@@ -144,8 +144,8 @@ export async function scheduleInterview(formData: FormData) {
   if (!user) redirect("/login");
   if (!await verifyHR(supabase, user.id)) redirect("/hr");
 
-  const applicationId   = formData.get("application_id") as string;
-  const scheduledAt     = formData.get("scheduled_at") as string;
+  const applicationId = formData.get("application_id") as string;
+  const scheduledAt = formData.get("scheduled_at") as string;
   const durationMinutes = parseInt(formData.get("duration_minutes") as string) || 60;
   const meetingType = normalizeMeetingType(formData.get("meeting_type"));
   const officeBranchId = String(formData.get("office_branch_id") ?? "").trim() || null;

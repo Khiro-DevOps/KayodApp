@@ -63,13 +63,30 @@ export default async function DashboardLayout({
   }
 
   const admin = getAdminClient();
-  const initialBadges = await computeHrSidebarBadges({
-    client: admin,
-    userId: ctx.id,
-    tenantId: profile?.tenant_id ?? ctx.tenant_id ?? null,
-    hrRole: initialHrRole,
-    isTenantOwner: initialIsTenantOwner,
-  });
+  const resolvedTenantId = profile?.tenant_id ?? ctx.tenant_id ?? null;
+
+  let activeEmployeeQuery = admin
+    .from("employees")
+    .select("id")
+    .eq("profile_id", ctx.id)
+    .eq("employment_status", "active")
+    .limit(1);
+  if (resolvedTenantId) {
+    activeEmployeeQuery = activeEmployeeQuery.eq("tenant_id", resolvedTenantId);
+  }
+
+  const [initialBadges, { data: activeEmployeeRow }] = await Promise.all([
+    computeHrSidebarBadges({
+      client: admin,
+      userId: ctx.id,
+      tenantId: resolvedTenantId,
+      hrRole: initialHrRole,
+      isTenantOwner: initialIsTenantOwner,
+    }),
+    activeEmployeeQuery.maybeSingle<{ id: string }>(),
+  ]);
+
+  const canSwitchToEmployee = Boolean(activeEmployeeRow?.id);
 
   return (
     <HrDashboardShell
@@ -80,6 +97,7 @@ export default async function DashboardLayout({
       initialCompanyName={initialCompanyName}
       initialAvatarUrl={initialAvatarUrl}
       initialBadges={initialBadges}
+      canSwitchToEmployee={canSwitchToEmployee}
     >
       {children}
     </HrDashboardShell>

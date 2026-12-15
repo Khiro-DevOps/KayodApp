@@ -1627,12 +1627,12 @@ export default function ApplicationsKanbanBoard({
         sortApplications(
           prev.map((item) =>
             item.id === application.id
-              ? { ...item, status: "hired", offer_status: "FULLY_SIGNED" }
+              ? { ...item, offer_status: "FULLY_SIGNED" }
               : item
           )
         )
       );
-      toast.success("Contract dual-signed and candidate moved to Hired!");
+      toast.success("Contract dual-signed! Applicant notified to confirm onboarding.");
       router.refresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to countersign contract.");

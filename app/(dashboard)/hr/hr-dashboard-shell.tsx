@@ -137,6 +137,7 @@ export interface HrDashboardShellProps {
   initialCompanyName: string;
   initialAvatarUrl: string | null;
   initialBadges?: HrSidebarBadges;
+  canSwitchToEmployee?: boolean;
 }
 
 export default function HrDashboardShell({
@@ -148,6 +149,7 @@ export default function HrDashboardShell({
   initialCompanyName,
   initialAvatarUrl,
   initialBadges = EMPTY_HR_SIDEBAR_BADGES,
+  canSwitchToEmployee = false,
 }: HrDashboardShellProps) {
   const pathname = usePathname() ?? "";
   const isInterviewRoom = /^\/hr\/interviews\/[^/]+\/room(?:\/|$)/.test(pathname);
@@ -322,11 +324,22 @@ export default function HrDashboardShell({
                     <div className="space-y-0.5">
                       <Link
                         href="/hr/profile"
+                        onClick={() => setIsDropdownOpen(false)}
                         className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-medium rounded-lg hover:bg-surface-bg text-text-main transition-colors text-left"
                       >
                         <span className="material-symbols-outlined text-[18px] text-text-muted">person</span>
                         My Profile
                       </Link>
+                      {canSwitchToEmployee ? (
+                        <Link
+                          href="/employee/dashboard"
+                          onClick={() => setIsDropdownOpen(false)}
+                          className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-semibold rounded-lg bg-[#F5F6FB] hover:bg-[#EDE9F9] text-[#1E1B4B] transition-colors text-left"
+                        >
+                          <span className="material-symbols-outlined text-[18px] text-[#1E1B4B]">swap_horiz</span>
+                          Switch to Employee Portal
+                        </Link>
+                      ) : null}
                       {canHr(effectiveHrRole, "settings:view", isTenantOwner) ? (
                         <>
                           <Link
@@ -422,14 +435,14 @@ export default function HrDashboardShell({
                               key={item.href}
                               href={item.href}
                               onClick={() => setIsMobileDrawerOpen(false)}
-                              className="bg-[#EDE9F9] text-[#1E1B4B] font-semibold rounded-xl my-0.5 flex items-center justify-between px-3.5 py-2.5 text-sm transition-colors"
+                              className="bg-[#EDE9F9] text-[#1E1B4B] font-semibold rounded-xl my-0.5 flex items-center justify-between gap-2 px-3 py-2.5 text-sm transition-colors"
                             >
-                              <div className="flex items-center gap-3">
-                                <span className="material-symbols-outlined text-[20px] text-[#1E1B4B]">{item.icon}</span>
-                                <span>{item.label}</span>
+                              <div className="flex min-w-0 items-center gap-2.5">
+                                <span className="material-symbols-outlined shrink-0 text-[20px] text-[#1E1B4B]">{item.icon}</span>
+                                <span className="truncate whitespace-nowrap">{item.label}</span>
                               </div>
                               {badge ? (
-                                <span className="bg-[#1E1B4B] text-white text-[10px] px-2 py-0.5 rounded-full font-bold">
+                                <span className="shrink-0 bg-[#1E1B4B] text-white text-[10px] px-2 py-0.5 rounded-full font-bold">
                                   {badge}
                                 </span>
                               ) : null}
@@ -442,16 +455,16 @@ export default function HrDashboardShell({
                             key={item.href}
                             href={item.href}
                             onClick={() => setIsMobileDrawerOpen(false)}
-                            className="text-text-muted hover:bg-white/80 hover:text-[#1E1B4B] font-medium rounded-xl my-0.5 flex items-center justify-between px-3.5 py-2.5 text-sm transition-colors group"
+                            className="text-text-muted hover:bg-white/80 hover:text-[#1E1B4B] font-medium rounded-xl my-0.5 flex items-center justify-between gap-2 px-3 py-2.5 text-sm transition-colors group"
                           >
-                            <div className="flex items-center gap-3">
-                              <span className="material-symbols-outlined text-[20px] text-text-muted group-hover:text-[#1E1B4B] transition-colors">
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <span className="material-symbols-outlined shrink-0 text-[20px] text-text-muted group-hover:text-[#1E1B4B] transition-colors">
                                 {item.icon}
                               </span>
-                              <span>{item.label}</span>
+                              <span className="truncate whitespace-nowrap">{item.label}</span>
                             </div>
                             {badge ? (
-                              <span className="bg-[#EDE9F9] text-[#1E1B4B] text-[10px] px-2 py-0.5 rounded-full font-bold">
+                              <span className="shrink-0 bg-[#EDE9F9] text-[#1E1B4B] text-[10px] px-2 py-0.5 rounded-full font-bold">
                                 {badge}
                               </span>
                             ) : null}

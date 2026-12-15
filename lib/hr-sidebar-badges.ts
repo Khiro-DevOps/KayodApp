@@ -128,7 +128,7 @@ export async function computeHrSidebarBadges(params: {
           .from("leave_requests")
           .select("id", { count: "exact", head: true })
           .in("employee_id", tenantEmpIds)
-          .eq("status", "pending")
+          .in("status", ["pending", "pending_hr", "pending_supervisor"])
       : Promise.resolve({ count: 0 }),
 
     // 4a. Attendance Corrections (pending)
