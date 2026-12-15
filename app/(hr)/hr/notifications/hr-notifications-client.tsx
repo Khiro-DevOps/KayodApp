@@ -19,6 +19,8 @@ import { useLiveNotifications } from "@/components/shared/NotificationsProvider"
 import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
 import { PageHeroHeader } from "@/components/ui/option-b-surfaces";
 import { Pagination, paginateItems, DEFAULT_PAGE_SIZE } from "@/components/ui/Pagination";
+import { createClient } from "@/lib/supabase/client";
+import { resolveNotificationTargetUrl } from "@/lib/notification-navigation";
 
 function timeAgo(dateString: string): string {
   const now = new Date();
@@ -193,8 +195,9 @@ export default function HRNotificationsClient({
                 if (isUnread) {
                   await markAsRead(notif.id);
                 }
-                if (notif.action_url) {
-                  router.push(notif.action_url);
+                const targetUrl = await resolveNotificationTargetUrl(notif, createClient());
+                if (targetUrl) {
+                  router.push(targetUrl);
                 }
               };
 

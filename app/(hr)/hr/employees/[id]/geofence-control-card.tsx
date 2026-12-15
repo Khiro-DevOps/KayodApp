@@ -104,7 +104,7 @@ export default function GeofenceControlCard({
   };
 
   return (
-    <WorkspaceCard variant="glass" className="p-6 space-y-5">
+    <WorkspaceCard id="geofence" variant="glass" className="p-6 space-y-5 scroll-mt-24">
       <div className="flex items-center gap-3 border-b border-[#1E1B4B]/[0.08] pb-4">
         <WorkspaceIconBadge tone="violet">
           <MapPin className="h-4 w-4" />

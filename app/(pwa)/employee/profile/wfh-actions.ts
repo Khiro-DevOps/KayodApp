@@ -286,7 +286,8 @@ export async function submitWfhLocationAction(input: {
           portalScope: "hr",
           title: "WFH Geofence Approval Request",
           body: `${employeeName} submitted WFH residence: ${trimmedAddress}${reasonSuffix}`,
-          actionUrl: "/hr/employees",
+          actionUrl: `/hr/employees/${employee.id}#geofence`,
+          metadata: { employee_id: employee.id },
         })),
         "submitWfhLocationAction"
       );

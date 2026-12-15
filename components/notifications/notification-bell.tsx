@@ -9,6 +9,7 @@ import JoinInterviewButton from "@/components/interviews/JoinInterviewButton";
 import { getInterviewJoinState } from "@/lib/interview-join";
 import { sanitizeNotificationCopy } from "@/lib/interview-labels";
 import { useLiveNotifications } from "@/components/shared/NotificationsProvider";
+import { resolveNotificationTargetUrl } from "@/lib/notification-navigation";
 
 function getNotificationIcon(type: string) {
   switch (type) {
@@ -57,14 +58,6 @@ function getRelativeTime(dateString: string): string {
     month: "short",
     day: "numeric",
   });
-}
-
-function normalizeNotificationActionUrl(url: string): string {
-  const legacyJobApplicantsMatch = url.match(/^\/hr\/jobs\/([^/]+)\/applicants/);
-  if (legacyJobApplicantsMatch) {
-    return `/hr/applicants?job=${legacyJobApplicantsMatch[1]}&scope=all`;
-  }
-  return url;
 }
 
 type InterviewSchedulePreview = {
@@ -199,8 +192,9 @@ export default function NotificationBell({ userId: _userId }: { userId?: string 
     }
 
     setIsOpen(false);
-    if (notification.action_url) {
-      const targetUrl = normalizeNotificationActionUrl(notification.action_url);
+    const supabase = createClient();
+    const targetUrl = await resolveNotificationTargetUrl(notification, supabase);
+    if (targetUrl) {
       if (targetUrl.startsWith("/api/")) {
         window.location.assign(targetUrl);
       } else {
