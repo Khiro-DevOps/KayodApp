@@ -11,7 +11,7 @@
 | **Database & Auth** | Supabase (PostgreSQL, Auth, SSR cookies) | Multi-tenant relational data, RLS policies, Security-Definer RPCs, DB triggers |
 | **Realtime & Video** | Supabase Realtime Broadcast + **Native WebRTC** (`RTCPeerConnection`) | Peer-to-peer interview video/audio/screen-share + `/api/turn-credentials` ICE config |
 | **PDF & E-Sign** | `pdf-lib` `1.17.1`, `unpdf` `1.6.0`, HTML5 Canvas | 7-section contracts, resumes, NTE/IR PDFs, COE/clearance PDFs, PNG signature embedding |
-| **AI** | `@google/genai` `3.6.1`, `@google/generative-ai` `0.24.1` | Resume parsing/tailoring, 40% semantic match scoring, host-only interview minutes |
+| **AI** | `@google/genai` `3.6.1` | Resume parsing/tailoring, 40% semantic match scoring, host-only interview minutes |
 | **Geolocation** | `leaflet` `1.9.4`, `react-leaflet` `5.0.0`, Nominatim | Interactive branch/WFH pin picker, geofence radius circles, Haversine validation |
 | **Testing** | Vitest `2.1.9`, `@testing-library/react`, `jsdom` | Unit & integration tests (`npm test`) |
 
