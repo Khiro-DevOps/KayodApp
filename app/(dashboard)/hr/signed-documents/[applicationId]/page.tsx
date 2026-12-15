@@ -24,11 +24,11 @@ type OfferRow = {
   probation_days: number | null;
   job_metadata: Record<string, unknown> | null;
   latest_docuseal_url: string | null;
-  applications: {
+  job_applications: {
     id: string;
-    candidate_id: string;
+    applicant_id: string;
     status: string;
-    submitted_at: string;
+    created_at: string;
     updated_at: string;
     contract_offer_id?: string | null;
     profiles?: {
@@ -136,14 +136,14 @@ export default async function SignedDocumentReviewPage({
       probation_days,
       job_metadata,
       latest_docuseal_url,
-      applications!inner (
+      job_applications!inner (
         id,
-        candidate_id,
+        applicant_id,
         status,
-        submitted_at,
+        created_at,
         updated_at,
         contract_offer_id,
-        profiles!applications_candidate_id_fkey (
+        profiles!job_applications_applicant_id_fkey (
           first_name,
           last_name,
           email,
@@ -170,11 +170,11 @@ export default async function SignedDocumentReviewPage({
     .eq("application_id", applicationId)
     .maybeSingle<OfferRow>();
 
-  if (!offer?.applications) {
+  if (!offer?.job_applications) {
     notFound();
   }
 
-  const application = offer.applications;
+  const application = offer.job_applications;
   const jobPosting = toSingle(application.job_postings);
   const candidate = toSingle(application.profiles);
 
@@ -325,7 +325,7 @@ export default async function SignedDocumentReviewPage({
                 <div className="flex items-center justify-between gap-3">
                   <span>Submitted</span>
                   <span className="font-medium text-text-primary">
-                    {new Date(application.submitted_at).toLocaleDateString("en-PH", {
+                    {new Date(application.created_at).toLocaleDateString("en-PH", {
                       month: "short",
                       day: "numeric",
                       year: "numeric",
