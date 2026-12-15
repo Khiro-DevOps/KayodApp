@@ -64,37 +64,6 @@ export async function cascadeCloseSecondaryApplicationsOnHire(params: {
     }
   }
 
-  // 2. Best-effort sync on mirrored `applications` table if present
-  try {
-    const { data: openLegacyApps } = await admin
-      .from("applications")
-      .select("id, status")
-      .eq("candidate_id", applicantId)
-      .neq("id", winningApplicationId)
-      .not("status", "in", `(${TERMINAL_APPLICATION_STATUSES.map((s) => `"${s}"`).join(",")})`);
-
-    const legacyIds = (openLegacyApps ?? [])
-      .map((row) => row.id as string)
-      .filter(Boolean);
-
-    if (legacyIds.length > 0) {
-      await admin
-        .from("applications")
-        .update({
-          status: "withdrawn",
-          hr_notes: autoCloseReason,
-          updated_at: now,
-        })
-        .in("id", legacyIds);
-
-      for (const id of legacyIds) {
-        closedIds.add(id);
-      }
-    }
-  } catch {
-    // Non-blocking if legacy `applications` table is absent or unused
-  }
-
   const allSecondaryIds = Array.from(closedIds);
   let cancelledInterviewCount = 0;
   let withdrawnOfferCount = 0;
