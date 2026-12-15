@@ -536,7 +536,7 @@ export async function acceptOffer(offerId: string): Promise<{
     // Fetch offer
     const { data: offer, error: offerError } = await supabase
       .from("job_offer_applications")
-      .select("*, applications(job_postings(title))")
+      .select("*, job_applications(job_postings(title))")
       .eq("id", offerId)
       .single();
 
