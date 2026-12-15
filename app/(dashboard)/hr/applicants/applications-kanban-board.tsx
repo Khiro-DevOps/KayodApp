@@ -731,7 +731,7 @@ function PipelineColumn({
 
       <p className="mb-3 px-1 text-xs text-text-muted">{stage.description}</p>
 
-      <div className="flex flex-1 min-h-0 flex-col space-y-2.5 overflow-y-auto pr-1 kanban-scrollbar">
+      <div className="flex flex-1 min-h-0 flex-col space-y-2.5 overflow-y-auto pr-2 pb-2 kanban-scrollbar">
         {applications.length === 0 ? (
           <div className="flex h-[132px] shrink-0 items-center justify-center rounded-lg border border-dashed border-slate-300/80 bg-white/50 px-4 text-center text-xs text-slate-500">
             No candidates yet
@@ -1739,7 +1739,7 @@ export default function ApplicationsKanbanBoard({
       <div className="flex h-full w-full flex-1 min-h-0 flex-col gap-4">
         {/* Active pipeline columns */}
         <div className="relative w-full">
-          <div className="flex items-start gap-4 overflow-x-auto pb-3 w-full kanban-scrollbar pr-6">
+          <div className="flex items-start gap-4 overflow-x-auto pb-2 w-full kanban-scrollbar pr-2">
             {ACTIVE_STAGES.map((stage) => (
               <PipelineColumn
                 key={stage.key}

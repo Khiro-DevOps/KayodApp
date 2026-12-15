@@ -234,6 +234,8 @@ export function ApplicationsHubClient({
   currentCompanyId,
   activeJobs,
   currentUserId,
+  currentUserName = "HR Team",
+  companyName = "Company",
   currentHrRole = "recruiter",
   hasHrSignatureOnFile = false,
   initialScope = "mine",
@@ -243,6 +245,8 @@ export function ApplicationsHubClient({
   currentCompanyId: string;
   activeJobs: ActiveJobPosting[];
   currentUserId?: string;
+  currentUserName?: string;
+  companyName?: string;
   currentHrRole?: string;
   hasHrSignatureOnFile?: boolean;
   initialScope?: "mine" | "all";
@@ -423,11 +427,13 @@ export function ApplicationsHubClient({
               <span className="mr-1.5">{activeApplicantsCount}</span>
               <span>active applicant{activeApplicantsCount === 1 ? "" : "s"}</span>
             </div>
-            {selectedJob ? (
-              <div className="inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-[#1E1B4B]">
-                Owner: {selectedJob.ownerFullName || selectedJob.ownerFirstName || "HR Team"}
-              </div>
-            ) : null}
+            <div className="inline-flex items-center whitespace-nowrap rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-[#1E1B4B]">
+              {selectedJob
+                ? `Owner: ${selectedJob.ownerFullName || selectedJob.ownerFirstName || "HR Team"}`
+                : scope === "all"
+                  ? `Scope: ${companyName}`
+                  : `Owner: ${currentUserName}`}
+            </div>
           </div>
         }
       />

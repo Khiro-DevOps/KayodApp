@@ -397,6 +397,26 @@ export default async function HRApplicantsHubPage({
   }
 
   let hasHrSignatureOnFile = false;
+  let companyName = "Company";
+  if (tenantId) {
+    const { data: tNameRow } = await admin
+      .from("tenants")
+      .select("name")
+      .eq("id", tenantId)
+      .maybeSingle<{ name?: string | null }>();
+    companyName = tNameRow?.name?.trim() || companyName;
+  }
+  const currentUserName =
+    teamNamesMap[user.id]?.fullName ||
+    (await admin
+      .from("profiles")
+      .select("first_name, last_name")
+      .eq("id", user.id)
+      .maybeSingle<{ first_name?: string | null; last_name?: string | null }>()
+      .then(({ data }) =>
+        [data?.first_name, data?.last_name].filter(Boolean).join(" ").trim()
+      )) ||
+    "HR Team";
   if (tenantId) {
     const { data: tSig } = await admin
       .from("tenants")
@@ -421,6 +441,8 @@ export default async function HRApplicantsHubPage({
       activeJobs={activeJobs}
       currentCompanyId={tenantId ?? ""}
       currentUserId={user.id}
+      currentUserName={currentUserName}
+      companyName={companyName}
       currentHrRole={ctx.hr_role ?? "recruiter"}
       hasHrSignatureOnFile={hasHrSignatureOnFile}
       initialScope={initialScope}
