@@ -41,23 +41,13 @@ export async function getPromoteModalContext(
   const ctx = await requireHrPermission("hires:confirm");
   const admin = getAdminClient();
 
-  let jobId: string | null = null;
   const { data: jobApp } = await admin
     .from("job_applications")
     .select("job_id")
     .eq("id", applicationId)
     .maybeSingle();
 
-  if (jobApp?.job_id) {
-    jobId = jobApp.job_id;
-  } else {
-    const { data: legacyApp } = await admin
-      .from("applications")
-      .select("job_posting_id")
-      .eq("id", applicationId)
-      .maybeSingle();
-    jobId = legacyApp?.job_posting_id ?? null;
-  }
+  const jobId: string | null = jobApp?.job_id ?? null;
 
   let defaultSupervisorId: string | null = null;
   let targetJobLevel: JobLevel = "staff";
@@ -142,8 +132,6 @@ export async function promoteApplicantToEmployee(
     // Fetch job_applications or applications record
     // Try job_applications first
     let application: any = null;
-    let isJobAppsTable = true;
-
     const { data: jobApp, error: jobAppErr } = await admin
       .from("job_applications")
       .select(`
@@ -164,28 +152,6 @@ export async function promoteApplicantToEmployee(
         job_id: jobApp.job_id,
         status: jobApp.status
       };
-    } else {
-      // Fallback to applications table
-      isJobAppsTable = false;
-      const { data: legacyApp } = await admin
-        .from("applications")
-        .select(`
-          id,
-          candidate_id,
-          job_posting_id,
-          status
-        `)
-        .eq("id", applicationId)
-        .maybeSingle();
-
-      if (legacyApp) {
-        application = {
-          id: legacyApp.id,
-          applicant_id: legacyApp.candidate_id,
-          job_id: legacyApp.job_posting_id,
-          status: legacyApp.status
-        };
-      }
     }
 
     if (!application) {
@@ -456,22 +422,11 @@ export async function promoteApplicantToEmployee(
     }
 
     // 3. Update status lifecycle: job_applications.status = 'hired'
-    if (isJobAppsTable) {
-      await admin
-        .from("job_applications")
-        .update({
-          status: "hired",
-          status_updated_at: new Date().toISOString(),
-          updated_at: new Date().toISOString()
-        })
-        .eq("id", applicationId);
-    }
-
-    // Also update legacy applications table if it exists
     await admin
-      .from("applications")
+      .from("job_applications")
       .update({
         status: "hired",
+        status_updated_at: new Date().toISOString(),
         updated_at: new Date().toISOString()
       })
       .eq("id", applicationId);
