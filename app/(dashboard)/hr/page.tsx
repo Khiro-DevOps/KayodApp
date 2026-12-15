@@ -7,7 +7,7 @@ export const metadata: Metadata = {
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { getHrSessionContext } from "@/lib/rbac/server";
-import { HR_ROLE_LABELS, type HrSubRole } from "@/lib/rbac/permissions";
+import { HR_ROLE_LABELS, HR_DEFAULT_DEPARTMENT_NAME, type HrSubRole } from "@/lib/rbac/permissions";
 import { effectiveRole } from "@/lib/roles";
 import { getHrJobScope } from "@/lib/hr-job-scope";
 import { getJobPostingPositionsByProfileIds } from "@/lib/employee-position-server";
@@ -28,6 +28,7 @@ type RawJobPosting = {
   title: string | null;
   created_by: string | null;
   is_published: boolean | null;
+  department_id?: string | null;
 };
 
 type RawApplication = {
@@ -184,7 +185,7 @@ export default async function HRDashboardPage() {
   let employeesQuery = admin
     .from("employees")
     .select(
-      "id, profile_id, job_title, work_mode, base_salary, salary, employment_status, profiles ( first_name, last_name )"
+      "id, profile_id, job_title, work_mode, base_salary, salary, employment_status, department_id, departments ( name ), profiles ( first_name, last_name )"
     )
     .order("created_at", { ascending: false });
   if (tenantId) {
@@ -199,6 +200,8 @@ export default async function HRDashboardPage() {
     base_salary: number | null;
     salary: number | null;
     employment_status: string | null;
+    department_id: string | null;
+    departments: { name: string | null } | Array<{ name: string | null }> | null;
     profiles:
       | { first_name: string | null; last_name: string | null }
       | Array<{ first_name: string | null; last_name: string | null }>
@@ -211,6 +214,28 @@ export default async function HRDashboardPage() {
     const name =
       [prof?.first_name, prof?.last_name].filter(Boolean).join(" ").trim() || "Employee";
     empNameMap.set(emp.id, name);
+  }
+
+  // ── Workforce Health Index scope (role + department) ────────────────────────
+  // HR Admin / workspace owner → company-wide. Other HR roles with a non-HR
+  // department assignment → scoped to that department. HR-department staff
+  // (default department) fall back to company-wide visibility.
+  let whiScopeDeptId: string | null = null;
+  let whiScopeLabel = "Company-wide";
+  if (hrRole === "hr_generalist" && !ctx.is_tenant_owner) {
+    const ownRecord = tenantEmployees.find((e) => e.profile_id === ctx.id);
+    const ownDept = Array.isArray(ownRecord?.departments)
+      ? ownRecord?.departments[0]
+      : ownRecord?.departments;
+    const ownDeptName = ownDept?.name?.trim() ?? "";
+    if (
+      ownRecord?.department_id &&
+      ownDeptName &&
+      ownDeptName.toLowerCase() !== HR_DEFAULT_DEPARTMENT_NAME.toLowerCase()
+    ) {
+      whiScopeDeptId = ownRecord.department_id;
+      whiScopeLabel = `Department: ${ownDeptName}`;
+    }
   }
 
   // Today boundaries
@@ -446,10 +471,14 @@ export default async function HRDashboardPage() {
   // ── Jobs + Applications + Interviews (Admin, Generalist, Recruiter) ─────────
   const { data: jobRows } = await admin
     .from("job_postings")
-    .select("id, title, created_by, is_published")
+    .select("id, title, created_by, is_published, department_id")
     .or(jobScope.filter);
 
-  const orgJobs = (jobRows ?? []) as RawJobPosting[];
+  const orgJobsAll = (jobRows ?? []) as RawJobPosting[];
+  // Department-scoped HR users only see jobs in their assigned department.
+  const orgJobs = whiScopeDeptId
+    ? orgJobsAll.filter((j) => j.department_id === whiScopeDeptId)
+    : orgJobsAll;
   const scopedJobs =
     hrRole === "recruiter"
       ? orgJobs.filter((j) => j.created_by === ctx.id)
@@ -525,21 +554,49 @@ export default async function HRDashboardPage() {
   const thirtyDaysAgo = new Date();
   thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
-  let leavesQuery = admin
-    .from("leave_requests")
-    .select("id, status");
-  if (tenantId && tenantEmployeeIds.length > 0) {
-    leavesQuery = leavesQuery.in("employee_id", tenantEmployeeIds);
-  }
+  const scopedEmployees = whiScopeDeptId
+    ? tenantEmployees.filter((e) => e.department_id === whiScopeDeptId)
+    : tenantEmployees;
+  const scopedEmployeeIds = scopedEmployees.map((e) => e.id);
 
-  let attendanceLogsQuery = admin
-    .from("attendance_logs")
-    .select("id, late_minutes, zone_status")
-    .gte("created_at", thirtyDaysAgo.toISOString())
-    .limit(1000);
-  if (tenantId) {
-    attendanceLogsQuery = attendanceLogsQuery.eq("tenant_id", tenantId);
-  }
+  const leavesQuery =
+    scopedEmployeeIds.length > 0
+      ? admin.from("leave_requests").select("id, status").in("employee_id", scopedEmployeeIds)
+      : Promise.resolve({ data: [] });
+
+  const attendanceLogsQuery =
+    scopedEmployeeIds.length > 0
+      ? admin
+          .from("attendance_logs")
+          .select("id, employee_id, late_minutes, overbreak_minutes, zone_status, created_at")
+          .in("employee_id", scopedEmployeeIds)
+          .gte("created_at", thirtyDaysAgo.toISOString())
+          .limit(2000)
+      : Promise.resolve({ data: [] });
+
+  const offboardingQuery =
+    scopedEmployeeIds.length > 0
+      ? admin
+          .from("offboarding_cases")
+          .select("id, employee_id, status")
+          .in("employee_id", scopedEmployeeIds)
+      : Promise.resolve({ data: [] });
+
+  const pendingWfhQuery =
+    scopedEmployeeIds.length > 0
+      ? admin
+          .from("employee_remote_residences")
+          .select("id, employee_id, approval_status, is_active, pending_latitude")
+          .in("employee_id", scopedEmployeeIds)
+      : Promise.resolve({ data: [] });
+
+  const incidentsQuery =
+    scopedEmployeeIds.length > 0
+      ? admin
+          .from("incident_reports")
+          .select("id, employee_id, status, nte_deadline_at")
+          .in("employee_id", scopedEmployeeIds)
+      : Promise.resolve({ data: [] });
 
   const scopedAppIds = typedApps.map((a) => a.id);
   const offersQuery =
@@ -555,11 +612,17 @@ export default async function HRDashboardPage() {
     { count: interviewsToday },
     { data: attendanceRows },
     { data: offerRows },
+    { data: offboardingRows },
+    { data: incidentRows },
+    { data: wfhRows },
   ] = await Promise.all([
-    tenantId && tenantEmployeeIds.length === 0 ? Promise.resolve({ data: [] }) : leavesQuery,
+    leavesQuery,
     scopedJobIds.length > 0 ? interviewsQuery : Promise.resolve({ count: 0 }),
     attendanceLogsQuery,
     offersQuery,
+    offboardingQuery,
+    incidentsQuery,
+    pendingWfhQuery,
   ]);
 
   const allLeaves = (leaveRows ?? []) as Array<{ id: string; status: string | null }>;
@@ -568,49 +631,82 @@ export default async function HRDashboardPage() {
       String(l.status ?? "").toLowerCase()
     )
   ).length;
-  const approvedLeaves = allLeaves.filter(
-    (l) => String(l.status ?? "").toLowerCase() === "approved"
-  ).length;
 
-  // 1. Active Retention Rate
-  const activeEmpCount = tenantEmployees.filter((e) =>
-    ["active", "onboarding", "on_leave", ""].includes(
-      String(e.employment_status ?? "").toLowerCase()
-    )
-  ).length;
-  const separatedEmpCount = tenantEmployees.filter((e) =>
-    ["separated", "terminated", "inactive"].includes(
-      String(e.employment_status ?? "").toLowerCase()
-    )
-  ).length;
-  const retentionTotal = activeEmpCount + separatedEmpCount;
-  const retentionPct =
-    retentionTotal > 0 ? Math.round((activeEmpCount / retentionTotal) * 100) : null;
-
-  // 2. Attendance Punctuality (30d)
+  // 1. Attendance Punctuality (30d) + daily trend sparkline
   const attLogs = (attendanceRows ?? []) as Array<{
     id: string;
     late_minutes: number | null;
+    overbreak_minutes: number | null;
     zone_status: string | null;
+    created_at: string | null;
   }>;
-  const onTimeLogs = attLogs.filter(
-    (l) => (l.late_minutes ?? 0) === 0 && l.zone_status !== "outside_zone"
+  const isOnTimeLog = (l: { late_minutes: number | null; zone_status: string | null }) =>
+    (l.late_minutes ?? 0) === 0 && l.zone_status !== "outside_zone";
+  const onTimeLogs = attLogs.filter(isOnTimeLog).length;
+  const flaggedLogs = attLogs.filter(
+    (l) => (l.late_minutes ?? 0) > 0 || (l.overbreak_minutes ?? 0) > 0
   ).length;
   const punctualityPct =
     attLogs.length > 0 ? Math.round((onTimeLogs / attLogs.length) * 100) : null;
 
-  // 3. Schedule & Leave Stability
-  const reviewedLeaves = allLeaves.filter(
-    (l) => !["cancelled"].includes(String(l.status ?? "").toLowerCase())
-  );
-  const leaveStabilityPct =
-    reviewedLeaves.length > 0
-      ? Math.round((approvedLeaves / reviewedLeaves.length) * 100)
-      : activeEmpCount > 0
-        ? 100
-        : null;
+  const dayBuckets = new Map<string, { onTime: number; total: number }>();
+  for (const l of attLogs) {
+    if (!l.created_at) continue;
+    const day = new Date(l.created_at).toLocaleDateString("en-CA", {
+      timeZone: "Asia/Manila",
+    });
+    const bucket = dayBuckets.get(day) ?? { onTime: 0, total: 0 };
+    bucket.total += 1;
+    if (isOnTimeLog(l)) bucket.onTime += 1;
+    dayBuckets.set(day, bucket);
+  }
+  const trend = Array.from(dayBuckets.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, b]) => ({ date, value: Math.round((b.onTime / b.total) * 100) }));
 
-  // 4. Hiring Velocity / Offer Acceptance
+  // 2. Active Retention: active headcount vs active offboarding cases
+  const activeEmployeesList = scopedEmployees.filter((e) =>
+    ["active", "onboarding", "on_leave", "probation", ""].includes(
+      String(e.employment_status ?? "").toLowerCase()
+    )
+  );
+  const activeHeadcount = activeEmployeesList.length;
+
+  const workModelDistribution = { onsite: 0, hybrid: 0, wfh: 0, remote: 0 };
+  for (const emp of activeEmployeesList) {
+    const mode = String(emp.work_mode ?? "onsite").trim().toLowerCase();
+    if (mode === "hybrid") workModelDistribution.hybrid += 1;
+    else if (mode === "wfh") workModelDistribution.wfh += 1;
+    else if (mode === "remote") workModelDistribution.remote += 1;
+    else workModelDistribution.onsite += 1;
+  }
+
+  const pendingWfhApprovals = (
+    (wfhRows ?? []) as Array<{
+      approval_status: string | null;
+      is_active: boolean | null;
+      pending_latitude: number | null;
+    }>
+  ).filter(
+    (r) =>
+      r.approval_status === "pending" ||
+      r.pending_latitude != null ||
+      (r.is_active === false && r.approval_status !== "rejected")
+  ).length;
+  const activeOffboarding = (
+    (offboardingRows ?? []) as Array<{ status: string | null }>
+  ).filter(
+    (c) => !["completed", "cancelled"].includes(String(c.status ?? "").toLowerCase())
+  ).length;
+  const retentionPct =
+    activeHeadcount > 0
+      ? Math.max(
+          0,
+          Math.round(((activeHeadcount - activeOffboarding) / activeHeadcount) * 100)
+        )
+      : null;
+
+  // 3. Hiring Velocity / Offer Acceptance
   const typedOffers = (offerRows ?? []) as Array<{
     id: string;
     status: string | null;
@@ -622,37 +718,66 @@ export default async function HRDashboardPage() {
   const offerAcceptancePct =
     typedOffers.length > 0 ? Math.round((signedOffers / typedOffers.length) * 100) : null;
 
+  // 4. Compliance / IR Health: open NTEs + unresolved incident reports
+  const incidents = (incidentRows ?? []) as Array<{
+    status: string | null;
+    nte_deadline_at: string | null;
+  }>;
+  const nowMs = Date.now();
+  const unresolvedIncidents = incidents.filter(
+    (i) => !["resolved", "dismissed"].includes(String(i.status ?? "").toLowerCase())
+  );
+  const openNtes = incidents.filter(
+    (i) => String(i.status ?? "").toLowerCase() === "nte_issued"
+  );
+  const overdueNtes = openNtes.filter(
+    (i) => i.nte_deadline_at && Date.parse(i.nte_deadline_at) < nowMs
+  ).length;
+  const compliancePct =
+    incidents.length > 0
+      ? Math.round(((incidents.length - unresolvedIncidents.length) / incidents.length) * 100)
+      : 100;
+
+  const pctValues = [punctualityPct, retentionPct, offerAcceptancePct, compliancePct].filter(
+    (v): v is number => v !== null
+  );
+  const overall =
+    pctValues.length > 0
+      ? Math.round(pctValues.reduce((sum, v) => sum + v, 0) / pctValues.length)
+      : null;
+
   const workforceHealth: WorkforceHealthMetrics = {
-    retention: {
-      percentage: retentionPct,
-      detail:
-        retentionTotal > 0
-          ? `${activeEmpCount} active of ${retentionTotal} total headcount`
-          : "No employee records yet",
+    scope: {
+      kind: whiScopeDeptId ? "department" : "company",
+      label: whiScopeLabel,
     },
+    overall,
+    trend,
     punctuality: {
       percentage: punctualityPct,
-      detail:
-        attLogs.length > 0
-          ? `${onTimeLogs} on-time & verified of ${attLogs.length} logs (30d)`
-          : "No attendance logs in last 30 days",
+      onTime: onTimeLogs,
+      total: attLogs.length,
+      flagged: flaggedLogs,
     },
-    leaveStability: {
-      percentage: leaveStabilityPct,
-      detail:
-        reviewedLeaves.length > 0
-          ? `${approvedLeaves} approved of ${reviewedLeaves.length} leave requests`
-          : activeEmpCount > 0
-            ? "Full team availability — 0 leave requests"
-            : "No leave history yet",
+    retention: {
+      percentage: retentionPct,
+      activeHeadcount,
+      activeOffboarding,
     },
-    offerAcceptance: {
+    hiring: {
       percentage: offerAcceptancePct,
-      detail:
-        typedOffers.length > 0
-          ? `${signedOffers} accepted of ${typedOffers.length} issued offers`
-          : "No offers issued yet",
+      accepted: signedOffers,
+      issued: typedOffers.length,
     },
+    compliance: {
+      percentage: compliancePct,
+      openNtes: openNtes.length,
+      overdueNtes,
+      unresolved: unresolvedIncidents.length,
+      total: incidents.length,
+    },
+    workModelDistribution,
+    pendingWfhApprovals,
   };
 
   return (
@@ -660,7 +785,7 @@ export default async function HRDashboardPage() {
       hrRole={hrRole}
       fullName={fullName}
       roleLabelText={roleLabelText}
-      totalEmployees={tenantEmployees.length}
+      totalEmployees={scopedEmployees.length}
       activeJobs={activeJobsCount}
       pendingLeaves={pendingLeaves}
       interviewsToday={interviewsToday ?? 0}

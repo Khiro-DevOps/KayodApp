@@ -56,11 +56,147 @@ export type WorkforceHealthMetricItem = {
 };
 
 export type WorkforceHealthMetrics = {
-  retention: WorkforceHealthMetricItem;
-  punctuality: WorkforceHealthMetricItem;
-  leaveStability: WorkforceHealthMetricItem;
-  offerAcceptance: WorkforceHealthMetricItem;
+  scope: { kind: "company" | "department"; label: string };
+  overall: number | null;
+  trend: Array<{ date: string; value: number }>;
+  punctuality: { percentage: number | null; onTime: number; total: number; flagged: number };
+  retention: { percentage: number | null; activeHeadcount: number; activeOffboarding: number };
+  hiring: { percentage: number | null; accepted: number; issued: number };
+  compliance: {
+    percentage: number | null;
+    openNtes: number;
+    overdueNtes: number;
+    unresolved: number;
+    total: number;
+  };
+  workModelDistribution?: {
+    onsite: number;
+    hybrid: number;
+    wfh: number;
+    remote: number;
+  };
+  pendingWfhApprovals?: number;
 };
+
+function scoreTone(pct: number | null): { text: string; stroke: string; bar: string } {
+  if (pct === null) return { text: "text-slate-400", stroke: "#CBD5E1", bar: "bg-slate-300" };
+  return { text: "text-[#1E1B4B]", stroke: "#1E1B4B", bar: "bg-[#3730A3]" };
+}
+
+function RadialGauge({ value }: { value: number | null }) {
+  const radius = 48;
+  const circumference = 2 * Math.PI * radius;
+  const pct = value ?? 0;
+  const tone = scoreTone(value);
+  return (
+    <div className="relative h-32 w-32 shrink-0">
+      <svg viewBox="0 0 120 120" className="h-full w-full -rotate-90" role="img" aria-label={`Overall index ${value ?? 0} percent`}>
+        <circle cx="60" cy="60" r={radius} fill="none" stroke="#E6E4F0" strokeWidth="11" />
+        <circle
+          cx="60"
+          cy="60"
+          r={radius}
+          fill="none"
+          stroke={tone.stroke}
+          strokeWidth="11"
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={circumference * (1 - pct / 100)}
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <span className="text-2xl font-bold tabular-nums text-[#1E1B4B]">
+          {value !== null ? value : "—"}
+          {value !== null ? <span className="text-sm">%</span> : null}
+        </span>
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-text-muted">
+          Overall
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function TrendSparkline({ data }: { data: Array<{ date: string; value: number }> }) {
+  if (data.length < 2) {
+    return (
+      <p className="text-[11px] text-text-muted">
+        Not enough attendance history for a trend yet.
+      </p>
+    );
+  }
+  const w = 220;
+  const h = 44;
+  const pad = 3;
+  const points = data.map((d, i) => {
+    const x = pad + (i / (data.length - 1)) * (w - pad * 2);
+    const y = pad + (1 - d.value / 100) * (h - pad * 2);
+    return [x, y] as const;
+  });
+  const line = points.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+  const area = `${pad},${h - pad} ${line} ${w - pad},${h - pad}`;
+  const last = data[data.length - 1];
+  const first = data[0];
+  const delta = last.value - first.value;
+  return (
+    <div className="w-full">
+      <svg viewBox={`0 0 ${w} ${h}`} className="h-11 w-full" preserveAspectRatio="none" role="img" aria-label="30-day punctuality trend">
+        <polygon points={area} fill="#1E1B4B" fillOpacity="0.07" />
+        <polyline points={line} fill="none" stroke="#1E1B4B" strokeWidth="1.75" strokeLinejoin="round" strokeLinecap="round" />
+        <circle cx={points[points.length - 1][0]} cy={points[points.length - 1][1]} r="2.5" fill="#1E1B4B" />
+      </svg>
+      <div className="mt-1 flex items-center justify-between text-[10px] font-medium text-text-muted">
+        <span>30-day punctuality trend</span>
+        <span className={delta >= 0 ? "text-emerald-700" : "text-rose-700"}>
+          {delta >= 0 ? "▲" : "▼"} {Math.abs(delta)} pts
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function HealthMetricRow({
+  icon,
+  tone,
+  label,
+  value,
+  pct,
+  detail,
+  flag,
+}: {
+  icon: string;
+  tone: WorkspaceIconTone;
+  label: string;
+  value: string;
+  pct: number | null;
+  detail: string;
+  flag?: React.ReactNode;
+}) {
+  const t = scoreTone(pct);
+  return (
+    <div className="flex items-center gap-3 rounded-2xl border border-[#1E1B4B]/[0.06] bg-[#F8F9FC] px-3.5 py-2.5">
+      <WorkspaceIconBadge tone={tone} className="h-8 w-8">
+        <span className="material-symbols-outlined text-[17px]">{icon}</span>
+      </WorkspaceIconBadge>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center justify-between gap-2">
+          <p className="truncate text-xs font-semibold text-[#1E1B4B]">{label}</p>
+          <span className={`shrink-0 whitespace-nowrap text-sm font-bold tabular-nums ${t.text}`}>{value}</span>
+        </div>
+        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white">
+          <div
+            className={`h-full rounded-full ${t.bar}`}
+            style={{ width: `${pct !== null ? Math.max(3, pct) : 0}%` }}
+          />
+        </div>
+        <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+          <p className="text-[11px] text-text-muted">{detail}</p>
+          {flag}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 type HRDashboardViewProps = {
   hrRole: HrSubRole;
@@ -665,48 +801,20 @@ export default function HRDashboardView({
 
   // ── HR Admin & HR Generalist Dashboard ─────────────────────────────────────
   const isAdmin = hrRole === "hr_admin";
-  const healthMetrics = [
-    {
-      key: "retention",
-      label: "Active Retention Rate",
-      icon: "verified_user",
-      tone: "indigo" as WorkspaceIconTone,
-      barClass: "bg-[#1E1B4B]",
-      data: workforceHealth?.retention ?? { percentage: null, detail: "No employee records yet" },
-    },
-    {
-      key: "punctuality",
-      label: "Attendance Punctuality (30d)",
-      icon: "schedule",
-      tone: "emerald" as WorkspaceIconTone,
-      barClass: "bg-emerald-500",
-      data: workforceHealth?.punctuality ?? { percentage: null, detail: "No attendance logs yet" },
-    },
-    {
-      key: "leaveStability",
-      label: "Schedule & Leave Stability",
-      icon: "event_available",
-      tone: "violet" as WorkspaceIconTone,
-      barClass: "bg-indigo-500",
-      data: workforceHealth?.leaveStability ?? { percentage: null, detail: "No leave records yet" },
-    },
-    {
-      key: "offerAcceptance",
-      label: "Offer Acceptance Velocity",
-      icon: "handshake",
-      tone: "amber" as WorkspaceIconTone,
-      barClass: "bg-amber-500",
-      data: workforceHealth?.offerAcceptance ?? { percentage: null, detail: "No offers issued yet" },
-    },
-  ];
-
-  const availablePcts = healthMetrics
-    .map((m) => m.data.percentage)
-    .filter((v): v is number => v !== null);
-  const compositeScore =
-    availablePcts.length > 0
-      ? Math.round(availablePcts.reduce((sum, v) => sum + v, 0) / availablePcts.length)
-      : null;
+  const wh: WorkforceHealthMetrics = workforceHealth ?? {
+    scope: { kind: "company", label: "Company-wide" },
+    overall: null,
+    trend: [],
+    punctuality: { percentage: null, onTime: 0, total: 0, flagged: 0 },
+    retention: { percentage: null, activeHeadcount: 0, activeOffboarding: 0 },
+    hiring: { percentage: null, accepted: 0, issued: 0 },
+    compliance: { percentage: null, openNtes: 0, overdueNtes: 0, unresolved: 0, total: 0 },
+    workModelDistribution: { onsite: 0, hybrid: 0, wfh: 0, remote: 0 },
+    pendingWfhApprovals: 0,
+  };
+  const dist = wh.workModelDistribution ?? { onsite: 0, hybrid: 0, wfh: 0, remote: 0 };
+  const distTotal = dist.onsite + dist.hybrid + dist.wfh + dist.remote;
+  const pendingWfhApprovals = wh.pendingWfhApprovals ?? 0;
 
   return (
     <div className="space-y-6">
@@ -763,55 +871,187 @@ export default function HRDashboardView({
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <WorkspaceCard variant="glass" className="flex flex-col p-6 lg:col-span-2">
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3 items-start">
+        <WorkspaceCard variant="glass" className="flex h-fit flex-col p-6 lg:col-span-2">
+          <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-lg font-bold text-[#1E1B4B]">Workforce Health Index</h2>
               <p className="text-xs text-text-muted">
-                Live operational telemetry from retention, attendance, leave stability, and offer acceptance
+                Punctuality, retention, hiring velocity, and compliance health
               </p>
             </div>
-            {compositeScore !== null ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700 whitespace-nowrap">
-                <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                {compositeScore}% Overall Index
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-bold text-[#1E1B4B]">
+              <span className="material-symbols-outlined text-[14px]">
+                {wh.scope.kind === "department" ? "apartment" : "public"}
               </span>
-            ) : null}
+              {wh.scope.label}
+            </span>
           </div>
 
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 flex-1">
-            {healthMetrics.map((metric) => {
-              const pct = metric.data.percentage;
-              return (
-                <WorkspaceCard key={metric.key} variant="inset" className="flex flex-col justify-between p-4">
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <WorkspaceIconBadge tone={metric.tone} className="h-9 w-9">
-                          <span className="material-symbols-outlined text-[18px]">{metric.icon}</span>
-                        </WorkspaceIconBadge>
-                        <p className="text-xs font-semibold text-[#1E1B4B] truncate">
-                          {metric.label}
-                        </p>
-                      </div>
-                      <span className="text-lg font-bold tabular-nums text-[#1E1B4B] shrink-0">
-                        {pct !== null ? `${pct}%` : "—"}
-                      </span>
-                    </div>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-5">
+            {/* Left: radial gauge + 30-day trend */}
+            <div className="flex flex-col items-center justify-between gap-3 rounded-2xl border border-[#1E1B4B]/[0.06] bg-[#F8F9FC] p-4 md:col-span-2">
+              <RadialGauge value={wh.overall} />
+              <TrendSparkline data={wh.trend} />
+            </div>
 
-                    <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-white border border-[#1E1B4B]/[0.06]">
+            {/* Right: 4 high-signal metric rows */}
+            <div className="flex flex-col gap-2.5 md:col-span-3">
+              <HealthMetricRow
+                icon="schedule"
+                tone="indigo"
+                label="Attendance Punctuality (30d)"
+                value={wh.punctuality.percentage !== null ? `${wh.punctuality.percentage}%` : "—"}
+                pct={wh.punctuality.percentage}
+                detail={
+                  wh.punctuality.total > 0
+                    ? `${wh.punctuality.onTime} on-time of ${wh.punctuality.total} logs`
+                    : "No attendance logs in last 30 days"
+                }
+                flag={
+                  wh.punctuality.flagged > 0 ? (
+                    <span className="whitespace-nowrap rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                      {wh.punctuality.flagged} late/overbreak flag{wh.punctuality.flagged === 1 ? "" : "s"}
+                    </span>
+                  ) : null
+                }
+              />
+              <HealthMetricRow
+                icon="verified_user"
+                tone="indigo"
+                label="Active Retention"
+                value={wh.retention.percentage !== null ? `${wh.retention.percentage}%` : "—"}
+                pct={wh.retention.percentage}
+                detail={`${wh.retention.activeHeadcount} active headcount`}
+                flag={
+                  <span
+                    className={`whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                      wh.retention.activeOffboarding > 0
+                        ? "border-amber-200 bg-amber-50 text-amber-800"
+                        : "border-slate-200 bg-white text-slate-600"
+                    }`}
+                  >
+                    {wh.retention.activeOffboarding} active offboarding
+                  </span>
+                }
+              />
+              <HealthMetricRow
+                icon="handshake"
+                tone="violet"
+                label="Hiring Velocity"
+                value={wh.hiring.percentage !== null ? `${wh.hiring.percentage}%` : "—"}
+                pct={wh.hiring.percentage}
+                detail={
+                  wh.hiring.issued > 0
+                    ? `${wh.hiring.accepted} accepted of ${wh.hiring.issued} offers`
+                    : "No offers issued yet"
+                }
+              />
+              <HealthMetricRow
+                icon="gavel"
+                tone="indigo"
+                label="Compliance / IR Health"
+                value={wh.compliance.percentage !== null ? `${wh.compliance.percentage}%` : "—"}
+                pct={wh.compliance.percentage}
+                detail={`${wh.compliance.openNtes} open NTE${wh.compliance.openNtes === 1 ? "" : "s"} · ${wh.compliance.unresolved} unresolved IR${wh.compliance.unresolved === 1 ? "" : "s"}`}
+                flag={
+                  wh.compliance.overdueNtes > 0 ? (
+                    <span className="whitespace-nowrap rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
+                      {wh.compliance.overdueNtes} overdue
+                    </span>
+                  ) : null
+                }
+              />
+            </div>
+          </div>
+
+          {/* Live Workforce Snapshot Footer */}
+          <div className="mt-4 space-y-3 border-t border-[#1E1B4B]/[0.08] pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#1E1B4B]">
+                Live Workforce Snapshot
+              </span>
+              <span className="text-[11px] font-medium text-text-muted">
+                Work Model Distribution ({distTotal} active)
+              </span>
+            </div>
+
+            {distTotal > 0 ? (
+              <div className="space-y-2">
+                <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-[#F1F0FA]">
+                  {[
+                    { key: "onsite", count: dist.onsite, color: "bg-[#1E1B4B]" },
+                    { key: "hybrid", count: dist.hybrid, color: "bg-[#3730A3]" },
+                    { key: "wfh", count: dist.wfh, color: "bg-[#6366F1]" },
+                    { key: "remote", count: dist.remote, color: "bg-slate-400" },
+                  ]
+                    .filter((seg) => seg.count > 0)
+                    .map((seg) => (
                       <div
-                        className={`h-full rounded-full transition-all ${metric.barClass}`}
-                        style={{ width: `${pct !== null ? Math.max(4, pct) : 0}%` }}
+                        key={seg.key}
+                        className={`h-full ${seg.color}`}
+                        style={{ width: `${(seg.count / distTotal) * 100}%` }}
                       />
-                    </div>
-                  </div>
+                    ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-[#1E1B4B]" />
+                    Onsite <strong className="text-[#1E1B4B] tabular-nums">{dist.onsite}</strong>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-[#3730A3]" />
+                    Hybrid <strong className="text-[#1E1B4B] tabular-nums">{dist.hybrid}</strong>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-[#6366F1]" />
+                    WFH <strong className="text-[#1E1B4B] tabular-nums">{dist.wfh}</strong>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-slate-400" />
+                    Remote <strong className="text-[#1E1B4B] tabular-nums">{dist.remote}</strong>
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <p className="text-[11px] text-text-muted">No active employees to distribute yet.</p>
+            )}
 
-                  <p className="mt-2.5 text-[11px] text-text-muted">{metric.data.detail}</p>
-                </WorkspaceCard>
-              );
-            })}
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <Link
+                href="/hr/employees"
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors ${
+                  pendingWfhApprovals > 0
+                    ? "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                    : "border-[#1E1B4B]/10 bg-[#F8F9FC] text-[#1E1B4B] hover:bg-[#ECEAF9]"
+                }`}
+              >
+                <span className="material-symbols-outlined text-[14px]">location_on</span>
+                {pendingWfhApprovals} Pending WFH Approval{pendingWfhApprovals === 1 ? "" : "s"}
+              </Link>
+              <Link
+                href="/hr/offboarding"
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors ${
+                  wh.retention.activeOffboarding > 0
+                    ? "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                    : "border-[#1E1B4B]/10 bg-[#F8F9FC] text-[#1E1B4B] hover:bg-[#ECEAF9]"
+                }`}
+              >
+                <span className="material-symbols-outlined text-[14px]">exit_to_app</span>
+                {wh.retention.activeOffboarding} Active Offboarding
+              </Link>
+              <Link
+                href="/hr/incidents"
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors ${
+                  wh.compliance.openNtes > 0 || wh.compliance.unresolved > 0
+                    ? "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                    : "border-[#1E1B4B]/10 bg-[#F8F9FC] text-[#1E1B4B] hover:bg-[#ECEAF9]"
+                }`}
+              >
+                <span className="material-symbols-outlined text-[14px]">gavel</span>
+                {wh.compliance.openNtes} Open NTE{wh.compliance.openNtes === 1 ? "" : "s"} · {wh.compliance.unresolved} IR{wh.compliance.unresolved === 1 ? "" : "s"}
+              </Link>
+            </div>
           </div>
         </WorkspaceCard>
 
