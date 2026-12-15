@@ -26,10 +26,10 @@ export async function getOfferContext(offerId: string): Promise<OfferContext> {
     .from('job_offers')
     .select(`
       *,
-      applications (
+      job_applications (
         id,
-        candidate_id,
-        profiles!applications_candidate_id_fkey (
+        applicant_id,
+        profiles!job_applications_applicant_id_fkey (
           first_name,
           last_name,
           email
@@ -48,7 +48,7 @@ export async function getOfferContext(offerId: string): Promise<OfferContext> {
 
   if (error || !offer) throw new Error("Offer not found");
 
-  const offerApplications = offer.applications as {
+  const offerApplications = offer.job_applications as {
     profiles?: { first_name?: string | null; last_name?: string | null; email?: string | null } | null;
   } | null;
   const offerJobPostings = offer.job_postings as {
