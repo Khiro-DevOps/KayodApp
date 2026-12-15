@@ -91,9 +91,9 @@ export async function POST(req: NextRequest, ctx: unknown) {
     }
 
     const { data: application, error: applicationError } = await admin
-      .from("applications")
+      .from("job_applications")
       .select(
-        `id, candidate_id, job_postings ( title, tenant_id, created_by )`
+        `id, applicant_id, job_id, job_postings!job_applications_job_id_fkey ( title, tenant_id, created_by )`
       )
       .eq("id", offer.application_id)
       .maybeSingle();
@@ -103,22 +103,15 @@ export async function POST(req: NextRequest, ctx: unknown) {
     }
 
     // Strictly enforce that only the offer's candidate may submit a negotiation
-    if (application.candidate_id !== user.id) {
+    if (application.applicant_id !== user.id) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    let hrRecipientId: string | null = offer.hr_id ?? null;
+    const jobPostingRecord = (application as {
+      job_postings?: { title?: string | null; tenant_id?: string | null; created_by?: string | null } | null;
+    }).job_postings;
 
-    if (!hrRecipientId) {
-      const { data: jobPosting } = await admin
-        .from("applications")
-        .select("job_postings ( created_by )")
-        .eq("id", offer.application_id)
-        .maybeSingle();
-
-      const jpRel = (jobPosting as { job_postings?: { created_by?: string | null } | null } | null)?.job_postings;
-      hrRecipientId = jpRel?.created_by ?? null;
-    }
+    const hrRecipientId: string | null = offer.hr_id ?? jobPostingRecord?.created_by ?? null;
 
     const [candidateResult, existingNegotiationResult] = await Promise.all([
       admin
@@ -164,9 +157,6 @@ export async function POST(req: NextRequest, ctx: unknown) {
     }
 
     const candidateName = [candidateResult.data?.first_name, candidateResult.data?.last_name].filter(Boolean).join(" ") || "The candidate";
-    const jobPostingRecord = (application as {
-      job_postings?: { title?: string | null; tenant_id?: string | null; created_by?: string | null } | null;
-    }).job_postings;
     const jobTitle = jobPostingRecord?.title ?? "the offer";
 
     let resolvedTenantId = jobPostingRecord?.tenant_id ?? null;
@@ -189,7 +179,7 @@ export async function POST(req: NextRequest, ctx: unknown) {
           ? `${candidateName} requested different terms for ${jobTitle}.`
           : `${candidateName} asked a question about ${jobTitle}.`,
       actionUrl: `/hr/offers/${offer.id}`,
-      senderId: application.candidate_id,
+      senderId: application.applicant_id,
       actionName: "offerNegotiateRoute",
     });
 
@@ -204,7 +194,7 @@ export async function POST(req: NextRequest, ctx: unknown) {
             ? `${candidateName} requested different terms for ${jobTitle}.`
             : `${candidateName} asked a question about ${jobTitle}.`,
         actionUrl: `/hr/offers/${offer.id}`,
-        senderId: application.candidate_id,
+        senderId: application.applicant_id,
       });
     }
 
