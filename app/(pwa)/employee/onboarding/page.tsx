@@ -82,7 +82,7 @@ export default async function EmployeeOnboardingPage() {
         {/* Requirements List */}
         <div className="space-y-4 min-w-0">
           <h2 className="text-sm font-bold text-[#1E1B4B] uppercase tracking-wider px-1">
-            Required Documents ({items.length})
+            Documents Checklist ({totalRequirements} Required)
           </h2>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start min-w-0">

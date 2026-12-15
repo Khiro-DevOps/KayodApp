@@ -398,6 +398,14 @@ export async function reviewLeaveRequest(formData: FormData) {
         }>()
     : { data: null };
 
+  if (leaveEmp?.profile_id && leaveEmp.profile_id === user.id) {
+    redirect(
+      `/hr/leaves?error=${encodeURIComponent(
+        "Self-service guardrail: you cannot approve or reject your own leave request."
+      )}`
+    );
+  }
+
   const nowIso = new Date().toISOString();
 
   // Update the leave request status + HR audit fields

@@ -60,8 +60,15 @@ export default async function EmployeeLayout({
   const authRole = (user.user_metadata?.role ?? rawMetadata.role) as string | undefined;
 
   let role = effectiveRole(profile?.role, authRole);
+  const isHrUser = role === "hr_manager" || role === "admin";
+  const hasActiveTenantEmployee =
+    Boolean(myEmployee?.id) &&
+    myEmployee?.employment_status === "active" &&
+    (!profile?.tenant_id ||
+      !myEmployee?.tenant_id ||
+      myEmployee.tenant_id === profile.tenant_id);
 
-  if (role === "hr_manager" || role === "admin") {
+  if (isHrUser && !hasActiveTenantEmployee) {
     redirect("/hr");
   }
 
@@ -82,7 +89,7 @@ export default async function EmployeeLayout({
   }
 
   let allowSeparatedReadOnly = false;
-  if (role !== "employee") {
+  if (role !== "employee" && !(isHrUser && hasActiveTenantEmployee)) {
     if (String(role) === "applicant" || role === "candidate") {
       allowSeparatedReadOnly = myEmployee?.employment_status === "separated";
     }
@@ -184,6 +191,7 @@ export default async function EmployeeLayout({
       initialDisplayName={displayName}
       initialAvatarUrl={profile?.avatar_url ?? null}
       initialCompanyName={companyName}
+      canSwitchToHr={isHrUser && hasActiveTenantEmployee}
       config={{
         label: "Employee Portal",
         navItems,

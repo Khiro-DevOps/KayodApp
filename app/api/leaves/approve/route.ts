@@ -57,12 +57,19 @@ export async function POST(request: Request) {
   // Strictly enforce tenant isolation before mutating leave request
   const { data: targetEmp } = await admin
     .from("employees")
-    .select("id, tenant_id")
+    .select("id, tenant_id, profile_id")
     .eq("id", leave.employee_id)
-    .maybeSingle<{ id: string; tenant_id?: string | null }>();
+    .maybeSingle<{ id: string; tenant_id?: string | null; profile_id?: string | null }>();
 
   if (!targetEmp?.tenant_id || targetEmp.tenant_id !== hrCtx.tenant_id) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  if (targetEmp.profile_id && targetEmp.profile_id === hrCtx.id) {
+    return NextResponse.json(
+      { error: "Self-service guardrail: you cannot approve or reject your own leave request." },
+      { status: 403 }
+    );
   }
 
   // Update leave request status + Phase 2 HR audit columns

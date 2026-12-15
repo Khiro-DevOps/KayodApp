@@ -26,9 +26,7 @@ export default async function NewLeavePage({ searchParams }: Props) {
     .select("role")
     .eq("id", user.id)
     .single();
-  if (profile?.role === "hr_manager" || profile?.role === "admin") {
-    redirect("/hr");
-  }
+  const isHrProfile = profile?.role === "hr_manager" || profile?.role === "admin";
 
   const admin = getAdminClient();
   const { data: employee } = await admin
@@ -44,8 +42,8 @@ export default async function NewLeavePage({ searchParams }: Props) {
       probation_end_date: string | null;
     }>();
 
-  if (!employee) {
-    redirect("/employee/dashboard");
+  if (!employee || (isHrProfile && employee.employment_status !== "active")) {
+    redirect(isHrProfile ? "/hr" : "/employee/dashboard");
   }
 
   const currentYear = new Date().getFullYear();

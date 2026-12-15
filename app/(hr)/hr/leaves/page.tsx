@@ -28,6 +28,7 @@ type LeaveRequestWithEmployee = {
   filed_at?: string;
   created_at?: string;
   employees: {
+    profile_id?: string | null;
     job_title: string | null;
     profiles: {
       first_name: string | null;
@@ -57,7 +58,7 @@ export default async function HRLeavesPage({
 }) {
   const resolvedParams = searchParams ? await searchParams : {};
   const actionError = resolvedParams?.error ?? null;
-  await requireHrPermission("leaves:view");
+  const ctx = await requireHrPermission("leaves:view");
 
   const admin = getAdminClient();
   const { data: initialRequests, error: requestsError } = await admin
@@ -131,6 +132,7 @@ export default async function HRLeavesPage({
       status: normalizedStatus,
       employees: emp
         ? {
+            profile_id: emp.profile_id ?? null,
             job_title: resolvedPos,
             profiles: prof
               ? {
@@ -314,31 +316,55 @@ export default async function HRLeavesPage({
 
                   {/* Decision Action Form */}
                   <div className="pt-2 border-t border-[#1E1B4B]/[0.06] flex flex-wrap items-center justify-between gap-3">
-                    <form action={reviewLeaveRequest} className="flex items-center gap-2 w-full sm:w-auto">
-                      <input type="hidden" name="leave_id" value={req.id} />
-                      <input
-                        type="text"
-                        name="hr_remarks"
-                        placeholder="Optional remarks..."
-                        className="rounded-xl border border-[#1E1B4B]/10 px-3 py-1.5 text-xs outline-none focus:border-[#1E1B4B] flex-1 sm:w-64 bg-white text-text-main"
-                      />
-                      <button
-                        type="submit"
-                        name="action"
-                        value="approved"
-                        className="rounded-xl bg-success px-4 py-1.5 text-xs font-semibold text-white hover:bg-success/90 transition-colors shadow-xs"
-                      >
-                        Approve
-                      </button>
-                      <button
-                        type="submit"
-                        name="action"
-                        value="rejected"
-                        className="rounded-xl bg-error px-4 py-1.5 text-xs font-semibold text-white hover:bg-error/90 transition-colors shadow-xs"
-                      >
-                        Reject
-                      </button>
-                    </form>
+                    {req.employees?.profile_id === ctx.id ? (
+                      <div className="flex flex-wrap items-center justify-between gap-3 w-full">
+                        <p className="text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-1.5">
+                          Self-service guardrail: another authorized HR reviewer must approve or reject your leave request.
+                        </p>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled
+                            className="rounded-xl bg-success/40 px-4 py-1.5 text-xs font-semibold text-white cursor-not-allowed"
+                          >
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            disabled
+                            className="rounded-xl bg-error/40 px-4 py-1.5 text-xs font-semibold text-white cursor-not-allowed"
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <form action={reviewLeaveRequest} className="flex items-center gap-2 w-full sm:w-auto">
+                        <input type="hidden" name="leave_id" value={req.id} />
+                        <input
+                          type="text"
+                          name="hr_remarks"
+                          placeholder="Optional remarks..."
+                          className="rounded-xl border border-[#1E1B4B]/10 px-3 py-1.5 text-xs outline-none focus:border-[#1E1B4B] flex-1 sm:w-64 bg-white text-text-main"
+                        />
+                        <button
+                          type="submit"
+                          name="action"
+                          value="approved"
+                          className="rounded-xl bg-success px-4 py-1.5 text-xs font-semibold text-white hover:bg-success/90 transition-colors shadow-xs"
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="submit"
+                          name="action"
+                          value="rejected"
+                          className="rounded-xl bg-error px-4 py-1.5 text-xs font-semibold text-white hover:bg-error/90 transition-colors shadow-xs"
+                        >
+                          Reject
+                        </button>
+                      </form>
+                    )}
                   </div>
                 </WorkspaceCard>
               );

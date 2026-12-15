@@ -1,6 +1,7 @@
 "use server";
 
 import { isHRRole } from "@/lib/roles";
+import { computeOnboardingCounts } from "@/lib/onboarding-progress";
 import {
   resolveHrNotificationRecipients,
   sendNotification,
@@ -11,6 +12,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { revalidatePath } from "next/cache";
 import type {
+  Employee,
   EmployeeOnboardingProgress,
   OnboardingDocumentRequirement,
   EmployeeOnboardingDocument,
@@ -52,7 +54,7 @@ export async function getEmployeeOnboardingProgress(
     return { success: false, error: "Not authenticated" };
   }
 
-  let targetEmployee: any = null;
+  let targetEmployee: Employee | null = null;
 
   if (employeeId) {
     const { data: emp } = await admin
@@ -141,23 +143,8 @@ export async function getEmployeeOnboardingProgress(
     };
   });
 
-  const counts = {
-    pending: 0,
-    submitted: 0,
-    approved: 0,
-    rejected: 0,
-  };
-
-  for (const item of items) {
-    counts[item.status] = (counts[item.status] || 0) + 1;
-  }
-
-  const totalRequirements = items.length;
-  const approvedCount = counts.approved;
-  const completionPercentage =
-    totalRequirements > 0
-      ? Math.round((approvedCount / totalRequirements) * 100)
-      : 0;
+  const { totalRequirements, approvedCount, completionPercentage, counts } =
+    computeOnboardingCounts(items);
 
   return {
     success: true,
@@ -219,7 +206,11 @@ export async function uploadOnboardingDocument(
   }
 
   // 3. Resolve target employee with strict ownership / tenant HR check
-  let targetEmployee: any = null;
+  let targetEmployee: {
+    id: string;
+    tenant_id: string | null;
+    profile_id: string | null;
+  } | null = null;
   if (explicitEmployeeId) {
     const { data: emp } = await admin
       .from("employees")

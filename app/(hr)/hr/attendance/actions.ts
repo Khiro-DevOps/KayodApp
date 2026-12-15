@@ -102,8 +102,11 @@ export async function reviewAttendanceCorrectionAction(
     return { success: false, error: "Forbidden: cross-tenant access denied." };
   }
 
-  if (!emp) {
-    return { success: false, error: "Employee record not found." };
+  if (emp.profile_id && emp.profile_id === user.id) {
+    return {
+      success: false,
+      error: "Self-service guardrail: you cannot approve or reject your own attendance correction request.",
+    };
   }
 
   const nowIso = new Date().toISOString();
@@ -338,12 +341,18 @@ export async function reviewOvertimeRequestAction(
 
   const { data: otEmp } = await admin
     .from("employees")
-    .select("tenant_id")
+    .select("tenant_id, profile_id")
     .eq("id", otRow.employee_id)
-    .maybeSingle<{ tenant_id: string | null }>();
+    .maybeSingle<{ tenant_id: string | null; profile_id: string | null }>();
 
   if (!otEmp?.tenant_id || otEmp.tenant_id !== actorProfile.tenant_id) {
     return { success: false, error: "Forbidden: cross-tenant access denied." };
+  }
+  if (otEmp.profile_id && otEmp.profile_id === user.id) {
+    return {
+      success: false,
+      error: "Self-service guardrail: you cannot approve or reject your own overtime request.",
+    };
   }
   if (!["pending", "pending_hr", "pending_supervisor"].includes(otRow.status)) {
     return { success: false, error: `Overtime request is already ${otRow.status}.` };
@@ -583,6 +592,12 @@ export async function createPreApprovedOvertimeAction(
   if (!emp) {
     return { success: false, error: "Employee not found." };
   }
+  if (emp.profile_id && emp.profile_id === user.id) {
+    return {
+      success: false,
+      error: "Self-service guardrail: you cannot pre-approve overtime for yourself.",
+    };
+  }
 
   const nowIso = new Date().toISOString();
   const { error: insertErr } = await admin.from("overtime_requests").insert({
@@ -678,6 +693,19 @@ export async function reviewWorkModeRequestAction(payload: {
     return { success: false, error: `Work mode request has already been ${reqRow.status}.` };
   }
 
+  const { data: emp } = await admin
+    .from("employees")
+    .select("profile_id")
+    .eq("id", reqRow.employee_id)
+    .maybeSingle<{ profile_id: string | null }>();
+
+  if (emp?.profile_id && emp.profile_id === user.id) {
+    return {
+      success: false,
+      error: "Self-service guardrail: you cannot approve or reject your own work mode request.",
+    };
+  }
+
   const nowIso = new Date().toISOString();
   const cleanNotes = payload.reviewerRemarks?.trim().slice(0, 1000) || null;
 
@@ -708,12 +736,6 @@ export async function reviewWorkModeRequestAction(payload: {
       { onConflict: "employee_id,effective_date" }
     );
   }
-
-  const { data: emp } = await admin
-    .from("employees")
-    .select("profile_id")
-    .eq("id", reqRow.employee_id)
-    .maybeSingle<{ profile_id: string | null }>();
 
   const modeLabel = reqRow.requested_mode === "wfh" ? "WFH" : "Onsite";
   if (emp?.profile_id) {
@@ -777,11 +799,12 @@ export async function resolveShortLunchAction(
 
   const { data: logRow } = await admin
     .from("attendance_logs")
-    .select("id, tenant_id, attendance_flags")
+    .select("id, tenant_id, employee_id, attendance_flags")
     .eq("id", payload.attendanceLogId)
     .maybeSingle<{
       id: string;
       tenant_id?: string | null;
+      employee_id?: string | null;
       attendance_flags?: string[] | null;
     }>();
 
@@ -790,6 +813,19 @@ export async function resolveShortLunchAction(
   }
   if (!logRow.tenant_id || actorProfile.tenant_id !== logRow.tenant_id) {
     return { success: false, error: "Cross-tenant access denied." };
+  }
+  if (logRow.employee_id) {
+    const { data: logEmp } = await admin
+      .from("employees")
+      .select("profile_id")
+      .eq("id", logRow.employee_id)
+      .maybeSingle<{ profile_id: string | null }>();
+    if (logEmp?.profile_id && logEmp.profile_id === user.id) {
+      return {
+        success: false,
+        error: "Self-service guardrail: you cannot resolve your own attendance flag.",
+      };
+    }
   }
 
   const nowIso = new Date().toISOString();

@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getRoomAccess } from "@/lib/interview-room-access";
 import { isPastConfirmedInterview } from "@/lib/interview-guardrails";
 import { isTerminalApplicationStatus } from "@/lib/technical-interviews";
+import { getRequiredRequirements } from "@/lib/onboarding-progress";
 
 const DEFAULT_TENANT_ID = "00000000-0000-0000-0000-000000000001";
 
@@ -108,7 +109,7 @@ export async function computeEmployeeSidebarBadges(params: {
         .in("status", ["pending", "pending_supervisor", "pending_hr"]),
       client
         .from("onboarding_document_requirements")
-        .select("id")
+        .select("id, is_required")
         .eq("tenant_id", resolvedTenantId),
       client
         .from("employee_onboarding_documents")
@@ -157,21 +158,22 @@ export async function computeEmployeeSidebarBadges(params: {
 
     const leavesCount = leavesRes.count ?? 0;
 
-    // Onboarding incomplete/pending tasks (missing, pending, or rejected)
+    // Onboarding incomplete/pending tasks (required items that are missing, pending, or rejected)
     let requirements = reqsRes.data ?? [];
     if (requirements.length === 0 && resolvedTenantId !== DEFAULT_TENANT_ID) {
       const { data: fallbackReqs } = await client
         .from("onboarding_document_requirements")
-        .select("id")
+        .select("id, is_required")
         .eq("tenant_id", DEFAULT_TENANT_ID);
       requirements = fallbackReqs ?? [];
     }
+    const requiredRequirements = getRequiredRequirements(requirements);
     const docStatusByReqId = new Map<string, string>();
     for (const doc of submittedDocsRes.data ?? []) {
       docStatusByReqId.set(String(doc.requirement_id), String(doc.status ?? "pending"));
     }
     let onboardingPendingCount = 0;
-    for (const req of requirements) {
+    for (const req of requiredRequirements) {
       const status = docStatusByReqId.get(String(req.id)) ?? "pending";
       if (status === "pending" || status === "rejected") {
         onboardingPendingCount += 1;

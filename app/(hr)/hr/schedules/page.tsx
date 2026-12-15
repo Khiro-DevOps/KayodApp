@@ -28,19 +28,19 @@ export default async function HRSchedulesPage() {
 
   const admin = getAdminClient();
 
+  let empQuery = admin
+    .from("employees")
+    .select("*")
+    .order("created_at", { ascending: false });
+  if (hrCtx.tenant_id) {
+    empQuery = empQuery.eq("tenant_id", hrCtx.tenant_id);
+  }
+
   const [
     { data: initialEmployees, error: empError },
-    { count: pendingLeaveCount },
     tenantHolidays,
   ] = await Promise.all([
-    admin
-      .from("employees")
-      .select("*")
-      .order("created_at", { ascending: false }),
-    admin
-      .from("leave_requests")
-      .select("id", { count: "exact", head: true })
-      .eq("status", "pending"),
+    empQuery,
     fetchTenantHolidays(hrCtx.tenant_id, admin),
   ]);
 
@@ -105,8 +105,15 @@ export default async function HRSchedulesPage() {
     day: "2-digit",
   }).format(today);
 
+  let pendingLeaveCount = 0;
+
   if (activeEmployeeIds.length > 0) {
-    const [{ data: approvedLeaves }, { data: publishedSchedules }, { data: todayLogs }] = await Promise.all([
+    const [
+      { data: approvedLeaves },
+      { data: publishedSchedules },
+      { data: todayLogs },
+      { count: pendingLeavesTotal },
+    ] = await Promise.all([
       admin
         .from("leave_requests")
         .select("employee_id, start_date, end_date")
@@ -129,7 +136,14 @@ export default async function HRSchedulesPage() {
         .in("employee_id", activeEmployeeIds)
         .gte("created_at", `${todayPht}T00:00:00+08:00`)
         .order("created_at", { ascending: false }),
+      admin
+        .from("leave_requests")
+        .select("id", { count: "exact", head: true })
+        .in("employee_id", activeEmployeeIds)
+        .in("status", ["pending", "pending_hr", "pending_supervisor"]),
     ]);
+
+    pendingLeaveCount = pendingLeavesTotal ?? 0;
 
     for (const log of todayLogs ?? []) {
       if (liveStatusByEmp.has(log.employee_id) || !log.clock_in) continue;

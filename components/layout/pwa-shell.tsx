@@ -407,6 +407,7 @@ export default function PwaShell({
   initialDisplayName,
   initialAvatarUrl,
   initialCompanyName,
+  canSwitchToHr = false,
   children,
 }: {
   variant: PwaVariant;
@@ -416,6 +417,7 @@ export default function PwaShell({
   initialDisplayName?: string | null;
   initialAvatarUrl?: string | null;
   initialCompanyName?: string | null;
+  canSwitchToHr?: boolean;
   children: ReactNode;
 }) {
   const resolvedConfig = config ?? defaultPwaShellConfigByVariant[variant];
@@ -429,8 +431,29 @@ export default function PwaShell({
   const [avatarUrl, setAvatarUrl] = useState<string | null>(initialAvatarUrl ?? null);
   const [initials, setInitials] = useState<string>(userInitials || "U");
   const [isScrolled, setIsScrolled] = useState(false);
+  const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const [pendingNav, setPendingNav] = useState<{ href: string; fromPathname: string } | null>(null);
   const mainScrollRef = useRef<HTMLElement | null>(null);
+  const profileMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const showHrPortalSwitcher = variant === "employee" && canSwitchToHr;
+
+  useEffect(() => {
+    if (!isProfileMenuOpen) return;
+    function handleOutsideClick(event: MouseEvent) {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(event.target as Node)) {
+        setIsProfileMenuOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, [isProfileMenuOpen]);
+
+  async function handleShellSignOut() {
+    const supabase = createClient();
+    await supabase.auth.signOut();
+    window.location.href = "/login";
+  }
 
   const activePathname =
     pendingNav && pendingNav.fromPathname === pathname ? pendingNav.href : pathname;
@@ -633,45 +656,140 @@ export default function PwaShell({
                 <span className="material-symbols-outlined text-[20px]">settings</span>
               </Link>
 
-              <div className="relative flex items-center gap-2.5 ml-1 pl-3 border-l border-white/20">
-                <Link
-                  href={profileHref}
-                  prefetch={true}
-                  onClick={() => handleOptimisticNavigate(profileHref)}
-                  aria-label="My Profile"
-                  aria-current={isProfileActive ? "page" : undefined}
-                  className="flex items-center gap-2.5 text-left rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-white/40 transition-opacity hover:opacity-95"
-                >
-                  <div className="text-right mr-0.5 hidden lg:block">
-                    <p className="text-xs font-semibold text-white leading-tight max-w-[160px] truncate">
-                      {displayName}
-                    </p>
-                    <p className="text-[10px] text-white/70 font-medium uppercase tracking-wider">
-                      {roleLabelText}
-                    </p>
-                  </div>
-                  {avatarUrl ? (
-                    <img
-                      alt={displayName}
-                      className={`w-8 h-8 rounded-full object-cover border transition-all ${
-                        isProfileActive
-                          ? "border-white ring-2 ring-white ring-offset-2 ring-offset-[#1E1B4B]"
-                          : "border-white/20"
-                      }`}
-                      src={avatarUrl}
-                    />
-                  ) : (
-                    <div
-                      className={`w-8 h-8 rounded-full bg-white text-[#1E1B4B] border flex items-center justify-center text-xs font-bold transition-all ${
-                        isProfileActive
-                          ? "border-white ring-2 ring-white ring-offset-2 ring-offset-[#1E1B4B]"
-                          : "border-white/20"
-                      }`}
+              <div
+                ref={profileMenuRef}
+                className="relative flex items-center gap-2.5 ml-1 pl-3 border-l border-white/20"
+              >
+                {showHrPortalSwitcher ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setIsProfileMenuOpen((prev) => !prev)}
+                      aria-label="Account menu"
+                      aria-expanded={isProfileMenuOpen}
+                      className="flex items-center gap-2.5 text-left rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-white/40 transition-opacity hover:opacity-95 cursor-pointer"
                     >
-                      {initials}
+                      <div className="text-right mr-0.5 hidden lg:block">
+                        <p className="text-xs font-semibold text-white leading-tight max-w-[160px] truncate">
+                          {displayName}
+                        </p>
+                        <p className="text-[10px] text-white/70 font-medium uppercase tracking-wider">
+                          {roleLabelText}
+                        </p>
+                      </div>
+                      {avatarUrl ? (
+                        <img
+                          alt={displayName}
+                          className={`w-8 h-8 rounded-full object-cover border transition-all ${
+                            isProfileActive || isProfileMenuOpen
+                              ? "border-white ring-2 ring-white ring-offset-2 ring-offset-[#1E1B4B]"
+                              : "border-white/20"
+                          }`}
+                          src={avatarUrl}
+                        />
+                      ) : (
+                        <div
+                          className={`w-8 h-8 rounded-full bg-white text-[#1E1B4B] border flex items-center justify-center text-xs font-bold transition-all ${
+                            isProfileActive || isProfileMenuOpen
+                              ? "border-white ring-2 ring-white ring-offset-2 ring-offset-[#1E1B4B]"
+                              : "border-white/20"
+                          }`}
+                        >
+                          {initials}
+                        </div>
+                      )}
+                    </button>
+
+                    {isProfileMenuOpen ? (
+                      <div className="absolute right-0 top-full pt-2 w-56 z-50">
+                        <div className="rounded-xl border border-[#1E1B4B]/10 bg-white p-1.5 shadow-xl text-[#1E1B4B]">
+                          <div className="px-3 py-2 border-b border-slate-100 mb-1">
+                            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                              {roleLabelText}
+                            </p>
+                            <p className="text-[13px] font-semibold text-[#1E1B4B] truncate">
+                              {displayName}
+                            </p>
+                          </div>
+                          <div className="space-y-0.5">
+                            <Link
+                              href={profileHref}
+                              prefetch={true}
+                              onClick={() => {
+                                handleOptimisticNavigate(profileHref);
+                                setIsProfileMenuOpen(false);
+                              }}
+                              className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-medium rounded-lg hover:bg-[#F5F6FB] text-[#1E1B4B] transition-colors text-left"
+                            >
+                              <span className="material-symbols-outlined text-[18px] text-slate-500">
+                                person
+                              </span>
+                              My Profile
+                            </Link>
+                            <Link
+                              href="/hr/dashboard"
+                              onClick={() => setIsProfileMenuOpen(false)}
+                              className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-semibold rounded-lg bg-[#F5F6FB] hover:bg-[#EDE9F9] text-[#1E1B4B] transition-colors text-left"
+                            >
+                              <span className="material-symbols-outlined text-[18px] text-[#1E1B4B]">
+                                swap_horiz
+                              </span>
+                              Switch to HR Portal
+                            </Link>
+                          </div>
+                          <div className="my-1 border-t border-slate-100" />
+                          <button
+                            type="button"
+                            onClick={handleShellSignOut}
+                            className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] font-semibold rounded-lg hover:bg-rose-50 text-rose-600 transition-colors text-left cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-[18px]">logout</span>
+                            Sign Out
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
+                  </>
+                ) : (
+                  <Link
+                    href={profileHref}
+                    prefetch={true}
+                    onClick={() => handleOptimisticNavigate(profileHref)}
+                    aria-label="My Profile"
+                    aria-current={isProfileActive ? "page" : undefined}
+                    className="flex items-center gap-2.5 text-left rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-white/40 transition-opacity hover:opacity-95"
+                  >
+                    <div className="text-right mr-0.5 hidden lg:block">
+                      <p className="text-xs font-semibold text-white leading-tight max-w-[160px] truncate">
+                        {displayName}
+                      </p>
+                      <p className="text-[10px] text-white/70 font-medium uppercase tracking-wider">
+                        {roleLabelText}
+                      </p>
                     </div>
-                  )}
-                </Link>
+                    {avatarUrl ? (
+                      <img
+                        alt={displayName}
+                        className={`w-8 h-8 rounded-full object-cover border transition-all ${
+                          isProfileActive
+                            ? "border-white ring-2 ring-white ring-offset-2 ring-offset-[#1E1B4B]"
+                            : "border-white/20"
+                        }`}
+                        src={avatarUrl}
+                      />
+                    ) : (
+                      <div
+                        className={`w-8 h-8 rounded-full bg-white text-[#1E1B4B] border flex items-center justify-center text-xs font-bold transition-all ${
+                          isProfileActive
+                            ? "border-white ring-2 ring-white ring-offset-2 ring-offset-[#1E1B4B]"
+                            : "border-white/20"
+                        }`}
+                      >
+                        {initials}
+                      </div>
+                    )}
+                  </Link>
+                )}
               </div>
             </div>
           </header>

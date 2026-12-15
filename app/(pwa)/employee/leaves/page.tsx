@@ -36,7 +36,9 @@ export default async function LeavesPage({ searchParams }: Props) {
     getCachedEmployee(user.id),
   ]);
 
-  const isHR = profile?.role === "hr_manager" || profile?.role === "admin";
+  const isHRProfile = profile?.role === "hr_manager" || profile?.role === "admin";
+  // In the Employee Portal, an HR user with an active employee record uses employee self-service.
+  const isHR = isHRProfile && employee?.employment_status !== "active";
 
   const error = params.error ?? null;
   const success = params.success ?? null;
