@@ -13,6 +13,7 @@ import { fetchMergedHolidaysForTenantYears } from "@/lib/attendance/tenant-holid
 import { resolveOfferCompensation, type OfferSalarySource } from "@/lib/offer-salary";
 import { getJobPostingPositionsByProfileIds } from "@/lib/employee-position-server";
 import { resolveEmployeeSourceOfTruth } from "@/lib/work-arrangement";
+import { normalizeJobLevel } from "@/lib/workforce-hierarchy";
 import HRPayrollClient, {
   type HydratedPayslipRow,
   type PeriodDirectoryItem,
@@ -256,6 +257,7 @@ export default async function HRPayrollPage({
         profile_id?: string | null;
         department_id?: string | null;
         job_title?: string | null;
+        job_level?: string | null;
         base_salary?: number | null;
         salary?: number | null;
         start_date?: string | null;
@@ -381,6 +383,7 @@ export default async function HRPayrollPage({
         initials: getInitials(empRec.profiles?.first_name, empRec.profiles?.last_name),
         role: sourceOfTruth.position,
         department: resolvedDepartment,
+        jobLevel: normalizeJobLevel(empRec.job_level),
         baseSalary,
         allowancesLabel,
         incentivesLabel,
@@ -422,6 +425,7 @@ export default async function HRPayrollPage({
         getInitials(empJoin?.profiles?.first_name, empJoin?.profiles?.last_name),
       role: roster?.role || "Employee",
       department: roster?.department || "",
+      jobLevel: roster?.jobLevel ?? "staff",
       otHours: roster?.otHours ?? 0,
       nightDiffHours: roster?.nightDiffHours ?? 0,
       lateMinutes: roster?.lateMinutes ?? 0,

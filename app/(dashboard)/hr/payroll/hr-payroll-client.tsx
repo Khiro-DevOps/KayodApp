@@ -18,6 +18,8 @@ import {
 import type { PayrollPeriod, Payslip } from "@/lib/types";
 import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
 import { Pagination, paginateItems, DEFAULT_PAGE_SIZE } from "@/components/ui/Pagination";
+import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
+import { JOB_LEVEL_LABELS, type JobLevel } from "@/lib/rbac/permissions";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { PayrollSubmitButton } from "./payroll-submit-button";
 import {
@@ -34,6 +36,7 @@ export interface HydratedPayslipRow {
   initials: string;
   role: string;
   department: string;
+  jobLevel: JobLevel;
   otHours: number;
   nightDiffHours: number;
   lateMinutes: number;
@@ -48,6 +51,7 @@ export interface PreRunRosterRow {
   initials: string;
   role: string;
   department: string;
+  jobLevel: JobLevel;
   baseSalary: number;
   allowancesLabel: string;
   incentivesLabel: string;
@@ -177,6 +181,71 @@ export default function HRPayrollClient({
 
   const isPeriodApproved =
     reviewPeriod?.status === "approved" || reviewPeriod?.status === "paid";
+
+  // Employee Payslips panel: search + filters + pagination
+  const [empSearch, setEmpSearch] = useState("");
+  const [empDept, setEmpDept] = useState("All");
+  const [empTier, setEmpTier] = useState("All");
+  const [empStatus, setEmpStatus] = useState("All");
+  const [empPage, setEmpPage] = useState(1);
+  const EMP_PAGE_SIZE = 10;
+
+  const empDepartments = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of reviewPayslips) if (r.department) set.add(r.department);
+    for (const r of preRunRoster) if (r.department) set.add(r.department);
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [reviewPayslips, preRunRoster]);
+
+  const matchesEmpFilters = (r: {
+    name: string;
+    role: string;
+    department: string;
+    jobLevel: JobLevel;
+    status: "draft" | "published";
+  }) => {
+    const q = empSearch.trim().toLowerCase();
+    if (q && !r.name.toLowerCase().includes(q) && !r.role.toLowerCase().includes(q)) {
+      return false;
+    }
+    if (empDept !== "All" && r.department !== empDept) return false;
+    if (empTier !== "All" && r.jobLevel !== empTier) return false;
+    if (empStatus !== "All" && r.status !== empStatus) return false;
+    return true;
+  };
+
+  const filteredPayslips = useMemo(
+    () =>
+      reviewPayslips.filter((r) => {
+        const st = String(r.slip.status);
+        return matchesEmpFilters({
+          name: r.employeeName,
+          role: r.role,
+          department: r.department,
+          jobLevel: r.jobLevel,
+          status: st === "published" || st === "paid" ? "published" : "draft",
+        });
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [reviewPayslips, empSearch, empDept, empTier, empStatus]
+  );
+
+  const filteredRoster = useMemo(
+    () =>
+      preRunRoster.filter((r) =>
+        matchesEmpFilters({
+          name: r.name,
+          role: r.role,
+          department: r.department,
+          jobLevel: r.jobLevel,
+          status: "draft",
+        })
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [preRunRoster, empSearch, empDept, empTier, empStatus]
+  );
+
+  const resetEmpPage = () => setEmpPage(1);
 
   const hasGeneratedSlips = reviewPayslips.length > 0;
 
@@ -708,9 +777,93 @@ export default function HRPayrollClient({
                   </div>
                 </div>
 
+                {/* Search + filters */}
+                <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
+                  <input
+                    type="text"
+                    value={empSearch}
+                    onChange={(e) => {
+                      setEmpSearch(e.target.value);
+                      resetEmpPage();
+                    }}
+                    placeholder="Search employee name or job title..."
+                    className="w-full rounded-xl border border-[#1E1B4B]/10 bg-[#F8F9FC] px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#1E1B4B] focus:bg-white focus:outline-none lg:max-w-xs"
+                  />
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 lg:flex-1">
+                    <WorkspaceSelect
+                      ariaLabel="Filter by department"
+                      value={empDept}
+                      onChange={(v) => {
+                        setEmpDept(v);
+                        resetEmpPage();
+                      }}
+                      triggerClassName="py-2 text-xs"
+                      options={[
+                        { value: "All", label: "All Departments" },
+                        ...empDepartments.map((d) => ({ value: d, label: d })),
+                      ]}
+                    />
+                    <WorkspaceSelect
+                      ariaLabel="Filter by tier"
+                      value={empTier}
+                      onChange={(v) => {
+                        setEmpTier(v);
+                        resetEmpPage();
+                      }}
+                      triggerClassName="py-2 text-xs"
+                      options={[
+                        { value: "All", label: "All Tiers" },
+                        { value: "manager", label: JOB_LEVEL_LABELS.manager },
+                        { value: "team_lead", label: JOB_LEVEL_LABELS.team_lead },
+                        { value: "staff", label: JOB_LEVEL_LABELS.staff },
+                      ]}
+                    />
+                    <WorkspaceSelect
+                      ariaLabel="Filter by status"
+                      value={empStatus}
+                      onChange={(v) => {
+                        setEmpStatus(v);
+                        resetEmpPage();
+                      }}
+                      triggerClassName="py-2 text-xs"
+                      options={[
+                        { value: "All", label: "All Statuses" },
+                        { value: "draft", label: "Draft" },
+                        { value: "published", label: "Published" },
+                      ]}
+                    />
+                  </div>
+                  {(empSearch || empDept !== "All" || empTier !== "All" || empStatus !== "All") && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEmpSearch("");
+                        setEmpDept("All");
+                        setEmpTier("All");
+                        setEmpStatus("All");
+                        resetEmpPage();
+                      }}
+                      className="whitespace-nowrap rounded-xl border border-[#1E1B4B]/15 bg-white px-3 py-2 text-xs font-semibold text-[#1E1B4B] hover:bg-[#ECEAF9]"
+                    >
+                      Reset
+                    </button>
+                  )}
+                </div>
+
+                {hasGeneratedSlips && filteredPayslips.length === 0 ? (
+                  <div className="rounded-[16px] border border-dashed border-[#1E1B4B]/15 bg-[#F8F9FC] p-6 text-center text-xs text-[#5B5896]">
+                    No employees match your filters.
+                  </div>
+                ) : null}
+                {!hasGeneratedSlips && preRunRoster.length > 0 && filteredRoster.length === 0 ? (
+                  <div className="rounded-[16px] border border-dashed border-[#1E1B4B]/15 bg-[#F8F9FC] p-6 text-center text-xs text-[#5B5896]">
+                    No employees match your filters.
+                  </div>
+                ) : null}
+
                 {hasGeneratedSlips ? (
                   <div className="space-y-2.5">
-                    {reviewPayslips.map((row) => {
+                    {paginateItems(filteredPayslips, empPage, EMP_PAGE_SIZE).map((row) => {
                       const { slip } = row;
                       const slipStatus = String(slip.status);
                       const isPublished = slipStatus === "published" || slipStatus === "paid";
@@ -851,7 +1004,7 @@ export default function HRPayrollClient({
                   </div>
                 ) : (
                   <div className="space-y-2.5">
-                    {preRunRoster.map((row) => {
+                    {paginateItems(filteredRoster, empPage, EMP_PAGE_SIZE).map((row) => {
                       const hasExceptions =
                         row.absentDays > 0 ||
                         row.otHours > 0 ||
@@ -949,6 +1102,16 @@ export default function HRPayrollClient({
                       );
                     })}
                   </div>
+                )}
+
+                {(hasGeneratedSlips ? filteredPayslips.length : filteredRoster.length) > 0 && (
+                  <Pagination
+                    currentPage={empPage}
+                    totalItems={hasGeneratedSlips ? filteredPayslips.length : filteredRoster.length}
+                    pageSize={EMP_PAGE_SIZE}
+                    onPageChange={setEmpPage}
+                    itemLabel="employees"
+                  />
                 )}
               </WorkspaceCard>
             </>
