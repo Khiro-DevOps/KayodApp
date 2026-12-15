@@ -45,21 +45,21 @@ export default async function ApplicantDetailPage({
   if (!job) redirect("/hr/jobs");
 
   const { data: application, error } = await supabase
-    .from("applications")
+    .from("job_applications")
     .select(`
       id,
-      job_posting_id,
-      candidate_id,
+      job_id,
+      applicant_id,
       status,
       match_score,
-      submitted_at,
+      created_at,
       cover_letter,
       hr_notes,
       resume_id,
-      profiles!applications_candidate_id_fkey (id, first_name, last_name, email, phone, city, country)
+      profiles!job_applications_applicant_id_fkey (id, first_name, last_name, email, phone, city, country)
     `)
     .eq("id", appId)
-    .eq("job_posting_id", id)
+    .eq("job_id", id)
     .single();
 
   if (error) {
@@ -204,7 +204,7 @@ export default async function ApplicantDetailPage({
                 {candidate?.first_name} {candidate?.last_name}
               </h2>
               <p className="text-sm text-text-secondary">
-                Applied on {new Date(application.submitted_at).toLocaleDateString()}
+                Applied on {new Date(application.created_at).toLocaleDateString()}
               </p>
             </div>
 
