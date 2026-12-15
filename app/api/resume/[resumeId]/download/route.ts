@@ -52,17 +52,7 @@ export async function GET(
         .maybeSingle();
 
       if (!tenantApp) {
-        const { data: legacyApp } = await admin
-          .from("applications")
-          .select("id, job_postings!inner(tenant_id)")
-          .eq("candidate_id", resume.candidate_id)
-          .eq("job_postings.tenant_id", profile.tenant_id)
-          .limit(1)
-          .maybeSingle();
-
-        if (!legacyApp) {
-          return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-        }
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
     }
 
