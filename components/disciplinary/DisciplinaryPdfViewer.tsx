@@ -123,26 +123,26 @@ export default function DisciplinaryPdfViewer({
     <>
       {/* Responsive Action Controls */}
       <div
-        className={`flex w-full items-center gap-2 sm:w-auto sm:inline-flex ${className}`}
+        className={`flex w-full flex-wrap items-center gap-2 sm:w-auto sm:inline-flex ${className}`}
       >
         <button
           type="button"
           onClick={handlePreview}
           disabled={isPending && !isPreviewOpen}
-          className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition sm:min-h-0 sm:flex-initial sm:py-1.5 ${primaryBtnClass}`}
+          className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-2 text-xs font-semibold transition sm:min-h-0 sm:flex-initial sm:py-1.5 ${primaryBtnClass}`}
         >
           <Eye className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate">{previewLabel}</span>
+          <span className="whitespace-nowrap">{previewLabel}</span>
         </button>
 
         <button
           type="button"
           onClick={handleOpenExternal}
           disabled={isPending}
-          className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition sm:min-h-0 sm:flex-initial sm:py-1.5 ${secondaryBtnClass}`}
+          className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-2 text-xs font-semibold transition sm:min-h-0 sm:flex-initial sm:py-1.5 ${secondaryBtnClass}`}
         >
           <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate">Open in New Tab</span>
+          <span className="whitespace-nowrap">Open in New Tab</span>
         </button>
 
         <button
@@ -151,10 +151,10 @@ export default function DisciplinaryPdfViewer({
           disabled={isPending}
           title="Download PDF"
           aria-label="Download PDF"
-          className={`hidden sm:inline-flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${secondaryBtnClass}`}
+          className={`hidden sm:inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${secondaryBtnClass}`}
         >
           <Download className="h-3.5 w-3.5 shrink-0" />
-          <span>Download</span>
+          <span className="whitespace-nowrap">Download</span>
         </button>
       </div>
 

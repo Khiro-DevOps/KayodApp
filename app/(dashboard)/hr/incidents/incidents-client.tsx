@@ -331,14 +331,14 @@ export default function IncidentsClient({
             : null,
         suspensionStartDate:
           decisionOutcome === "resolved" &&
-          decisionSanction === "suspension" &&
-          suspensionStartDate
+            decisionSanction === "suspension" &&
+            suspensionStartDate
             ? suspensionStartDate
             : null,
         suspensionEndDate:
           decisionOutcome === "resolved" &&
-          decisionSanction === "suspension" &&
-          suspensionEndDate
+            decisionSanction === "suspension" &&
+            suspensionEndDate
             ? suspensionEndDate
             : null,
         resolutionNotes: resolutionNotes.trim(),
@@ -407,17 +407,15 @@ export default function IncidentsClient({
                 key={tab.key}
                 type="button"
                 onClick={() => setActiveTab(tab.key)}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                  active
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${active
                     ? "bg-[#1E1B4B] text-white"
                     : "bg-[#F8F9FC] text-slate-600 hover:bg-[#ECEAF9]/70 hover:text-[#1E1B4B]"
-                }`}
+                  }`}
               >
                 <span>{tab.label}</span>
                 <span
-                  className={`rounded-full px-1.5 py-0.5 text-[10px] ${
-                    active ? "bg-white/20 text-white" : "bg-white text-slate-700"
-                  }`}
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] ${active ? "bg-white/20 text-white" : "bg-white text-slate-700"
+                    }`}
                 >
                   {counts[tab.key]}
                 </span>
@@ -519,11 +517,10 @@ export default function IncidentsClient({
                         )}
                         {countdown && (
                           <div
-                            className={`inline-flex items-center gap-1.5 font-semibold ${
-                              countdown.isOverdue
+                            className={`inline-flex items-center gap-1.5 font-semibold ${countdown.isOverdue
                                 ? "text-rose-600"
                                 : "text-amber-700"
-                            }`}
+                              }`}
                           >
                             <Clock className="h-3.5 w-3.5" />
                             <span>{countdown.label}</span>
@@ -570,132 +567,132 @@ export default function IncidentsClient({
             className="fixed inset-0 z-[100] flex items-center justify-center bg-[#1E1B4B]/40 p-4 sm:p-8 backdrop-blur-sm"
           >
             <div className="max-h-[calc(100vh-4rem)] w-full max-w-2xl overflow-y-auto rounded-[24px] bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-              <div>
-                <h2 className="text-lg font-bold text-slate-900">
-                  Log Incident Report (Draft)
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Saved as draft first. The employee will not see this until HR
-                  officially issues a Notice to Explain.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsLogModalOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateIr} className="mt-5 space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Employee
-                </label>
-                <WorkspaceSelect
-                  value={newEmployeeId}
-                  onChange={setNewEmployeeId}
-                  required
-                  placeholder="Select employee..."
-                  options={employees.map((emp) => ({
-                    value: emp.id,
-                    label: emp.fullName,
-                    description: `${emp.jobTitle} (${emp.departmentName})`,
-                  }))}
-                />
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Incident Date
-                  </label>
-                  <DatePicker
-                    value={newIncidentDate}
-                    onChange={setNewIncidentDate}
-                    required
-                    placeholder="Select incident date"
-                  />
+                  <h2 className="text-lg font-bold text-slate-900">
+                    Log Incident Report (Draft)
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Saved as draft first. The employee will not see this until HR
+                    officially issues a Notice to Explain.
+                  </p>
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Offense Category
-                  </label>
-                  <WorkspaceSelect
-                    value={newOffenseCategory}
-                    onChange={setNewOffenseCategory}
-                    required
-                    options={OFFENSE_CATEGORIES.map((cat) => ({
-                      value: cat,
-                      label: cat,
-                    }))}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  Company Policy / Rule Violated (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={newPolicyViolated}
-                  onChange={(e) => setNewPolicyViolated(e.target.value)}
-                  placeholder="e.g., Employee Handbook Sec. 4.2 - Punctuality"
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-[#5B4FE9] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  Statement of Facts & Description
-                </label>
-                <textarea
-                  rows={4}
-                  value={newDescription}
-                  onChange={(e) => setNewDescription(e.target.value)}
-                  required
-                  minLength={10}
-                  placeholder="Describe the specific facts, dates, times, and witnesses..."
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-[#5B4FE9] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  Supporting Evidence (Optional, max 10 MB each)
-                </label>
-                <input
-                  type="file"
-                  multiple
-                  onChange={(e) =>
-                    setNewEvidenceFiles(Array.from(e.target.files ?? []))
-                  }
-                  className="mt-1.5 block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-slate-700 hover:file:bg-slate-200"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
                 <button
                   type="button"
                   onClick={() => setIsLogModalOpen(false)}
-                  className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
                 >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isPending}
-                  className="rounded-xl bg-[#1E1B4B] px-4 py-2 text-sm font-semibold text-white hover:bg-[#2d2b68] disabled:opacity-50"
-                >
-                  {isPending ? "Saving..." : "Save Draft IR"}
+                  <X className="h-5 w-5" />
                 </button>
               </div>
-            </form>
-          </div>
-        </div>,
+
+              <form onSubmit={handleCreateIr} className="mt-5 space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Employee
+                  </label>
+                  <WorkspaceSelect
+                    value={newEmployeeId}
+                    onChange={setNewEmployeeId}
+                    required
+                    placeholder="Select employee..."
+                    options={employees.map((emp) => ({
+                      value: emp.id,
+                      label: emp.fullName,
+                      description: `${emp.jobTitle} (${emp.departmentName})`,
+                    }))}
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Incident Date
+                    </label>
+                    <DatePicker
+                      value={newIncidentDate}
+                      onChange={setNewIncidentDate}
+                      required
+                      placeholder="Select incident date"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Offense Category
+                    </label>
+                    <WorkspaceSelect
+                      value={newOffenseCategory}
+                      onChange={setNewOffenseCategory}
+                      required
+                      options={OFFENSE_CATEGORIES.map((cat) => ({
+                        value: cat,
+                        label: cat,
+                      }))}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Company Policy / Rule Violated (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={newPolicyViolated}
+                    onChange={(e) => setNewPolicyViolated(e.target.value)}
+                    placeholder="e.g., Employee Handbook Sec. 4.2 - Punctuality"
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-[#5B4FE9] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Statement of Facts & Description
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={newDescription}
+                    onChange={(e) => setNewDescription(e.target.value)}
+                    required
+                    minLength={10}
+                    placeholder="Describe the specific facts, dates, times, and witnesses..."
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-[#5B4FE9] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Supporting Evidence (Optional, max 10 MB each)
+                  </label>
+                  <input
+                    type="file"
+                    multiple
+                    onChange={(e) =>
+                      setNewEvidenceFiles(Array.from(e.target.files ?? []))
+                    }
+                    className="mt-1.5 block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-slate-700 hover:file:bg-slate-200"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+                  <button
+                    type="button"
+                    onClick={() => setIsLogModalOpen(false)}
+                    className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isPending}
+                    className="rounded-xl bg-[#1E1B4B] px-4 py-2 text-sm font-semibold text-white hover:bg-[#2d2b68] disabled:opacity-50"
+                  >
+                    {isPending ? "Saving..." : "Save Draft IR"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
           document.body
         )}
 
@@ -718,9 +715,8 @@ export default function IncidentsClient({
                       {selectedCase.caseNumber}
                     </span>
                     <span
-                      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
-                        INCIDENT_STATUS_META[selectedCase.status].badgeClass
-                      }`}
+                      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${INCIDENT_STATUS_META[selectedCase.status].badgeClass
+                        }`}
                     >
                       {INCIDENT_STATUS_META[selectedCase.status].label}
                     </span>
@@ -865,71 +861,74 @@ export default function IncidentsClient({
                       </button>
                     </div>
                   ) : (
-                    <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="space-y-1.5 text-xs">
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                          <span className="text-slate-600">
-                            <strong className="text-slate-900">NTE Issued:</strong>{" "}
-                            {formatManilaDateTime(selectedCase.nteIssuedAt)}
-                          </span>
-                          <span className="text-slate-600">
-                            <strong className="text-slate-900">5-Day Deadline:</strong>{" "}
-                            {formatManilaDateTime(selectedCase.nteDeadlineAt)}
-                          </span>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {selectedCase.status === "nte_issued" &&
-                            selectedCase.nteDeadlineAt &&
-                            (() => {
-                              const cd = getNteCountdown(selectedCase.nteDeadlineAt);
-                              return (
-                                <span
-                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
-                                    cd.isOverdue
-                                      ? "border-rose-200 bg-rose-50 text-rose-700"
-                                      : "border-amber-200 bg-amber-50 text-amber-800"
-                                  }`}
-                                >
-                                  <Clock className="h-3 w-3" />
-                                  {cd.label}
-                                </span>
-                              );
-                            })()}
-                          {selectedCase.nteHrSignedAt && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">
-                              <CheckCircle2 className="h-3 w-3" />
-                              HR Signed
-                              {selectedCase.nteHrSignatureName
-                                ? ` · ${selectedCase.nteHrSignatureName}`
-                                : ""}
-                            </span>
-                          )}
-                          {selectedCase.nteAcknowledgedAt ? (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                              <CheckCircle2 className="h-3 w-3" />
-                              Employee Acknowledged (
-                              {formatManilaDateTime(selectedCase.nteAcknowledgedAt)})
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600">
-                              <Clock className="h-3 w-3" />
-                              Awaiting Employee Acknowledgment
-                            </span>
-                          )}
-                        </div>
+                    <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                      {/* Top row: NTE metadata */}
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                        <span className="whitespace-nowrap text-slate-600">
+                          <strong className="text-slate-900">NTE Issued:</strong>{" "}
+                          {formatManilaDateTime(selectedCase.nteIssuedAt)}
+                        </span>
+                        <span className="whitespace-nowrap text-slate-600">
+                          <strong className="text-slate-900">5-Day Deadline:</strong>{" "}
+                          {formatManilaDateTime(selectedCase.nteDeadlineAt)}
+                        </span>
                       </div>
+
+                      {/* Middle row: PDF action buttons */}
                       {selectedCase.nteDocumentPath && (
-                        <DisciplinaryPdfViewer
-                          caseId={selectedCase.id}
-                          filePath={selectedCase.nteDocumentPath}
-                          versionKey={selectedCase.nteDocumentSha256}
-                          title={`Notice to Explain (${selectedCase.caseNumber})`}
-                          previewLabel="Preview NTE PDF"
-                          downloadFileName={`NTE-${selectedCase.caseNumber}.pdf`}
-                          variant="navy"
-                          className="shrink-0"
-                        />
+                        <div className="flex flex-wrap items-center gap-2">
+                          <DisciplinaryPdfViewer
+                            caseId={selectedCase.id}
+                            filePath={selectedCase.nteDocumentPath}
+                            versionKey={selectedCase.nteDocumentSha256}
+                            title={`Notice to Explain (${selectedCase.caseNumber})`}
+                            previewLabel="Preview NTE PDF"
+                            downloadFileName={`NTE-${selectedCase.caseNumber}.pdf`}
+                            variant="navy"
+                          />
+                        </div>
                       )}
+
+                      {/* Bottom row: Full-width single-line status pills */}
+                      <div className="flex w-full flex-wrap items-center gap-2 border-t border-slate-200/70 pt-2.5">
+                        {selectedCase.status === "nte_issued" &&
+                          selectedCase.nteDeadlineAt &&
+                          (() => {
+                            const cd = getNteCountdown(selectedCase.nteDeadlineAt);
+                            return (
+                              <span
+                                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${cd.isOverdue
+                                    ? "border-rose-200 bg-rose-50 text-rose-700"
+                                    : "border-amber-200 bg-amber-50 text-amber-800"
+                                  }`}
+                              >
+                                <Clock className="h-3 w-3 shrink-0" />
+                                {cd.label}
+                              </span>
+                            );
+                          })()}
+                        {selectedCase.nteHrSignedAt && (
+                          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-800">
+                            <CheckCircle2 className="h-3 w-3 shrink-0" />
+                            HR Signed
+                            {selectedCase.nteHrSignatureName
+                              ? ` · ${selectedCase.nteHrSignatureName}`
+                              : ""}
+                          </span>
+                        )}
+                        {selectedCase.nteAcknowledgedAt ? (
+                          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                            <CheckCircle2 className="h-3 w-3 shrink-0" />
+                            Employee Acknowledged (
+                            {formatManilaDateTime(selectedCase.nteAcknowledgedAt)})
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+                            <Clock className="h-3 w-3 shrink-0" />
+                            Awaiting Employee Acknowledgment
+                          </span>
+                        )}
+                      </div>
                     </div>
                   )}
                 </section>
@@ -1168,122 +1167,121 @@ export default function IncidentsClient({
                     {/* Resolved / Dismissed Summary */}
                     {(selectedCase.status === "resolved" ||
                       selectedCase.status === "dismissed") && (
-                      <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
-                        <div className="flex items-center justify-between">
-                          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800">
-                            <CheckCircle2 className="h-4 w-4" />
-                            Final Decision Rendered
-                          </span>
-                          <span className="text-xs text-slate-500">
-                            {formatManilaDateTime(selectedCase.resolvedAt)}
-                          </span>
-                        </div>
-
-                        {selectedCase.sanctionType && (
-                          <div>
-                            <span
-                              className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
-                                SANCTION_META[selectedCase.sanctionType]
-                                  .badgeClass
-                              }`}
-                            >
-                              {SANCTION_META[selectedCase.sanctionType].label}
-                              {selectedCase.sanctionType === "suspension" &&
-                              selectedCase.suspensionDays
-                                ? ` (${selectedCase.suspensionDays} days)`
-                                : ""}
+                        <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
+                          <div className="flex items-center justify-between">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800">
+                              <CheckCircle2 className="h-4 w-4" />
+                              Final Decision Rendered
+                            </span>
+                            <span className="text-xs text-slate-500">
+                              {formatManilaDateTime(selectedCase.resolvedAt)}
                             </span>
                           </div>
-                        )}
 
-                        {selectedCase.resolutionNotes && (
-                          <p className="whitespace-pre-wrap text-xs leading-relaxed text-slate-700">
-                            {selectedCase.resolutionNotes}
-                          </p>
-                        )}
-
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {selectedCase.decisionHrSignedAt && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">
-                              <CheckCircle2 className="h-3 w-3" />
-                              HR Signed
-                              {selectedCase.decisionHrSignatureName
-                                ? ` · ${selectedCase.decisionHrSignatureName}`
-                                : ""}
-                            </span>
-                          )}
-                          {selectedCase.decisionAcknowledgedAt ? (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                              <CheckCircle2 className="h-3 w-3" />
-                              Employee Acknowledged (
-                              {formatManilaDateTime(
-                                selectedCase.decisionAcknowledgedAt
-                              )}
-                              )
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-                              <Clock className="h-3 w-3" />
-                              Awaiting Employee Acknowledgment
-                            </span>
-                          )}
-                        </div>
-
-                        {selectedCase.decisionDocumentPath && (
-                          <DisciplinaryPdfViewer
-                            caseId={selectedCase.id}
-                            filePath={selectedCase.decisionDocumentPath}
-                            versionKey={selectedCase.decisionDocumentSha256}
-                            title={`Notice of Decision (${selectedCase.caseNumber})`}
-                            previewLabel="Preview Decision PDF"
-                            downloadFileName={`Decision-${selectedCase.caseNumber}.pdf`}
-                            variant="emerald"
-                          />
-                        )}
-
-                        {selectedCase.status === "resolved" &&
-                          selectedCase.sanctionType === "termination" && (
-                            <div className="pt-2 border-t border-emerald-200/80 flex flex-wrap items-center justify-between gap-2">
-                              <span className="text-xs font-semibold text-rose-800">
-                                Termination Offboarding & Final Pay (DOLE 30-Day Rule)
+                          {selectedCase.sanctionType && (
+                            <div>
+                              <span
+                                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${SANCTION_META[selectedCase.sanctionType]
+                                    .badgeClass
+                                  }`}
+                              >
+                                {SANCTION_META[selectedCase.sanctionType].label}
+                                {selectedCase.sanctionType === "suspension" &&
+                                  selectedCase.suspensionDays
+                                  ? ` (${selectedCase.suspensionDays} days)`
+                                  : ""}
                               </span>
-                              {selectedCase.offboardingCaseId ? (
-                                <Link
-                                  href={`/hr/offboarding?case=${selectedCase.offboardingCaseId}`}
-                                  className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-3.5 py-2 text-xs font-bold text-[#1C1A4E] hover:bg-indigo-50"
-                                >
-                                  View Offboarding Case
-                                </Link>
-                              ) : (
-                                <button
-                                  type="button"
-                                  disabled={isPending}
-                                  onClick={() => {
-                                    startTransition(async () => {
-                                      const res = await initiateTerminationOffboardingAction({
-                                        incidentReportId: selectedCase.id,
-                                      });
-                                      if (!res.success || !res.data?.caseId) {
-                                        toast.error(
-                                          res.error ?? "Failed to initiate offboarding."
-                                        );
-                                        return;
-                                      }
-                                      toast.success(
-                                        res.message ?? "Offboarding case initiated."
-                                      );
-                                      router.push(`/hr/offboarding?case=${res.data.caseId}`);
-                                    });
-                                  }}
-                                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#1C1A4E] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#2a276d] disabled:opacity-50"
-                                >
-                                  Initiate Offboarding & Final Pay
-                                </button>
-                              )}
                             </div>
                           )}
-                      </div>
-                    )}
+
+                          {selectedCase.resolutionNotes && (
+                            <p className="whitespace-pre-wrap text-xs leading-relaxed text-slate-700">
+                              {selectedCase.resolutionNotes}
+                            </p>
+                          )}
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            {selectedCase.decisionHrSignedAt && (
+                              <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-800">
+                                <CheckCircle2 className="h-3 w-3 shrink-0" />
+                                HR Signed
+                                {selectedCase.decisionHrSignatureName
+                                  ? ` · ${selectedCase.decisionHrSignatureName}`
+                                  : ""}
+                              </span>
+                            )}
+                            {selectedCase.decisionAcknowledgedAt ? (
+                              <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-emerald-200 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                                <CheckCircle2 className="h-3 w-3 shrink-0" />
+                                Employee Acknowledged (
+                                {formatManilaDateTime(
+                                  selectedCase.decisionAcknowledgedAt
+                                )}
+                                )
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
+                                <Clock className="h-3 w-3 shrink-0" />
+                                Awaiting Employee Acknowledgment
+                              </span>
+                            )}
+                          </div>
+
+                          {selectedCase.decisionDocumentPath && (
+                            <DisciplinaryPdfViewer
+                              caseId={selectedCase.id}
+                              filePath={selectedCase.decisionDocumentPath}
+                              versionKey={selectedCase.decisionDocumentSha256}
+                              title={`Notice of Decision (${selectedCase.caseNumber})`}
+                              previewLabel="Preview Decision PDF"
+                              downloadFileName={`Decision-${selectedCase.caseNumber}.pdf`}
+                              variant="emerald"
+                            />
+                          )}
+
+                          {selectedCase.status === "resolved" &&
+                            selectedCase.sanctionType === "termination" && (
+                              <div className="pt-2 border-t border-emerald-200/80 flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-xs font-semibold text-rose-800">
+                                  Termination Offboarding & Final Pay (DOLE 30-Day Rule)
+                                </span>
+                                {selectedCase.offboardingCaseId ? (
+                                  <Link
+                                    href={`/hr/offboarding?case=${selectedCase.offboardingCaseId}`}
+                                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-3.5 py-2 text-xs font-bold text-[#1C1A4E] hover:bg-indigo-50"
+                                  >
+                                    View Offboarding Case
+                                  </Link>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={isPending}
+                                    onClick={() => {
+                                      startTransition(async () => {
+                                        const res = await initiateTerminationOffboardingAction({
+                                          incidentReportId: selectedCase.id,
+                                        });
+                                        if (!res.success || !res.data?.caseId) {
+                                          toast.error(
+                                            res.error ?? "Failed to initiate offboarding."
+                                          );
+                                          return;
+                                        }
+                                        toast.success(
+                                          res.message ?? "Offboarding case initiated."
+                                        );
+                                        router.push(`/hr/offboarding?case=${res.data.caseId}`);
+                                      });
+                                    }}
+                                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#1C1A4E] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#2a276d] disabled:opacity-50"
+                                  >
+                                    Initiate Offboarding & Final Pay
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                        </div>
+                      )}
                   </section>
                 )}
               </div>
