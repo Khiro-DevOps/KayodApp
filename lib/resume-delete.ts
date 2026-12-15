@@ -45,28 +45,16 @@ export async function smartDeleteResume(params: {
     return { status: "not_found" };
   }
 
-  const [
-    { count: legacyAppsCount, error: legacyAppsError },
-    { count: jobAppsCount, error: jobAppsError },
-  ] = await Promise.all([
-    admin
-      .from("applications")
-      .select("id", { count: "exact", head: true })
-      .eq("resume_id", resumeId),
-    admin
-      .from("job_applications")
-      .select("id", { count: "exact", head: true })
-      .eq("resume_id", resumeId),
-  ]);
+  const { count: jobAppsCount, error: jobAppsError } = await admin
+    .from("job_applications")
+    .select("id", { count: "exact", head: true })
+    .eq("resume_id", resumeId);
 
-  if (legacyAppsError) {
-    throw new Error(`Failed to verify applications: ${legacyAppsError.message}`);
-  }
   if (jobAppsError) {
     throw new Error(`Failed to verify job applications: ${jobAppsError.message}`);
   }
 
-  const isLinkedToApplication = (legacyAppsCount ?? 0) > 0 || (jobAppsCount ?? 0) > 0;
+  const isLinkedToApplication = (jobAppsCount ?? 0) > 0;
 
   if (isLinkedToApplication) {
     const { error: softDeleteError } = await admin
