@@ -10,6 +10,7 @@ import { PageHeroHeader } from "@/components/ui/option-b-surfaces";
 import { WorkspaceCard, WorkspaceIconBadge } from "@/components/hr/WorkspaceCard";
 import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
 import { Pagination, paginateItems, DEFAULT_PAGE_SIZE } from "@/components/ui/Pagination";
+import { computeLiveBreakStatus, formatOverbreakMmSs } from "@/lib/attendance/break-status";
 import {
   createPreApprovedOvertimeAction,
   reviewAttendanceCorrectionAction,
@@ -33,13 +34,13 @@ export type AttendanceRow = {
   lateMinutes: number;
   isAbsent?: boolean;
   breakStatusLabel?:
-    | "Working"
-    | "On Lunch"
-    | "On Break (1/2)"
-    | "On Break (2/2)"
-    | "Overbreak"
-    | "Clocked Out"
-    | null;
+  | "Working"
+  | "On Lunch"
+  | "On Break (1/2)"
+  | "On Break (2/2)"
+  | "Overbreak"
+  | "Clocked Out"
+  | null;
   overbreakMinutes?: number;
   activeBreakStartedAt?: string | null;
   activeBreakQuotaSeconds?: number | null;
@@ -48,11 +49,11 @@ export type AttendanceRow = {
   clockOut: string | null;
   distanceMeters: number | null;
   zoneStatus:
-    | "onsite_verified"
-    | "remote_verified"
-    | "outside_zone"
-    | "location_unverified"
-    | "not_required";
+  | "onsite_verified"
+  | "remote_verified"
+  | "outside_zone"
+  | "location_unverified"
+  | "not_required";
   geofenceReviewStatus?: "pending_tl_review" | "validated" | "escalated_ir" | null;
   flagReason: string | null;
   isOvertime?: boolean;
@@ -245,13 +246,6 @@ function WorkModelBadge({
   );
 }
 
-function formatOverbreakMmSs(totalSeconds: number): string {
-  const safe = Math.max(0, Math.floor(totalSeconds));
-  const mins = Math.floor(safe / 60);
-  const secs = safe % 60;
-  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-}
-
 // ─── Avatar initials ──────────────────────────────────────────────────────────
 function Avatar({
   name,
@@ -374,8 +368,8 @@ export default function HRAttendanceClient({
 
     const fallbackInterval = todayOnly
       ? setInterval(() => {
-          router.refresh();
-        }, 15_000)
+        router.refresh();
+      }, 15_000)
       : null;
 
     return () => {
@@ -651,11 +645,10 @@ export default function HRAttendanceClient({
           <button
             type="button"
             onClick={() => setActiveTab("logs")}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition-all whitespace-nowrap ${
-              activeTab === "logs"
-                ? "bg-[#1E1B4B] text-white shadow-xs"
-                : "text-text-muted hover:text-[#1E1B4B]"
-            }`}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition-all whitespace-nowrap ${activeTab === "logs"
+              ? "bg-[#1E1B4B] text-white shadow-xs"
+              : "text-text-muted hover:text-[#1E1B4B]"
+              }`}
           >
             <span className="material-symbols-outlined text-[15px]">fact_check</span>
             Attendance Logs
@@ -665,21 +658,19 @@ export default function HRAttendanceClient({
             id="attendance-overtime-toggle"
             type="button"
             onClick={() => setActiveTab("overtime")}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition-all whitespace-nowrap ${
-              activeTab === "overtime"
-                ? "bg-[#1E1B4B] text-white shadow-xs"
-                : "text-text-muted hover:text-[#1E1B4B]"
-            }`}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition-all whitespace-nowrap ${activeTab === "overtime"
+              ? "bg-[#1E1B4B] text-white shadow-xs"
+              : "text-text-muted hover:text-[#1E1B4B]"
+              }`}
           >
             <span className="material-symbols-outlined text-[15px]">more_time</span>
             Overtime Requests
             {pendingOtCount > 0 && (
               <span
-                className={`inline-flex h-4 min-w-[16px] shrink-0 items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none tabular-nums ${
-                  activeTab === "overtime"
-                    ? "bg-amber-400 text-slate-900"
-                    : "bg-[#1E1B4B] text-white"
-                }`}
+                className={`inline-flex h-4 min-w-[16px] shrink-0 items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none tabular-nums ${activeTab === "overtime"
+                  ? "bg-amber-400 text-slate-900"
+                  : "bg-[#1E1B4B] text-white"
+                  }`}
               >
                 {pendingOtCount > 99 ? "99+" : pendingOtCount}
               </span>
@@ -690,21 +681,19 @@ export default function HRAttendanceClient({
             id="attendance-undertime-toggle"
             type="button"
             onClick={() => setActiveTab("undertime")}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition-all whitespace-nowrap ${
-              activeTab === "undertime"
-                ? "bg-[#1E1B4B] text-white shadow-xs"
-                : "text-text-muted hover:text-[#1E1B4B]"
-            }`}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition-all whitespace-nowrap ${activeTab === "undertime"
+              ? "bg-[#1E1B4B] text-white shadow-xs"
+              : "text-text-muted hover:text-[#1E1B4B]"
+              }`}
           >
             <span className="material-symbols-outlined text-[15px]">schedule_send</span>
             Undertime
             {pendingUtCount > 0 && (
               <span
-                className={`inline-flex h-4 min-w-[16px] shrink-0 items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none tabular-nums ${
-                  activeTab === "undertime"
-                    ? "bg-amber-400 text-slate-900"
-                    : "bg-[#1E1B4B] text-white"
-                }`}
+                className={`inline-flex h-4 min-w-[16px] shrink-0 items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none tabular-nums ${activeTab === "undertime"
+                  ? "bg-amber-400 text-slate-900"
+                  : "bg-[#1E1B4B] text-white"
+                  }`}
               >
                 {pendingUtCount > 99 ? "99+" : pendingUtCount}
               </span>
@@ -715,21 +704,19 @@ export default function HRAttendanceClient({
             id="attendance-corrections-toggle"
             type="button"
             onClick={() => setActiveTab("corrections")}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition-all whitespace-nowrap ${
-              activeTab === "corrections"
-                ? "bg-[#1E1B4B] text-white shadow-xs"
-                : "text-text-muted hover:text-[#1E1B4B]"
-            }`}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition-all whitespace-nowrap ${activeTab === "corrections"
+              ? "bg-[#1E1B4B] text-white shadow-xs"
+              : "text-text-muted hover:text-[#1E1B4B]"
+              }`}
           >
             <span className="material-symbols-outlined text-[15px]">edit_calendar</span>
             Correction Requests
             {pendingCorrectionCount > 0 && (
               <span
-                className={`inline-flex h-4 min-w-[16px] shrink-0 items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none tabular-nums ${
-                  activeTab === "corrections"
-                    ? "bg-amber-400 text-slate-900"
-                    : "bg-[#1E1B4B] text-white"
-                }`}
+                className={`inline-flex h-4 min-w-[16px] shrink-0 items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none tabular-nums ${activeTab === "corrections"
+                  ? "bg-amber-400 text-slate-900"
+                  : "bg-[#1E1B4B] text-white"
+                  }`}
               >
                 {pendingCorrectionCount > 99 ? "99+" : pendingCorrectionCount}
               </span>
@@ -740,21 +727,19 @@ export default function HRAttendanceClient({
             id="attendance-work-mode-toggle"
             type="button"
             onClick={() => setActiveTab("work_mode")}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition-all whitespace-nowrap ${
-              activeTab === "work_mode"
-                ? "bg-[#1E1B4B] text-white shadow-xs"
-                : "text-text-muted hover:text-[#1E1B4B]"
-            }`}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition-all whitespace-nowrap ${activeTab === "work_mode"
+              ? "bg-[#1E1B4B] text-white shadow-xs"
+              : "text-text-muted hover:text-[#1E1B4B]"
+              }`}
           >
             <span className="material-symbols-outlined text-[15px]">swap_horiz</span>
             Work Mode
             {pendingWorkModeCount > 0 && (
               <span
-                className={`inline-flex h-4 min-w-[16px] shrink-0 items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none tabular-nums ${
-                  activeTab === "work_mode"
-                    ? "bg-amber-400 text-slate-900"
-                    : "bg-[#1E1B4B] text-white"
-                }`}
+                className={`inline-flex h-4 min-w-[16px] shrink-0 items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none tabular-nums ${activeTab === "work_mode"
+                  ? "bg-amber-400 text-slate-900"
+                  : "bg-[#1E1B4B] text-white"
+                  }`}
               >
                 {pendingWorkModeCount > 99 ? "99+" : pendingWorkModeCount}
               </span>
@@ -791,11 +776,10 @@ export default function HRAttendanceClient({
                     setTodayOnly(true);
                     setLogsPage(1);
                   }}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                    todayOnly
-                      ? "bg-white text-slate-900 shadow-xs"
-                      : "text-text-muted hover:text-text-main"
-                  }`}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${todayOnly
+                    ? "bg-white text-slate-900 shadow-xs"
+                    : "text-text-muted hover:text-text-main"
+                    }`}
                 >
                   Today
                 </button>
@@ -805,11 +789,10 @@ export default function HRAttendanceClient({
                     setTodayOnly(false);
                     setLogsPage(1);
                   }}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                    !todayOnly
-                      ? "bg-white text-slate-900 shadow-xs"
-                      : "text-text-muted hover:text-text-main"
-                  }`}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${!todayOnly
+                    ? "bg-white text-slate-900 shadow-xs"
+                    : "text-text-muted hover:text-text-main"
+                    }`}
                 >
                   All (30d)
                 </button>
@@ -822,11 +805,10 @@ export default function HRAttendanceClient({
                   setFlaggedOnly((p) => !p);
                   setLogsPage(1);
                 }}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-all whitespace-nowrap ${
-                  flaggedOnly
-                    ? "border-rose-300 bg-rose-50 text-rose-700 shadow-xs ring-1 ring-inset ring-rose-300"
-                    : "border-[#1E1B4B]/10 bg-white text-text-muted hover:bg-rose-50 hover:border-rose-300 hover:text-rose-700"
-                }`}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-all whitespace-nowrap ${flaggedOnly
+                  ? "border-rose-300 bg-rose-50 text-rose-700 shadow-xs ring-1 ring-inset ring-rose-300"
+                  : "border-[#1E1B4B]/10 bg-white text-text-muted hover:bg-rose-50 hover:border-rose-300 hover:text-rose-700"
+                  }`}
               >
                 <span className="material-symbols-outlined text-[15px]">
                   {flaggedOnly ? "filter_alt_off" : "filter_alt"}
@@ -898,24 +880,22 @@ export default function HRAttendanceClient({
                           <div className="flex flex-wrap items-center gap-2">
                             <p className="text-sm font-bold text-slate-900">{ot.employeeName}</p>
                             <span
-                              className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${
-                                ot.overtimeType === "rdot"
-                                  ? "border-purple-200 bg-purple-50 text-purple-700"
-                                  : "border-indigo-200 bg-indigo-50 text-indigo-700"
-                              }`}
+                              className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${ot.overtimeType === "rdot"
+                                ? "border-purple-200 bg-purple-50 text-purple-700"
+                                : "border-indigo-200 bg-indigo-50 text-indigo-700"
+                                }`}
                             >
                               {ot.overtimeType === "rdot" ? "RDOT (1.30x)" : "Regular OT (1.25x)"}
                             </span>
                             <span
-                              className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${
-                                ["pending", "pending_hr", "pending_supervisor"].includes(ot.status)
-                                  ? "border-amber-200 bg-amber-50 text-amber-800"
-                                  : ot.status === "approved"
-                                    ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                                    : ot.status === "rejected"
-                                      ? "border-rose-200 bg-rose-50 text-rose-700"
-                                      : "border-slate-200 bg-slate-100 text-slate-600"
-                              }`}
+                              className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${["pending", "pending_hr", "pending_supervisor"].includes(ot.status)
+                                ? "border-amber-200 bg-amber-50 text-amber-800"
+                                : ot.status === "approved"
+                                  ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                  : ot.status === "rejected"
+                                    ? "border-rose-200 bg-rose-50 text-rose-700"
+                                    : "border-slate-200 bg-slate-100 text-slate-600"
+                                }`}
                             >
                               {ot.status.replace(/_/g, " ")}
                             </span>
@@ -1041,15 +1021,14 @@ export default function HRAttendanceClient({
                               {wm.requestedMode === "wfh" ? "WFH" : "Onsite"}
                             </span>
                             <span
-                              className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${
-                                wm.status === "approved"
-                                  ? "border-emerald-200 bg-emerald-100 text-emerald-800"
-                                  : wm.status === "rejected"
-                                    ? "border-rose-200 bg-rose-100 text-rose-800"
-                                    : wm.status === "pending_hr"
-                                      ? "border-indigo-200 bg-indigo-100 text-indigo-800"
-                                      : "border-amber-200 bg-amber-100 text-amber-800"
-                              }`}
+                              className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${wm.status === "approved"
+                                ? "border-emerald-200 bg-emerald-100 text-emerald-800"
+                                : wm.status === "rejected"
+                                  ? "border-rose-200 bg-rose-100 text-rose-800"
+                                  : wm.status === "pending_hr"
+                                    ? "border-indigo-200 bg-indigo-100 text-indigo-800"
+                                    : "border-amber-200 bg-amber-100 text-amber-800"
+                                }`}
                             >
                               {wm.status.replace(/_/g, " ")}
                             </span>
@@ -1164,13 +1143,12 @@ export default function HRAttendanceClient({
                               {req.correctionType}
                             </span>
                             <span
-                              className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${
-                                req.status === "pending"
-                                  ? "border-amber-200 bg-amber-50 text-amber-800"
-                                  : req.status === "approved"
-                                    ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                                    : "border-rose-200 bg-rose-50 text-rose-700"
-                              }`}
+                              className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${req.status === "pending"
+                                ? "border-amber-200 bg-amber-50 text-amber-800"
+                                : req.status === "approved"
+                                  ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                  : "border-rose-200 bg-rose-50 text-rose-700"
+                                }`}
                             >
                               {req.status}
                             </span>
@@ -1261,263 +1239,252 @@ export default function HRAttendanceClient({
 
       {/* ── Attendance Log Table ─────────────────────────────────────────────── */}
       {activeTab === "logs" && (
-      <WorkspaceCard variant="glass" className="overflow-x-auto p-0">
-        <table className="w-full text-left text-xs">
-          <thead className="border-b border-border bg-surface-bg">
-            <tr>
-              <th className="px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                Employee
-              </th>
-              <th className="px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                Date
-              </th>
-              <th className="px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                Clock In
-              </th>
-              <th className="px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                Clock Out
-              </th>
-              <th className="px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                Break / Status
-              </th>
-              <th className="px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                Work Model
-              </th>
-              <th className="px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                Distance (m)
-              </th>
-              <th className="px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                Zone Status
-              </th>
-              <th className="px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                Flag Reason
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border text-text-main">
-            {filtered.length === 0 ? (
+        <WorkspaceCard variant="glass" className="overflow-x-auto p-0">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-border bg-surface-bg">
               <tr>
-                <td
-                  colSpan={9}
-                  className="px-6 py-14 text-center"
-                >
-                  <div className="flex flex-col items-center gap-2">
-                    <span className="material-symbols-outlined text-[40px] text-text-muted opacity-40">
-                      {flaggedOnly ? "location_off" : "history"}
-                    </span>
-                    <p className="text-sm font-medium text-text-muted">
-                      {flaggedOnly
-                        ? "No flagged entries found."
-                        : search
-                        ? "No attendance logs match your search."
-                        : "No attendance logs in the last 30 days."}
-                    </p>
-                  </div>
-                </td>
+                <th className="px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                  Employee
+                </th>
+                <th className="px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                  Date
+                </th>
+                <th className="px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                  Clock In
+                </th>
+                <th className="px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                  Clock Out
+                </th>
+                <th className="px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                  Break / Status
+                </th>
+                <th className="px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                  Work Model
+                </th>
+                <th className="px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                  Distance (m)
+                </th>
+                <th className="px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                  Zone Status
+                </th>
+                <th className="px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                  Flag Reason
+                </th>
               </tr>
-            ) : (
-              paginateItems(filtered, logsPage, DEFAULT_PAGE_SIZE).map((row) => (
-                <tr
-                  key={row.id}
-                  className={`group transition-colors hover:bg-surface-bg/60 ${
-                    row.zoneStatus === "outside_zone"
-                      ? "bg-rose-50/30 hover:bg-rose-50/60"
-                      : ""
-                  }`}
-                >
-                  {/* Employee */}
-                  <td className="px-4 py-3.5">
-                    <div className="flex items-center gap-3">
-                      <Avatar name={row.employeeName} src={row.avatarUrl} />
-                      <div className="min-w-0 flex-1">
-                        <p className="font-semibold text-text-main whitespace-normal break-words leading-relaxed">
-                          {row.employeeName}
-                        </p>
-                        {row.jobTitle && (
-                          <p className="text-[11px] text-text-muted whitespace-normal break-words leading-relaxed">
-                            {row.jobTitle}
-                          </p>
-                        )}
-                      </div>
+            </thead>
+            <tbody className="divide-y divide-border text-text-main">
+              {filtered.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={9}
+                    className="px-6 py-14 text-center"
+                  >
+                    <div className="flex flex-col items-center gap-2">
+                      <span className="material-symbols-outlined text-[40px] text-text-muted opacity-40">
+                        {flaggedOnly ? "location_off" : "history"}
+                      </span>
+                      <p className="text-sm font-medium text-text-muted">
+                        {flaggedOnly
+                          ? "No flagged entries found."
+                          : search
+                            ? "No attendance logs match your search."
+                            : "No attendance logs in the last 30 days."}
+                      </p>
                     </div>
                   </td>
-
-                  {/* Date */}
-                  <td className="px-4 py-3.5 whitespace-nowrap text-text-muted">
-                    {row.date}
-                  </td>
-
-                  {/* Clock In */}
-                  <td className="px-4 py-3.5 whitespace-nowrap">
-                    {row.isAbsent ? (
-                      <span className="inline-flex items-center whitespace-nowrap shrink-0 rounded-full border border-rose-200 bg-rose-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-rose-700">
-                        Absent
-                      </span>
-                    ) : row.clockIn ? (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-medium text-text-main">
-                          {row.clockIn}
-                        </span>
-                        {row.isOvertime ? (
-                          <span className="inline-flex items-center whitespace-nowrap shrink-0 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-[#1E1B4B]">
-                            Overtime
-                          </span>
-                        ) : row.isLate ? (
-                          <span className="inline-flex items-center whitespace-nowrap shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
-                            Late (+{row.lateMinutes}m)
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center whitespace-nowrap shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                            On Time
-                          </span>
-                        )}
-                        {row.outsideApprovedWindow && (
-                          <span className="inline-flex items-center whitespace-nowrap shrink-0 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
-                            Outside Window
-                          </span>
-                        )}
+                </tr>
+              ) : (
+                paginateItems(filtered, logsPage, DEFAULT_PAGE_SIZE).map((row) => (
+                  <tr
+                    key={row.id}
+                    className={`group transition-colors hover:bg-surface-bg/60 ${row.zoneStatus === "outside_zone"
+                      ? "bg-rose-50/30 hover:bg-rose-50/60"
+                      : ""
+                      }`}
+                  >
+                    {/* Employee */}
+                    <td className="px-4 py-3.5">
+                      <div className="flex items-center gap-3">
+                        <Avatar name={row.employeeName} src={row.avatarUrl} />
+                        <div className="min-w-0 flex-1">
+                          <p className="font-semibold text-text-main whitespace-normal break-words leading-relaxed">
+                            {row.employeeName}
+                          </p>
+                          {row.jobTitle && (
+                            <p className="text-[11px] text-text-muted whitespace-normal break-words leading-relaxed">
+                              {row.jobTitle}
+                            </p>
+                          )}
+                        </div>
                       </div>
-                    ) : (
-                      <span className="text-text-muted">—</span>
-                    )}
-                  </td>
+                    </td>
 
-                  {/* Clock Out */}
-                  <td className="px-4 py-3.5 whitespace-nowrap">
-                    {row.isAbsent ? (
-                      <span className="text-text-muted">—</span>
-                    ) : row.clockOut ? (
-                      <span className="font-medium text-text-main">
-                        {row.clockOut}
-                      </span>
-                    ) : (
-                      <span className="text-text-muted italic text-[11px]">
-                        In progress
-                      </span>
-                    )}
-                  </td>
+                    {/* Date */}
+                    <td className="px-4 py-3.5 whitespace-nowrap text-text-muted">
+                      {row.date}
+                    </td>
 
-                  {/* Break / Status */}
-                  <td className="px-4 py-3.5 whitespace-nowrap">
-                    {row.breakStatusLabel ? (() => {
-                      const startedMs = row.activeBreakStartedAt
-                        ? Date.parse(row.activeBreakStartedAt)
-                        : NaN;
-                      const quotaSec = row.activeBreakQuotaSeconds ?? null;
-                      const elapsedSec =
-                        Number.isFinite(startedMs) && quotaSec !== null
-                          ? Math.max(0, Math.floor((nowMs - startedMs) / 1000))
-                          : 0;
-                      const isLiveOverbreak =
-                        Number.isFinite(startedMs) &&
-                        quotaSec !== null &&
-                        elapsedSec > quotaSec;
-                      const liveOverbreakSec = isLiveOverbreak
-                        ? elapsedSec - quotaSec + (row.overbreakMinutes ?? 0) * 60
-                        : 0;
-                      const effectiveStatusLabel = isLiveOverbreak
-                        ? "Overbreak"
-                        : row.breakStatusLabel;
+                    {/* Clock In */}
+                    <td className="px-4 py-3.5 whitespace-nowrap">
+                      {row.isAbsent ? (
+                        <span className="inline-flex items-center whitespace-nowrap shrink-0 rounded-full border border-rose-200 bg-rose-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-rose-700">
+                          Absent
+                        </span>
+                      ) : row.clockIn ? (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-medium text-text-main">
+                            {row.clockIn}
+                          </span>
+                          {row.isOvertime ? (
+                            <span className="inline-flex items-center whitespace-nowrap shrink-0 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-[#1E1B4B]">
+                              Overtime
+                            </span>
+                          ) : row.isLate ? (
+                            <span className="inline-flex items-center whitespace-nowrap shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
+                              Late (+{row.lateMinutes}m)
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center whitespace-nowrap shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                              On Time
+                            </span>
+                          )}
+                          {row.outsideApprovedWindow && (
+                            <span className="inline-flex items-center whitespace-nowrap shrink-0 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                              Outside Window
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-text-muted">—</span>
+                      )}
+                    </td>
 
-                      return (
-                        <div className="flex flex-col items-start gap-0.5">
-                          <span
-                            className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${
-                              effectiveStatusLabel === "Working"
+                    {/* Clock Out */}
+                    <td className="px-4 py-3.5 whitespace-nowrap">
+                      {row.isAbsent ? (
+                        <span className="text-text-muted">—</span>
+                      ) : row.clockOut ? (
+                        <span className="font-medium text-text-main">
+                          {row.clockOut}
+                        </span>
+                      ) : (
+                        <span className="text-text-muted italic text-[11px]">
+                          In progress
+                        </span>
+                      )}
+                    </td>
+
+                    {/* Break / Status */}
+                    <td className="px-4 py-3.5 whitespace-nowrap">
+                      {row.breakStatusLabel ? (() => {
+                        const {
+                          effectiveStatusLabel,
+                          isLiveOverbreak,
+                          liveOverbreakSec,
+                        } = computeLiveBreakStatus({
+                          breakStatusLabel: row.breakStatusLabel,
+                          activeBreakStartedAt: row.activeBreakStartedAt,
+                          activeBreakQuotaSeconds: row.activeBreakQuotaSeconds,
+                          nowMs,
+                        });
+
+                        return (
+                          <div className="flex flex-col items-start gap-0.5">
+                            <span
+                              className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${effectiveStatusLabel === "Working"
                                 ? "border-emerald-200 bg-emerald-50 text-emerald-700"
                                 : effectiveStatusLabel === "On Lunch"
                                   ? "border-sky-200 bg-sky-50 text-sky-700"
-                                  : effectiveStatusLabel.startsWith("On Break")
+                                  : effectiveStatusLabel?.startsWith("On Break")
                                     ? "border-indigo-200 bg-indigo-50 text-indigo-700"
                                     : effectiveStatusLabel === "Overbreak"
                                       ? "border-rose-300 bg-rose-100 text-rose-800"
                                       : "border-slate-200 bg-slate-100 text-slate-600"
-                            }`}
-                          >
-                            {isLiveOverbreak && (
-                              <span className="h-1.5 w-1.5 rounded-full bg-rose-600 animate-pulse" />
-                            )}
-                            <span>{effectiveStatusLabel}</span>
-                            {isLiveOverbreak && (
-                              <span className="tabular-nums font-mono">
-                                +{formatOverbreakMmSs(liveOverbreakSec)}
-                              </span>
-                            )}
-                          </span>
-                          {!isLiveOverbreak && (row.overbreakMinutes ?? 0) > 0 ? (
-                            <span className="text-[10px] font-medium text-amber-700">
-                              +{row.overbreakMinutes}m overbreak
+                                }`}
+                            >
+                              {isLiveOverbreak && (
+                                <span className="h-1.5 w-1.5 rounded-full bg-rose-600 animate-pulse" />
+                              )}
+                              <span>{effectiveStatusLabel}</span>
+                              {isLiveOverbreak && (
+                                <span className="tabular-nums font-mono">
+                                  +{formatOverbreakMmSs(liveOverbreakSec)}
+                                </span>
+                              )}
                             </span>
-                          ) : null}
-                        </div>
-                      );
-                    })() : (
-                      <span className="text-text-muted">—</span>
-                    )}
-                  </td>
+                            {!isLiveOverbreak && (row.overbreakMinutes ?? 0) > 0 ? (
+                              <span className="text-[10px] font-medium text-amber-700">
+                                +{row.overbreakMinutes}m overbreak
+                              </span>
+                            ) : null}
+                          </div>
+                        );
+                      })() : (
+                        <span className="text-text-muted">—</span>
+                      )}
+                    </td>
 
-                  {/* Work Model */}
-                  <td className="px-4 py-3.5 whitespace-nowrap">
-                    <WorkModelBadge workModel={row.workModel} workSetup={row.workSetup} />
-                  </td>
+                    {/* Work Model */}
+                    <td className="px-4 py-3.5 whitespace-nowrap">
+                      <WorkModelBadge workModel={row.workModel} workSetup={row.workSetup} />
+                    </td>
 
-                  {/* Distance */}
-                  <td className="px-4 py-3.5 whitespace-nowrap">
-                    {row.distanceMeters != null ? (
-                      <span
-                        className={`font-medium ${
-                          row.zoneStatus === "outside_zone"
+                    {/* Distance */}
+                    <td className="px-4 py-3.5 whitespace-nowrap">
+                      {row.distanceMeters != null ? (
+                        <span
+                          className={`font-medium ${row.zoneStatus === "outside_zone"
                             ? "text-rose-600"
                             : "text-text-main"
-                        }`}
-                      >
-                        {Math.round(row.distanceMeters).toLocaleString()}m
-                      </span>
-                    ) : (
-                      <span className="text-text-muted">—</span>
-                    )}
-                  </td>
+                            }`}
+                        >
+                          {Math.round(row.distanceMeters).toLocaleString()}m
+                        </span>
+                      ) : (
+                        <span className="text-text-muted">—</span>
+                      )}
+                    </td>
 
-                  {/* Zone Status Badge */}
-                  <td className="px-4 py-3.5 whitespace-nowrap">
-                    <ZoneBadge
-                      status={row.zoneStatus}
-                      reviewStatus={row.geofenceReviewStatus}
-                    />
-                  </td>
+                    {/* Zone Status Badge */}
+                    <td className="px-4 py-3.5 whitespace-nowrap">
+                      <ZoneBadge
+                        status={row.zoneStatus}
+                        reviewStatus={row.geofenceReviewStatus}
+                      />
+                    </td>
 
-                  {/* Flag Reason */}
-                  <td className="px-4 py-3.5">
-                    {row.flagReason ? (
-                      <span
-                        className="block whitespace-normal break-words text-rose-700 font-medium italic leading-relaxed"
-                        title={row.flagReason}
-                      >
-                        {row.flagReason}
-                      </span>
-                    ) : (
-                      <span className="text-text-muted">—</span>
-                    )}
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+                    {/* Flag Reason */}
+                    <td className="px-4 py-3.5">
+                      {row.flagReason ? (
+                        <span
+                          className="block whitespace-normal break-words text-rose-700 font-medium italic leading-relaxed"
+                          title={row.flagReason}
+                        >
+                          {row.flagReason}
+                        </span>
+                      ) : (
+                        <span className="text-text-muted">—</span>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
 
-        {/* Pagination footer */}
-        {filtered.length > 0 && (
-          <div className="px-5 pb-4">
-            <Pagination
-              currentPage={logsPage}
-              totalItems={filtered.length}
-              pageSize={DEFAULT_PAGE_SIZE}
-              onPageChange={setLogsPage}
-              itemLabel="logs"
-            />
-          </div>
-        )}
-      </WorkspaceCard>
+          {/* Pagination footer */}
+          {filtered.length > 0 && (
+            <div className="px-5 pb-4">
+              <Pagination
+                currentPage={logsPage}
+                totalItems={filtered.length}
+                pageSize={DEFAULT_PAGE_SIZE}
+                onPageChange={setLogsPage}
+                itemLabel="logs"
+              />
+            </div>
+          )}
+        </WorkspaceCard>
       )}
 
       {/* Assign Urgent Pre-Approved Overtime Modal */}

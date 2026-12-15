@@ -1,6 +1,7 @@
 import { getAdminClient } from "@/lib/supabase/admin";
 import { requireHrPermission } from "@/lib/rbac/server";
 import { computeUnexcusedAbsences, getTodayPhtIso } from "@/lib/attendance-absent";
+import { resolveAttendanceBreakState } from "@/lib/attendance/break-status";
 import { getJobPostingPositionsByProfileIds } from "@/lib/employee-position-server";
 import {
   resolveDailyWorkModel,
@@ -364,24 +365,11 @@ export default async function HRAttendancePage() {
       : false;
 
     const overbreakMinutes = l.overbreak_minutes ?? 0;
-    let breakStatusLabel: AttendanceRow["breakStatusLabel"] = null;
-    let activeBreakStartedAt: string | null = null;
-    let activeBreakQuotaSeconds: number | null = null;
-    if (l.clock_in) {
-      if (l.clock_out) {
-        breakStatusLabel = "Clocked Out";
-      } else if (l.active_break_type === "lunch" || l.break_status === "on_lunch") {
-        breakStatusLabel = "On Lunch";
-        activeBreakStartedAt = l.lunch_start ?? null;
-        activeBreakQuotaSeconds = Math.max(0, 60 - (l.total_lunch_minutes ?? 0)) * 60;
-      } else if (l.active_break_type === "short_break" || l.break_status === "on_break") {
-        breakStatusLabel = (l.short_breaks_used ?? 0) >= 2 ? "On Break (2/2)" : "On Break (1/2)";
-        activeBreakStartedAt = l.break_start ?? null;
-        activeBreakQuotaSeconds = 900;
-      } else {
-        breakStatusLabel = "Working";
-      }
-    }
+    const {
+      breakStatusLabel,
+      activeBreakStartedAt,
+      activeBreakQuotaSeconds,
+    } = resolveAttendanceBreakState(l);
 
     const linkedJob = emp?.profile_id
       ? jobPostingByProfileId[emp.profile_id]
