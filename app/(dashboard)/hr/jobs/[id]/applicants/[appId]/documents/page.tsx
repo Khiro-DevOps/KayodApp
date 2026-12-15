@@ -21,8 +21,8 @@ type JobPostingRow = {
 
 type ApplicantRow = {
   id: string;
-  candidate_id: string;
-  job_posting_id: string;
+  applicant_id: string;
+  job_id: string;
   status: string;
   doc_deadline: string | null;
   doc_submission_note: string | null;
@@ -70,11 +70,11 @@ export default async function ApplicantDocumentsPage({
   }
 
   const { data: application } = await admin
-    .from("applications")
+    .from("job_applications")
     .select(`
       id,
-      candidate_id,
-      job_posting_id,
+      applicant_id,
+      job_id,
       status,
       doc_deadline,
       doc_submission_note,
@@ -82,7 +82,7 @@ export default async function ApplicantDocumentsPage({
       job_postings ( id, title )
     `)
     .eq("id", appId)
-    .eq("job_posting_id", jobId)
+    .eq("job_id", jobId)
     .maybeSingle<ApplicantRow>();
 
   if (!application) {
