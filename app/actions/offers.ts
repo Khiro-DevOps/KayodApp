@@ -273,7 +273,7 @@ export async function createAndSendJobOfferAction(
       .eq("id", applicationId)
       .maybeSingle();
 
-    let candidateId: string | null = applicationRow?.applicant_id ?? null;
+    const candidateId: string | null = applicationRow?.applicant_id ?? null;
     let candidateName = "Candidate";
     let candidateEmail: string | null = null;
     let candidateAddress: string | null = null;
