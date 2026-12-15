@@ -236,11 +236,11 @@ export async function submitNegotiation(
     // Get offer and HR info for notification
     const { data: offerDetail } = await supabase
       .from("job_offer_applications")
-      .select("*, applications(job_postings(title))")
+      .select("*, job_applications(job_postings(title))")
       .eq("id", offerId)
       .single();
 
-    const jobTitle = (offerDetail?.applications as any)?.job_postings?.title || "this offer";
+    const jobTitle = (offerDetail?.job_applications as any)?.job_postings?.title || "this offer";
 
     // Notify HR
     const { data: applicant } = await supabase
@@ -324,11 +324,11 @@ export async function declineOffer(offerId: string): Promise<{ success: boolean;
 
     const { data: offerDetail } = await supabase
       .from("job_offer_applications")
-      .select("*, applications(job_postings(title))")
+      .select("*, job_applications(job_postings(title))")
       .eq("id", offerId)
       .single();
 
-    const jobTitle = (offerDetail?.applications as any)?.job_postings?.title || "this offer";
+    const jobTitle = (offerDetail?.job_applications as any)?.job_postings?.title || "this offer";
     const applicantName = [applicant?.first_name, applicant?.last_name].filter(Boolean).join(" ");
 
     // Notify HR
@@ -418,11 +418,11 @@ export async function respondToNegotiation(
 
     const { data: offerDetail } = await supabase
       .from("job_offer_applications")
-      .select("*, applications(job_postings(title))")
+      .select("*, job_applications(job_postings(title))")
       .eq("id", offer.id)
       .single();
 
-    const jobTitle = (offerDetail?.applications as any)?.job_postings?.title || "this offer";
+    const jobTitle = (offerDetail?.job_applications as any)?.job_postings?.title || "this offer";
 
     // Notify applicant
     const statusText = hasCounters ? "HR has updated your offer" : "HR has approved your negotiation request";
