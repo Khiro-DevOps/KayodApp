@@ -116,40 +116,10 @@ export async function getJobPostingPositionsByProfileIds(
     console.error("getJobPostingPositionsByProfileIds: job_applications query failed:", jobAppError.message);
   }
 
-  let rows: RawApplicationJobRow[] = ((data ?? []) as unknown as RawApplicationJobRow[]).map((r) => ({
+  const rows: RawApplicationJobRow[] = ((data ?? []) as unknown as RawApplicationJobRow[]).map((r) => ({
     ...r,
     applicant_id: (r.applicant_id && targetIdByQueryId.get(r.applicant_id)) || r.applicant_id,
   }));
-
-  // Also check legacy applications table for any profileIds without a job_applications hit
-  const matchedTargetIds = new Set(rows.map((r) => r.applicant_id).filter(Boolean) as string[]);
-  const missingQueryIds = queryProfileIds.filter((id) => {
-    const targetId = targetIdByQueryId.get(id) ?? id;
-    return !matchedTargetIds.has(targetId);
-  });
-
-  if (missingQueryIds.length > 0) {
-    const { data: legacyApps } = await admin
-      .from("applications")
-      .select(
-        "id, candidate_id, status, updated_at, created_at, job:job_postings(title, department_id, work_setup, departments(name))",
-      )
-      .in("candidate_id", missingQueryIds)
-      .order("updated_at", { ascending: false });
-
-    const mappedLegacy = ((legacyApps ?? []) as unknown as Array<{
-      id: string;
-      candidate_id: string | null;
-      status: string | null;
-      job: RawApplicationJobRow["job"];
-    }>).map((r) => ({
-      id: r.id,
-      applicant_id: (r.candidate_id && targetIdByQueryId.get(r.candidate_id)) || r.candidate_id,
-      status: r.status,
-      job: r.job,
-    }));
-    rows = [...rows, ...mappedLegacy];
-  }
 
   const appIds = Array.from(new Set(rows.map((r) => r.id).filter(Boolean)));
 
