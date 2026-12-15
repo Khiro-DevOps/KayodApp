@@ -23,8 +23,8 @@ export async function createJobOffer(
   try {
     // Fetch application
     const { data: application, error: appError } = await supabase
-      .from("applications")
-      .select("id, candidate_id, job_posting_id")
+      .from("job_applications")
+      .select("id, applicant_id, job_id")
       .eq("id", applicationId)
       .single();
 
@@ -36,7 +36,7 @@ export async function createJobOffer(
     const { data: job } = await supabase
       .from("job_postings")
       .select("id, created_by, title, docuseal_template_id")
-      .eq("id", application.job_posting_id)
+      .eq("id", application.job_id)
       .single();
 
     if (!job || job.created_by !== user.id) {
@@ -57,7 +57,7 @@ export async function createJobOffer(
     const nextVersion = Number(existingOffer?.version ?? 0) + 1;
 
     const basePayload = {
-      applicant_id: application.candidate_id,
+      applicant_id: application.applicant_id,
       hr_id: user.id,
       template_id: job.docuseal_template_id || "native-ph-contract",
       terms,
@@ -97,14 +97,14 @@ export async function createJobOffer(
     const { data: candidate } = await supabase
       .from("profiles")
       .select("id, first_name, last_name, email")
-      .eq("id", application.candidate_id)
+      .eq("id", application.applicant_id)
       .single();
 
     // Send notification to applicant (routed to job offer page, not pipeline)
     if (candidate) {
       await sendNotification({
         supabase,
-        recipientId: application.candidate_id,
+        recipientId: application.applicant_id,
         type: "offer_sent",
         title: "🎉 Job Offer Received!",
         body: `You have received a job offer for ${job.title}. Review the terms and sign the contract.`,
@@ -115,7 +115,7 @@ export async function createJobOffer(
 
     // Update application status
     await supabase
-      .from("applications")
+      .from("job_applications")
       .update({ status: "offer_sent" })
       .eq("id", applicationId);
 
@@ -311,7 +311,7 @@ export async function declineOffer(offerId: string): Promise<{ success: boolean;
 
     // Update application status
     await supabase
-      .from("applications")
+      .from("job_applications")
       .update({ status: "rejected" })
       .eq("id", offer.id);
 
@@ -490,7 +490,7 @@ export async function revokeOffer(offerId: string): Promise<{ success: boolean; 
 
     // Update application status
     await supabase
-      .from("applications")
+      .from("job_applications")
       .update({ status: "rejected" })
       .eq("id", offer.id);
 
