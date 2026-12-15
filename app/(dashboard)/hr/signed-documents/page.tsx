@@ -27,9 +27,9 @@ type JobOfferRow = {
 
 type ApplicationRow = {
   id: string;
-  candidate_id: string;
+  applicant_id: string;
   status: string;
-  submitted_at: string;
+  created_at: string;
   updated_at: string;
   profiles?: {
     first_name?: string | null;
@@ -121,14 +121,14 @@ export default async function SignedDocumentsPage() {
 
   const { data: applications } = applicationIds.length
     ? await admin
-        .from("applications")
+        .from("job_applications")
         .select(`
           id,
-          candidate_id,
+          applicant_id,
           status,
-          submitted_at,
+          created_at,
           updated_at,
-          profiles!applications_candidate_id_fkey (
+          profiles!job_applications_applicant_id_fkey (
             first_name,
             last_name,
             email,
