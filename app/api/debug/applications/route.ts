@@ -16,7 +16,7 @@ export async function GET(request: Request) {
   try {
     const supabase = await createClient();
     const { data, error } = await supabase
-      .from("applications")
+      .from("job_applications")
       .select("id, status, contract_offer_id, updated_at")
       .eq("id", applicationId)
       .maybeSingle();
