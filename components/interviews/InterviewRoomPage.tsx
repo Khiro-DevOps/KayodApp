@@ -15,8 +15,8 @@ interface Interview {
   location_address: string | null;
   location_notes: string | null;
   ended_at?: string | null;
-  applications: {
-    candidate_id?: string;
+  job_applications: {
+    applicant_id?: string;
     job_postings?: { title?: string } | null;
     profiles?: { first_name?: string; last_name?: string } | null;
   } | null;
@@ -61,8 +61,8 @@ export default function InterviewRoomPage({ interviewId }: Props) {
         .select(`
           id, interview_type, status, scheduled_at, duration_minutes,
           video_room_url, video_room_name, location_address, location_notes,
-          applications (
-            candidate_id,
+          job_applications (
+            applicant_id,
             job_postings ( title ),
             profiles ( first_name, last_name )
           )
@@ -117,7 +117,7 @@ export default function InterviewRoomPage({ interviewId }: Props) {
     );
   }
 
-  const app = interview.applications;
+  const app = interview.job_applications;
   const jobTitle = app?.job_postings?.title ?? "Interview";
   const candidate = app?.profiles;
   const candidateName = candidate
