@@ -44,7 +44,7 @@ export async function updateApplicationEvaluation(formData: FormData) {
   }
 
   const { error } = await supabase
-    .from("applications")
+    .from("job_applications")
     .update(updates)
     .eq("id", applicationId);
 
@@ -94,8 +94,8 @@ export async function configureInterviewAvailability(formData: FormData) {
   }
 
   const { data: existing } = await supabase
-    .from("applications")
-    .select("id, candidate_id, status, selected_mode")
+    .from("job_applications")
+    .select("id, applicant_id, status, selected_mode")
     .eq("id", applicationId)
     .single();
 
@@ -109,7 +109,7 @@ export async function configureInterviewAvailability(formData: FormData) {
       : null;
 
   const { error: updateError } = await supabase
-    .from("applications")
+    .from("job_applications")
     .update({
       hr_offered_modes: offeredModes,
       hr_office_address: offeredModes.includes("in_person") ? officeAddress : null,
@@ -128,7 +128,7 @@ export async function configureInterviewAvailability(formData: FormData) {
     .join(" or ");
 
   await sendNotification({
-    recipientId: existing.candidate_id,
+    recipientId: existing.applicant_id,
     senderId: user.id,
     type: "application_status_changed",
     portalScope: "applicant",
@@ -175,7 +175,7 @@ export async function moveToInterview(formData: FormData) {
 
   // Update application status to interview_scheduled
   const { error: updateError } = await supabase
-    .from("applications")
+    .from("job_applications")
     .update({
       status: "interview_scheduled",
       updated_at: new Date().toISOString(),
@@ -234,7 +234,7 @@ export async function rejectCandidate(applicationId: string, reason?: string) {
   }
 
   const { error } = await supabase
-    .from("applications")
+    .from("job_applications")
     .update({
       status: "rejected",
       hr_notes: reason || null,
@@ -268,7 +268,7 @@ export async function offerPosition(applicationId: string) {
   }
 
   const { error } = await supabase
-    .from("applications")
+    .from("job_applications")
     .update({
       status: "offer_sent",
       updated_at: new Date().toISOString(),
@@ -301,7 +301,7 @@ export async function markAsHired(applicationId: string) {
   }
 
   const { error } = await supabase
-    .from("applications")
+    .from("job_applications")
     .update({
       status: "hired",
       updated_at: new Date().toISOString(),
@@ -334,12 +334,12 @@ export async function acceptJobOffer(formData: FormData) {
 
     // Verify the application belongs to the user
     const { data: application } = await supabase
-      .from("applications")
-      .select("id, candidate_id")
+      .from("job_applications")
+      .select("id, applicant_id")
       .eq("id", applicationId)
       .single();
 
-    if (!application || application.candidate_id !== user.id) {
+    if (!application || application.applicant_id !== user.id) {
       return { success: false, error: "Unauthorized" };
     }
 
@@ -381,7 +381,7 @@ export async function acceptJobOffer(formData: FormData) {
 
     // Update application status to offer_accepted
     const { error: appError } = await supabase
-      .from("applications")
+      .from("job_applications")
       .update({
         status: "offer_accepted",
         updated_at: new Date().toISOString(),
@@ -419,12 +419,12 @@ export async function declineJobOffer(formData: FormData) {
 
     // Verify the application belongs to the user
     const { data: application } = await supabase
-      .from("applications")
-      .select("id, candidate_id")
+      .from("job_applications")
+      .select("id, applicant_id")
       .eq("id", applicationId)
       .single();
 
-    if (!application || application.candidate_id !== user.id) {
+    if (!application || application.applicant_id !== user.id) {
       return { success: false, error: "Unauthorized" };
     }
 
@@ -466,7 +466,7 @@ export async function declineJobOffer(formData: FormData) {
 
     // Update application status to offer_declined
     const { error: appError } = await supabase
-      .from("applications")
+      .from("job_applications")
       .update({
         status: "offer_declined",
         updated_at: new Date().toISOString(),
