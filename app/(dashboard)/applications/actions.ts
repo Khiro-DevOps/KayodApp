@@ -217,20 +217,6 @@ export async function submitApplication(formData: FormData) {
     return { success: false, error: jaError?.message || "Failed to submit application" };
   }
 
-  // Keep legacy applications table in sync if a row exists for this candidate + job
-  if (isReactivatingWithdrawn) {
-    try {
-      const admin = getAdminClient();
-      await admin
-        .from("applications")
-        .update({ resume_id: resumeId })
-        .eq("candidate_id", user.id)
-        .eq("job_posting_id", jobId);
-    } catch {
-      // Non-blocking legacy sync
-    }
-  }
-
   if (canonicalMatch) {
     try {
       await persistCanonicalMatchCache({
@@ -440,16 +426,6 @@ export async function updateApplicationResume(params: {
       success: false,
       error: updateError.message || "Failed to update application resume.",
     };
-  }
-
-  try {
-    await admin
-      .from("applications")
-      .update({ resume_id: resumeId })
-      .eq("candidate_id", user.id)
-      .eq("job_posting_id", application.job_id);
-  } catch {
-    // Non-blocking legacy sync
   }
 
   if (canonicalMatch && job) {
