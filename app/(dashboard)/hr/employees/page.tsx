@@ -125,18 +125,11 @@ export default async function EmployeesPage() {
     const admin = getAdminClient();
 
     if (missingSalaryProfileIds.length > 0) {
-      const [{ data: profileJobApps }, { data: profileLegacyApps }] = await Promise.all([
-        admin
-          .from("job_applications")
-          .select("id, applicant_id, job_postings ( salary_min, salary_max ), created_at")
-          .in("applicant_id", missingSalaryProfileIds)
-          .order("created_at", { ascending: false }),
-        admin
-          .from("applications")
-          .select("id, candidate_id, job_postings ( salary_min, salary_max ), created_at")
-          .in("candidate_id", missingSalaryProfileIds)
-          .order("created_at", { ascending: false }),
-      ]);
+      const { data: profileJobApps } = await admin
+        .from("job_applications")
+        .select("id, applicant_id, job_postings ( salary_min, salary_max ), created_at")
+        .in("applicant_id", missingSalaryProfileIds)
+        .order("created_at", { ascending: false });
 
       for (const app of profileJobApps ?? []) {
         const row = app as {
@@ -146,23 +139,6 @@ export default async function EmployeesPage() {
         };
         if (row.applicant_id && !appIdByProfileId.has(row.applicant_id)) {
           appIdByProfileId.set(row.applicant_id, row.id);
-        }
-        const posting = Array.isArray(row.job_postings)
-          ? row.job_postings[0] ?? null
-          : row.job_postings ?? null;
-        if (posting && !postingByAppId.has(row.id)) {
-          postingByAppId.set(row.id, posting);
-        }
-      }
-
-      for (const app of profileLegacyApps ?? []) {
-        const row = app as {
-          id: string;
-          candidate_id?: string | null;
-          job_postings?: JobPostingSalarySource | JobPostingSalarySource[] | null;
-        };
-        if (row.candidate_id && !appIdByProfileId.has(row.candidate_id)) {
-          appIdByProfileId.set(row.candidate_id, row.id);
         }
         const posting = Array.isArray(row.job_postings)
           ? row.job_postings[0] ?? null
