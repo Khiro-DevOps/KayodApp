@@ -12,7 +12,7 @@ import ApplicantDocumentsClient from "./documents-client";
 
 type ApplicantDocumentsPageRow = {
   id: string;
-  candidate_id: string;
+  applicant_id: string;
   status: string;
   doc_deadline: string | null;
   doc_submission_note: string | null;
@@ -37,38 +37,19 @@ export default async function ApplicantDocumentsPage({
 
   if (!user) redirect("/login");
 
-  const { data: application } = await admin
-    .from("applications")
+  const { data: resolvedApplication } = await admin
+    .from("job_applications")
     .select(`
       id,
-      candidate_id,
+      applicant_id,
       status,
       doc_deadline,
       doc_submission_note,
       job_postings ( id, title )
     `)
     .eq("id", applicationId)
-    .eq("candidate_id", user.id)
+    .eq("applicant_id", user.id)
     .maybeSingle<ApplicantDocumentsPageRow>();
-
-  let resolvedApplication = application;
-  if (!resolvedApplication) {
-    const { data: jobApplication } = await admin
-      .from("job_applications")
-      .select("id, job_id, applicant_id")
-      .eq("id", applicationId)
-      .eq("applicant_id", user.id)
-      .maybeSingle();
-    if (jobApplication) {
-      const { data: legacyApplication } = await admin
-        .from("applications")
-        .select("id, candidate_id, status, doc_deadline, doc_submission_note, job_postings ( id, title )")
-        .eq("job_posting_id", jobApplication.job_id)
-        .eq("candidate_id", jobApplication.applicant_id)
-        .maybeSingle<ApplicantDocumentsPageRow>();
-      resolvedApplication = legacyApplication;
-    }
-  }
 
   if (!resolvedApplication || resolvedApplication.status !== "pre_employment") {
     redirect("/dashboard");
