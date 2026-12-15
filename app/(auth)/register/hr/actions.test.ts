@@ -566,4 +566,44 @@ describe("HR invite registration, compensation provisioning & owner self-edit ov
       hr_role: "hr_generalist",
     });
   });
+
+  it("mirrors office_branches into work_locations when tenant has no work_locations row yet", async () => {
+    mockDb.workLocations = [];
+    mockDb.officeBranches = [
+      {
+        id: "branch-main-1",
+        tenant_id: "tenant-1",
+        name: "BGC HQ",
+        address: "High Street, Taguig",
+        latitude: 14.5515,
+        longitude: 121.0498,
+        radius_meters: 250,
+        is_primary: true,
+        created_at: "2026-12-01T00:00:00Z",
+      },
+    ];
+
+    const res = await acceptHrInviteAtomic({
+      inviteToken: "raw-token-123",
+      firstName: "Maria",
+      lastName: "Santos",
+      password: "Password123!",
+    });
+
+    expect(res.success).toBe(true);
+    expect(mockDb.workLocations).toContainEqual(
+      expect.objectContaining({
+        id: "branch-main-1",
+        tenant_id: "tenant-1",
+        name: "BGC HQ",
+        is_default: false,
+      })
+    );
+    expect(mockDb.lastUpsertedEmployee).toMatchObject({
+      profile_id: "user-1",
+      tenant_id: "tenant-1",
+      work_location_id: "branch-main-1",
+      employment_status: "active",
+    });
+  });
 });

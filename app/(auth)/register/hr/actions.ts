@@ -318,7 +318,7 @@ export async function registerHrWorkspaceAtomic(input: {
     }
 
     const resolvedTenantId = String(tenantId);
-    await provisionHrEmployeeRecord({
+    const provisionResult = await provisionHrEmployeeRecord({
       admin,
       userId: createdUserId,
       tenantId: resolvedTenantId,
@@ -330,6 +330,12 @@ export async function registerHrWorkspaceAtomic(input: {
       perfect_attendance_incentive: ownerIncentive,
       pay_frequency: ownerPayFrequency,
     });
+
+    if (!provisionResult.employeeId || provisionResult.error) {
+      throw new Error(
+        provisionResult.error || "Failed to provision HR owner employee record."
+      );
+    }
 
     return {
       success: true,
@@ -470,7 +476,7 @@ export async function acceptHrInviteAtomic(input: {
         .upsert(withoutFullName, { onConflict: "id" });
     }
 
-    await provisionHrEmployeeRecord({
+    const provisionResult = await provisionHrEmployeeRecord({
       admin,
       userId: createdUserId,
       tenantId: resolvedTenantId,
@@ -483,6 +489,12 @@ export async function acceptHrInviteAtomic(input: {
       pay_frequency: validation.payFrequency,
     });
 
+    if (!provisionResult.employeeId || provisionResult.error) {
+      throw new Error(
+        provisionResult.error || "Failed to provision HR employee record."
+      );
+    }
+
     return {
       success: true,
       tenantId: resolvedTenantId,
@@ -493,6 +505,18 @@ export async function acceptHrInviteAtomic(input: {
     };
   } catch (err) {
     if (createdUserId) {
+      try {
+        await admin
+          .from("tenant_invites")
+          .update({ accepted_at: null })
+          .eq("id", validation.inviteId)
+          .eq("tenant_id", validation.tenantId);
+      } catch (inviteRollbackErr) {
+        console.error(
+          "[acceptHrInviteAtomic] rollback tenant_invites failed:",
+          inviteRollbackErr
+        );
+      }
       try {
         await admin.auth.admin.deleteUser(createdUserId);
       } catch (cleanupErr) {

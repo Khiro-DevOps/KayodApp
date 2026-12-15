@@ -184,27 +184,60 @@ async function resolveDefaultWorkLocationId(
       return defaultWorkLoc.id;
     }
 
-    const { data: primaryBranch } = await admin
-      .from("office_branches")
+    const { data: anyWorkLoc } = await admin
+      .from("work_locations")
       .select("id")
+      .eq("tenant_id", tenantId)
+      .limit(1)
+      .maybeSingle<{ id: string }>();
+
+    if (anyWorkLoc?.id) {
+      return anyWorkLoc.id;
+    }
+
+    const { data: branch } = await admin
+      .from("office_branches")
+      .select("id, tenant_id, name, address, latitude, longitude, radius_meters, is_primary")
       .eq("tenant_id", tenantId)
       .order("is_primary", { ascending: false })
       .order("created_at", { ascending: true })
       .limit(1)
-      .maybeSingle<{ id: string }>();
+      .maybeSingle<{
+        id: string;
+        tenant_id: string | null;
+        name: string;
+        address: string | null;
+        latitude: number | null;
+        longitude: number | null;
+        radius_meters: number | null;
+        is_primary: boolean | null;
+      }>();
 
-    if (primaryBranch?.id) {
-      return primaryBranch.id;
+    if (!branch?.id) {
+      return null;
     }
 
-    const { data: anyBranch } = await admin
-      .from("office_branches")
-      .select("id")
-      .eq("tenant_id", tenantId)
-      .limit(1)
-      .maybeSingle<{ id: string }>();
+    // Mirror office_branches row into work_locations so employees_work_location_id_fkey is satisfied
+    const { error: mirrorErr } = await admin.from("work_locations").upsert(
+      {
+        id: branch.id,
+        tenant_id: branch.tenant_id ?? tenantId,
+        name: branch.name,
+        address: branch.address,
+        latitude: Number(branch.latitude ?? 14.5995),
+        longitude: Number(branch.longitude ?? 120.9842),
+        radius_meters: branch.radius_meters ?? 200,
+        is_default: false,
+      },
+      { onConflict: "id" }
+    );
 
-    return anyBranch?.id ?? null;
+    if (mirrorErr) {
+      console.warn("[provisionHrEmployeeRecord] mirror to work_locations failed:", mirrorErr.message);
+      return null;
+    }
+
+    return branch.id;
   } catch (err) {
     console.warn("[provisionHrEmployeeRecord] branch resolution failed:", err);
     return null;
@@ -301,31 +334,42 @@ export async function provisionHrEmployeeRecord(
       updated_at: nowIso,
     };
 
-    let { data: upserted, error: upsertErr } = await admin
-      .from("employees")
-      .upsert(employeePayload, { onConflict: "profile_id" })
-      .select("id")
-      .maybeSingle<{ id: string }>();
+    let currentPayload: Record<string, unknown> = { ...employeePayload };
+    let upserted: { id: string } | null = null;
+    let upsertErr: { message: string } | null = null;
 
-    if (
-      upsertErr &&
-      (upsertErr.message.includes("monthly_allowance") ||
-        upsertErr.message.includes("attendance_incentive"))
-    ) {
-      const {
-        monthly_allowance: _ma,
-        attendance_incentive: _ai,
-        ...fallbackPayload
-      } = employeePayload;
-      void _ma;
-      void _ai;
-      const retryRes = await admin
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const res = await admin
         .from("employees")
-        .upsert(fallbackPayload, { onConflict: "profile_id" })
+        .upsert(currentPayload, { onConflict: "profile_id" })
         .select("id")
         .maybeSingle<{ id: string }>();
-      upserted = retryRes.data;
-      upsertErr = retryRes.error;
+
+      upserted = res.data;
+      upsertErr = res.error;
+      if (!upsertErr) break;
+
+      const msg = upsertErr.message.toLowerCase();
+      let modified = false;
+
+      if (msg.includes("monthly_allowance") || msg.includes("attendance_incentive")) {
+        const { monthly_allowance: _ma, attendance_incentive: _ai, ...rest } = currentPayload;
+        void _ma;
+        void _ai;
+        currentPayload = rest;
+        modified = true;
+      } else if (msg.includes("work_location_id") && currentPayload.work_location_id !== null) {
+        currentPayload = { ...currentPayload, work_location_id: null };
+        modified = true;
+      } else if (msg.includes("department_id") && currentPayload.department_id !== null) {
+        currentPayload = { ...currentPayload, department_id: null };
+        modified = true;
+      } else if (msg.includes("reports_to") && currentPayload.reports_to !== null) {
+        currentPayload = { ...currentPayload, reports_to: null };
+        modified = true;
+      }
+
+      if (!modified) break;
     }
 
     if (upsertErr) {
