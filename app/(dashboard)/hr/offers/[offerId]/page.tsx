@@ -105,10 +105,10 @@ type SignedDocumentRow = {
 };
 
 type LegacyJobOfferRow = JobOffer & {
-  applications?: Relation<{
+  job_applications?: Relation<{
     id: string;
-    candidate_id: string;
-    job_posting_id: string;
+    applicant_id: string;
+    job_id: string;
     profiles?: Relation<Profile>;
     job_postings?: Relation<{
       created_by?: string | null;
@@ -721,11 +721,11 @@ export default async function JobOfferPage({ params }: OfferPageParams) {
         negotiation_round,
         created_at,
         updated_at,
-        applications (
+        job_applications (
           id,
-          candidate_id,
-          job_posting_id,
-          profiles!applications_candidate_id_fkey (
+          applicant_id,
+          job_id,
+          profiles!job_applications_applicant_id_fkey (
             id,
             first_name,
             last_name,
@@ -777,7 +777,7 @@ export default async function JobOfferPage({ params }: OfferPageParams) {
 
     if (legacyOffer) {
       const typedLegacyOffer = legacyOffer as LegacyJobOfferRow;
-      const legacyApplication = toSingle(typedLegacyOffer.applications);
+      const legacyApplication = toSingle(typedLegacyOffer.job_applications);
       const legacyApplicant = toSingle(legacyApplication?.profiles) ?? null;
       const legacyJobPosting = toSingle(legacyApplication?.job_postings);
       const legacyIsApplicant = typedLegacyOffer.applicant_id === user.id;
