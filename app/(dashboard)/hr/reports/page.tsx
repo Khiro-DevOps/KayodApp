@@ -57,7 +57,7 @@ export default async function AnalyticsPage() {
 
   // Total applicants
   const { count: totalApplicants } = await supabase
-    .from("applications")
+    .from("job_applications")
     .select("*, job_postings!inner(created_by)", { count: "exact", head: true })
     .eq("job_postings.created_by", currentUserId);
 
@@ -71,7 +71,7 @@ export default async function AnalyticsPage() {
 
   for (const status of Object.keys(statusCounts)) {
     const { count } = await supabase
-      .from("applications")
+      .from("job_applications")
       .select("*, job_postings!inner(created_by)", { count: "exact", head: true })
       .eq("job_postings.created_by", currentUserId)
       .eq("status", status);
@@ -87,7 +87,7 @@ export default async function AnalyticsPage() {
 
   // Average match score
   const { data: matchData } = await supabase
-    .from("applications")
+    .from("job_applications")
     .select("match_score, job_postings!inner(created_by)")
     .eq("job_postings.created_by", currentUserId)
     .not("match_score", "is", null);
@@ -124,14 +124,14 @@ export default async function AnalyticsPage() {
   const jobStats: JobStat[] = [];
   for (const job of jobs || []) {
     const { count: appCount } = await supabase
-      .from("applications")
+      .from("job_applications")
       .select("*", { count: "exact", head: true })
-      .eq("job_posting_id", job.id);
+      .eq("job_id", job.id);
 
     const { count: hiredCount } = await supabase
-      .from("applications")
+      .from("job_applications")
       .select("*", { count: "exact", head: true })
-      .eq("job_posting_id", job.id)
+      .eq("job_id", job.id)
       .eq("status", "hired");
 
     jobStats.push({
