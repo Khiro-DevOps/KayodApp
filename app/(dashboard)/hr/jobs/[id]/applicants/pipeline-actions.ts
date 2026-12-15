@@ -48,8 +48,8 @@ export async function moveToScreening(applicationId: string): Promise<PipelineTr
 
     // Fetch the application
     const { data: application, error: fetchError } = await supabase
-      .from("applications")
-      .select("id, status, job_posting_id, profiles!applications_candidate_id_fkey(first_name, last_name)")
+      .from("job_applications")
+      .select("id, status, job_id, profiles!job_applications_applicant_id_fkey(first_name, last_name)")
       .eq("id", applicationId)
       .single();
 
@@ -67,7 +67,7 @@ export async function moveToScreening(applicationId: string): Promise<PipelineTr
 
     // Update status to under_review
     const { error: updateError } = await supabase
-      .from("applications")
+      .from("job_applications")
       .update({
         status: "under_review" as ApplicationStatus,
         updated_at: new Date().toISOString(),
@@ -114,8 +114,8 @@ export async function moveToInterview(applicationId: string): Promise<PipelineTr
 
     // Fetch the application
     const { data: application, error: fetchError } = await supabase
-      .from("applications")
-      .select("id, status, job_posting_id, profiles!applications_candidate_id_fkey(first_name, last_name)")
+      .from("job_applications")
+      .select("id, status, job_id, profiles!job_applications_applicant_id_fkey(first_name, last_name)")
       .eq("id", applicationId)
       .single();
 
@@ -142,7 +142,7 @@ export async function moveToInterview(applicationId: string): Promise<PipelineTr
     if (existingInterview) {
       // Interview already scheduled, just update the application status
       const { error: updateError } = await supabase
-        .from("applications")
+        .from("job_applications")
         .update({
           status: "interview_scheduled" as ApplicationStatus,
           updated_at: new Date().toISOString(),
@@ -198,8 +198,8 @@ export async function confirmInterviewScheduled(applicationId: string): Promise<
 
     // Fetch the application
     const { data: application, error: fetchError } = await supabase
-      .from("applications")
-      .select("id, status, job_posting_id, profiles!applications_candidate_id_fkey(first_name, last_name)")
+      .from("job_applications")
+      .select("id, status, job_id, profiles!job_applications_applicant_id_fkey(first_name, last_name)")
       .eq("id", applicationId)
       .single();
 
@@ -209,7 +209,7 @@ export async function confirmInterviewScheduled(applicationId: string): Promise<
 
     // Update status to interview_scheduled
     const { error: updateError } = await supabase
-      .from("applications")
+      .from("job_applications")
       .update({
         status: "interview_scheduled" as ApplicationStatus,
         updated_at: new Date().toISOString(),
@@ -254,9 +254,9 @@ export async function moveToOffer(applicationId: string): Promise<PipelineTransi
 
     // Fetch the application
     const { data: application, error: fetchError } = await supabase
-      .from("applications")
+      .from("job_applications")
       .select(
-        "id, status, job_posting_id, profiles!applications_candidate_id_fkey(first_name, last_name)"
+        "id, status, job_id, profiles!job_applications_applicant_id_fkey(first_name, last_name)"
       )
       .eq("id", applicationId)
       .single();
@@ -273,8 +273,8 @@ export async function moveToOffer(applicationId: string): Promise<PipelineTransi
       };
     }
 
-    if (application.job_posting_id) {
-      const headcount = await fetchJobHeadcountSummary(application.job_posting_id);
+    if (application.job_id) {
+      const headcount = await fetchJobHeadcountSummary(application.job_id);
       if (headcount?.isFull) {
         return {
           success: false,
@@ -295,7 +295,7 @@ export async function moveToOffer(applicationId: string): Promise<PipelineTransi
       if (["SENT", "NEGOTIATION_PENDING", "REVISED", "ACCEPTED"].includes(existingOffer.status)) {
         // Offer already sent, update application status to offer_sent
         const { error: updateError } = await supabase
-          .from("applications")
+          .from("job_applications")
           .update({
             status: "offer_sent" as ApplicationStatus,
             updated_at: new Date().toISOString(),
@@ -350,8 +350,8 @@ export async function confirmOfferSent(applicationId: string): Promise<PipelineT
 
     // Fetch the application
     const { data: application, error: fetchError } = await supabase
-      .from("applications")
-      .select("id, status, job_posting_id, profiles!applications_candidate_id_fkey(first_name, last_name)")
+      .from("job_applications")
+      .select("id, status, job_id, profiles!job_applications_applicant_id_fkey(first_name, last_name)")
       .eq("id", applicationId)
       .single();
 
@@ -359,8 +359,8 @@ export async function confirmOfferSent(applicationId: string): Promise<PipelineT
       return { success: false, error: "Application not found" };
     }
 
-    if (application.job_posting_id) {
-      const headcount = await fetchJobHeadcountSummary(application.job_posting_id);
+    if (application.job_id) {
+      const headcount = await fetchJobHeadcountSummary(application.job_id);
       if (headcount?.isFull) {
         return {
           success: false,
@@ -371,7 +371,7 @@ export async function confirmOfferSent(applicationId: string): Promise<PipelineT
 
     // Update status to offer_sent
     const { error: updateError } = await supabase
-      .from("applications")
+      .from("job_applications")
       .update({
         status: "offer_sent" as ApplicationStatus,
         updated_at: new Date().toISOString(),
@@ -416,8 +416,8 @@ export async function moveToHired(applicationId: string): Promise<PipelineTransi
 
     // Fetch the application
     const { data: application, error: fetchError } = await supabase
-      .from("applications")
-      .select("id, status, job_posting_id, profiles!applications_candidate_id_fkey(first_name, last_name)")
+      .from("job_applications")
+      .select("id, status, job_id, profiles!job_applications_applicant_id_fkey(first_name, last_name)")
       .eq("id", applicationId)
       .single();
 
@@ -425,8 +425,8 @@ export async function moveToHired(applicationId: string): Promise<PipelineTransi
       return { success: false, error: "Application not found" };
     }
 
-    if (application.job_posting_id) {
-      const headcount = await fetchJobHeadcountSummary(application.job_posting_id);
+    if (application.job_id) {
+      const headcount = await fetchJobHeadcountSummary(application.job_id);
       if (headcount?.isFull) {
         return {
           success: false,
