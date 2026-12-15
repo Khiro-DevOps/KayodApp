@@ -89,7 +89,6 @@
 1. **Initial State:** Applicant in "Offer" column with offer "SENT" status
 2. **Action:** Candidate signs offer via DocuSeal link
 3. **Expected Result:**
-   - DocuSeal webhook fires (check logs: `app/api/webhooks/docuseal`)
    - Offer status updates to "SIGNED" or "ACCEPTED"
    - Real-time sync: Applicant card shows "✓ Signed — confirm hire" badge
    - Hiring panel "Hired" column count increases

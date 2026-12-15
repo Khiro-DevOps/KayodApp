@@ -43,7 +43,6 @@
 | `/api/hr/confirm-hire/[applicationId]` | `POST` | HR (`hires:confirm`) | Path `applicationId` | Finalizes hire, increments `job_postings.hired_count`, creates `employees` record. |
 | `/api/pre-employment/upload` | `POST` | Authenticated (`candidate` / `employee`) | `multipart/form-data` | Uploads NBI, TIN, SSS, PhilHealth, Pag-IBIG, medical docs. |
 | `/api/applicant/activate-employee` | `POST` | Authenticated (Hired Applicant) | None | Transitions hired applicant to active `employee` portal access. |
-| `/api/webhooks/docuseal` | `POST` | **Deprecated** | — | Legacy DocuSeal webhook handler (flagged for removal). |
 
 ### 1.4 Auth, Profile, Geocoding & Workforce
 | Endpoint | Method | Auth / Role | Request / Payload | Response & Side Effects |

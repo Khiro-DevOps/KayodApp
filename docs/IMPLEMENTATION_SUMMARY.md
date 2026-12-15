@@ -208,7 +208,6 @@ moveToHired() checks: Is offer signed?
 | **Offer Sending** | `sendOffer()` | `lib/offers.ts` |
 | **Offer Creation** | `createDraftOffer()` | `lib/offers.ts` |
 | **Hire Confirmation** | `POST /api/hr/confirm-hire/{applicationId}` | `app/api/hr/confirm-hire/route.ts` |
-| **DocuSeal Signing** | Webhook: `app/api/webhooks/docuseal/route.ts` | Tracks signing completion |
 | **Hire Confirmation UI** | `HireConfirmBottomSheet` | `components/hr/HireConfirmBottomSheet.tsx` |
 | **Real-Time Sync** | Supabase postgres_changes | `applicants-list-client.tsx` |
 

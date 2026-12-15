@@ -23,7 +23,7 @@ const publicRoutes = [
 // Route prefixes that don't require authentication
 // Include `/register` so subroutes like `/register/applicant` are public
 // Also allow `/api/register` so client-side registration POSTs are not redirected to /login
-const publicPrefixes = ["/api/webhooks", "/register", "/api/register", "/jobs", "/offers", "/icons"];
+const publicPrefixes = ["/register", "/api/register", "/jobs", "/offers", "/icons"];
 
 // In development with explicit opt-in, allow dev routes to bypass middleware auth
 // (individual dev routes still enforce `devRouteGuard()` auth + allowlist)
@@ -158,9 +158,9 @@ export async function updateSession(request: NextRequest) {
       if (isHrPortal || isEmployeePortal || isApplicantPortal) {
         const { data: profile } = await supabase
           .from("profiles")
-          .select("role")
+          .select("role, tenant_id")
           .eq("id", user.id)
-          .maybeSingle<{ role?: string | null }>();
+          .maybeSingle<{ role?: string | null; tenant_id?: string | null }>();
 
         const role = normalizeRole(profile?.role) ?? "candidate";
         const isHr = role === "hr_manager" || role === "admin";
@@ -177,9 +177,21 @@ export async function updateSession(request: NextRequest) {
 
         if (isEmployeePortal) {
           if (isHr) {
-            return NextResponse.redirect(new URL("/hr", request.url));
-          }
-          if (role !== "employee") {
+            let empQuery = supabase
+              .from("employees")
+              .select("id")
+              .eq("profile_id", user.id)
+              .eq("employment_status", "active")
+              .limit(1);
+            if (profile?.tenant_id) {
+              empQuery = empQuery.eq("tenant_id", profile.tenant_id);
+            }
+            const { data: empRow } = await empQuery.maybeSingle();
+
+            if (!empRow) {
+              return NextResponse.redirect(new URL("/hr", request.url));
+            }
+          } else if (role !== "employee") {
             // Allow candidates only if they have an active/separated employee record
             // (EmployeeLayout handles activation & separated read-only mode)
             const { data: empRow } = await supabase

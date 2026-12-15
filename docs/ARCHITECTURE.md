@@ -22,7 +22,7 @@
 1. **Edge / Proxy (`proxy.ts` → `lib/supabase/middleware.ts`):**
    - Intercepts all non-static requests via `updateSession(request)`.
    - Refreshes Supabase SSR auth cookies (`@supabase/ssr`).
-   - Redirects unauthenticated users on protected routes to `/login` (allowing `/`, `/jobs*`, `/register*`, `/api/register*`, `/api/webhooks*`, and dev routes in `development`).
+   - Redirects unauthenticated users on protected routes to `/login` (allowing `/`, `/jobs*`, `/register*`, `/api/register*`, and dev routes in `development`).
    - Redirects authenticated users away from `/login` and `/register` (unless `?invite=` is present) to `/dashboard`.
 2. **Role & Tenant Resolution (`lib/roles.ts`, `lib/rbac/server.ts`, `lib/auth-routing.ts`):**
    - Server Components and Server Actions authenticate via `createClient()` (`lib/supabase/server.ts`), then resolve `profiles.role`, `profiles.hr_role`, and `profiles.tenant_id`.
