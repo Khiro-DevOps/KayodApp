@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
       signed_contract_pdf_path,
       contract_pdf_path,
       job_metadata,
-      applications!inner(
+      job_applications!inner(
         id,
         contract_offer_id,
         job_postings!inner(created_by)
@@ -37,7 +37,7 @@ export async function GET(request: NextRequest) {
     .maybeSingle();
 
   const application =
-    (offer?.applications as {
+    (offer?.job_applications as {
       id?: string;
       contract_offer_id?: string | null;
       job_postings?: { created_by?: string | null } | null;
