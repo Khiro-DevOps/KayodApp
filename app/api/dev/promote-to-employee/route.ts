@@ -24,11 +24,11 @@ export async function POST(req: NextRequest) {
 
     // 1. Fetch application details (including candidate info and job details)
     const { data: application, error: appFetchError } = await admin
-      .from("applications")
+      .from("job_applications")
       .select(`
         id,
-        candidate_id,
-        job_posting_id,
+        applicant_id,
+        job_id,
         job:job_postings(title, salary_min, employment_type, tenant_id, work_setup, offer_letter_settings)
       `)
       .eq("id", applicationId)
@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
 
     // 2. Update application status
     const { error: updateAppError } = await admin
-      .from("applications")
+      .from("job_applications")
       .update({ 
         status: "hire_confirmed", 
         updated_at: new Date().toISOString() 
@@ -72,7 +72,7 @@ export async function POST(req: NextRequest) {
     const { data: candidateProfile } = await admin
       .from("profiles")
       .select("tenant_id")
-      .eq("id", application.candidate_id)
+      .eq("id", application.applicant_id)
       .maybeSingle()
 
     let callerTenantId: string | null = null
@@ -110,7 +110,7 @@ export async function POST(req: NextRequest) {
         ...(resolvedTenantId && !candidateProfile?.tenant_id ? { tenant_id: resolvedTenantId } : {}),
         updated_at: new Date().toISOString(),
       })
-      .eq("id", application.candidate_id)
+      .eq("id", application.applicant_id)
 
     if (updateProfileError) {
       throw new Error(updateProfileError.message)
@@ -121,7 +121,7 @@ export async function POST(req: NextRequest) {
     const { data: existingEmployee } = await admin
       .from("employees")
       .select("id, tenant_id, job_title, base_salary, work_mode, work_location_id")
-      .eq("profile_id", application.candidate_id)
+      .eq("profile_id", application.applicant_id)
       .maybeSingle()
 
     let employeeId = existingEmployee?.id
@@ -176,7 +176,7 @@ export async function POST(req: NextRequest) {
 
     if (!existingEmployee) {
       const baseInsertPayload = {
-        profile_id: application.candidate_id,
+        profile_id: application.applicant_id,
         application_id: application.id,
         tenant_id: resolvedTenantId,
         job_title: jobTitle,
@@ -238,14 +238,14 @@ export async function POST(req: NextRequest) {
     // 6. Cascade-close secondary open applications, pending interviews, and open offers
     await cascadeCloseSecondaryApplicationsOnHire({
       admin,
-      applicantId: application.candidate_id,
+      applicantId: application.applicant_id,
       winningApplicationId: applicationId,
       jobTitle,
     })
 
     // 7. Create notification
     await admin.from("notifications").insert({
-      recipient_id: application.candidate_id,
+      recipient_id: application.applicant_id,
       type: "general",
       title: "Welcome to the team!",
       body: `You have been officially transitioned to an employee record.`,
