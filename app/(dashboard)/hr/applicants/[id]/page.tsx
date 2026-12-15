@@ -89,21 +89,21 @@ export default async function HRApplicantDetailPage({
 
   // Get all applications
   const { data: applications } = await supabase
-    .from("applications")
+    .from("job_applications")
     .select(`
-      id, status, match_score, submitted_at, cover_letter, candidate_id,
-      job_posting_id,
-      profiles!applications_candidate_id_fkey ( id, first_name, last_name, email, phone ),
+      id, status, match_score, created_at, cover_letter, applicant_id,
+      job_id,
+      profiles!job_applications_applicant_id_fkey ( id, first_name, last_name, email, phone ),
       resumes ( title, content_text ),
       job_postings ( title )
     `)
-    .order("submitted_at", { ascending: false });
+    .order("created_at", { ascending: false });
 
   // Repair names
   try {
     const admin = getAdminClient();
     const apps = (applications ?? []) as any[];
-    const uniqueCandidateIds = Array.from(new Set(apps.map((app) => app.candidate_id).filter(Boolean)));
+    const uniqueCandidateIds = Array.from(new Set(apps.map((app) => app.applicant_id).filter(Boolean)));
 
     for (const candidateId of uniqueCandidateIds) {
       const { data: authData } = await admin.auth.admin.getUserById(candidateId);
@@ -115,7 +115,7 @@ export default async function HRApplicantDetailPage({
 
       let needsUpdate = false;
       for (const app of apps) {
-        if (app.candidate_id !== candidateId) continue;
+        if (app.applicant_id !== candidateId) continue;
         const p = app.profiles ?? {};
         if (normalizeName(p.first_name) !== firstName || normalizeName(p.last_name) !== lastName) {
           needsUpdate = true;
@@ -137,7 +137,7 @@ export default async function HRApplicantDetailPage({
   // Group applications by job
   const appsByJob: Record<string, any[]> = {};
   (applications ?? []).forEach((app) => {
-    const jid = app.job_posting_id;
+    const jid = app.job_id;
     if (!appsByJob[jid]) appsByJob[jid] = [];
     appsByJob[jid]!.push(app);
   });
