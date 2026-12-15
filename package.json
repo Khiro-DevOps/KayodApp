@@ -10,7 +10,12 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "seed:demo": "tsx scripts/seed-demo-data.ts",
-    "seed:demo:clean": "tsx scripts/seed-demo-data.ts --cleanup"
+    "seed:demo:clean": "tsx scripts/seed-demo-data.ts --cleanup",
+    "seed:ir-offboarding": "tsx scripts/seed-ir-offboarding.ts",
+    "seed:ir-offboarding:clean": "tsx scripts/seed-ir-offboarding.ts --cleanup",
+    "seed:attendance": "tsx scripts/seed-attendance-nov30-dec15.ts",
+    "seed:attendance:clean": "tsx scripts/seed-attendance-nov30-dec15.ts --cleanup",
+    "seed:hierarchy": "tsx scripts/seed-org-hierarchy.ts"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
