@@ -15,6 +15,8 @@ interface CompensationEditorCardProps {
   initialAttendanceIncentive?: number;
   initialPayFrequency: string;
   currency?: string;
+  isOwnRecord?: boolean;
+  isWorkspaceOwner?: boolean;
 }
 
 export default function CompensationEditorCard({
@@ -24,8 +26,12 @@ export default function CompensationEditorCard({
   initialAttendanceIncentive = 0,
   initialPayFrequency,
   currency = "PHP",
+  isOwnRecord = false,
+  isWorkspaceOwner = false,
 }: CompensationEditorCardProps) {
   const router = useRouter();
+  const isSelfEditBlocked = isOwnRecord && !isWorkspaceOwner;
+  const isOwnerSelfEdit = isOwnRecord && isWorkspaceOwner;
   const [baseSalary, setBaseSalary] = useState<string>(
     String(initialBaseSalary > 0 ? initialBaseSalary : 35000)
   );
@@ -44,6 +50,7 @@ export default function CompensationEditorCard({
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (isSelfEditBlocked) return;
     setSavedNotice(null);
     setErrorNotice(null);
     const formData = new FormData();
@@ -103,6 +110,21 @@ export default function CompensationEditorCard({
         </span>
       </div>
 
+      {isSelfEditBlocked ? (
+        <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-xs font-medium text-amber-900">
+          Self-service guardrail: you cannot edit your own compensation or salary. Another authorized HR Admin must apply changes.
+        </div>
+      ) : null}
+
+      {isOwnerSelfEdit ? (
+        <div
+          role="note"
+          className="rounded-xl border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-xs font-medium text-amber-900"
+        >
+          You are editing your own compensation as Workspace Owner. Changes are logged for audit.
+        </div>
+      ) : null}
+
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
@@ -119,9 +141,10 @@ export default function CompensationEditorCard({
               min={0}
               step="0.01"
               required
+              disabled={isSelfEditBlocked || isPending}
               value={baseSalary}
               onChange={(e) => setBaseSalary(e.target.value)}
-              className="w-full rounded-xl border border-[#e6e4f0] bg-[#f7f6fc] px-3.5 py-2.5 text-sm font-semibold text-[#171542] outline-none focus:border-[#2d2b68] focus:bg-white"
+              className="w-full rounded-xl border border-[#e6e4f0] bg-[#f7f6fc] px-3.5 py-2.5 text-sm font-semibold text-[#171542] outline-none focus:border-[#2d2b68] focus:bg-white disabled:cursor-not-allowed disabled:opacity-60"
             />
           </div>
 
@@ -138,9 +161,10 @@ export default function CompensationEditorCard({
               type="number"
               min={0}
               step="0.01"
+              disabled={isSelfEditBlocked || isPending}
               value={monthlyAllowance}
               onChange={(e) => setMonthlyAllowance(e.target.value)}
-              className="w-full rounded-xl border border-[#e6e4f0] bg-[#f7f6fc] px-3.5 py-2.5 text-sm font-semibold text-[#171542] outline-none focus:border-[#2d2b68] focus:bg-white"
+              className="w-full rounded-xl border border-[#e6e4f0] bg-[#f7f6fc] px-3.5 py-2.5 text-sm font-semibold text-[#171542] outline-none focus:border-[#2d2b68] focus:bg-white disabled:cursor-not-allowed disabled:opacity-60"
             />
           </div>
 
@@ -157,9 +181,10 @@ export default function CompensationEditorCard({
               type="number"
               min={0}
               step="0.01"
+              disabled={isSelfEditBlocked || isPending}
               value={attendanceIncentive}
               onChange={(e) => setAttendanceIncentive(e.target.value)}
-              className="w-full rounded-xl border border-[#e6e4f0] bg-[#f7f6fc] px-3.5 py-2.5 text-sm font-semibold text-[#171542] outline-none focus:border-[#2d2b68] focus:bg-white"
+              className="w-full rounded-xl border border-[#e6e4f0] bg-[#f7f6fc] px-3.5 py-2.5 text-sm font-semibold text-[#171542] outline-none focus:border-[#2d2b68] focus:bg-white disabled:cursor-not-allowed disabled:opacity-60"
             />
           </div>
 
@@ -173,6 +198,7 @@ export default function CompensationEditorCard({
             <WorkspaceSelect
               id="pay_frequency"
               name="pay_frequency"
+              disabled={isSelfEditBlocked || isPending}
               value={payFrequency}
               onChange={setPayFrequency}
               options={[
@@ -186,8 +212,8 @@ export default function CompensationEditorCard({
         <div className="flex justify-end pt-1">
           <button
             type="submit"
-            disabled={isPending}
-            className="whitespace-nowrap shrink-0 rounded-xl bg-[#1E1B4B] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#1E1B4B]/90 disabled:opacity-50"
+            disabled={isSelfEditBlocked || isPending}
+            className="whitespace-nowrap shrink-0 rounded-xl bg-[#1E1B4B] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#1E1B4B]/90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isPending ? "Saving..." : "Save Compensation"}
           </button>

@@ -36,6 +36,7 @@ interface HierarchyControlCardProps {
   activeDirectReportsCount: number;
   supervisorCandidates: SupervisorCandidate[];
   canManage: boolean;
+  isOwnRecord?: boolean;
 }
 
 const JOB_LEVEL_OPTIONS: JobLevel[] = [
@@ -64,6 +65,7 @@ export default function HierarchyControlCard({
   activeDirectReportsCount,
   supervisorCandidates,
   canManage,
+  isOwnRecord = false,
 }: HierarchyControlCardProps) {
   const router = useRouter();
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -388,7 +390,7 @@ export default function HierarchyControlCard({
             <WorkspaceSelect
               id="hierarchy-employment-status"
               name="employment_status"
-              disabled={!canManage || isPending}
+              disabled={!canManage || isPending || isOwnRecord}
               value={employmentStatus}
               onChange={setEmploymentStatus}
               options={EMPLOYMENT_STATUS_OPTIONS.map((opt) => ({
@@ -396,6 +398,11 @@ export default function HierarchyControlCard({
                 label: opt.label,
               }))}
             />
+            {isOwnRecord ? (
+              <p className="text-[11px] text-[#5B5896]">
+                Self-service guardrail: you cannot archive or terminate your own record.
+              </p>
+            ) : null}
           </div>
         </div>
 

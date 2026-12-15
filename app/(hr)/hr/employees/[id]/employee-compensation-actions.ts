@@ -4,6 +4,71 @@ import { revalidatePath } from "next/cache";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { canHr } from "@/lib/rbac/permissions";
 import { getHrSessionContext } from "@/lib/rbac/server";
+import { resolveIsWorkspaceOwner } from "@/lib/workspace-ownership";
+
+type TargetEmployeeCompensationRow = {
+  id: string;
+  profile_id: string | null;
+  reports_to?: string | null;
+  base_salary?: number | string | null;
+  monthly_allowance?: number | string | null;
+  attendance_incentive?: number | string | null;
+  pay_frequency?: string | null;
+};
+
+async function recordWorkspaceOwnerCompensationAudit(
+  admin: ReturnType<typeof getAdminClient>,
+  entry: {
+    tenantId: string;
+    employeeId: string;
+    actorProfileId: string;
+    actorHrRole: string;
+    previousValues: Record<string, unknown>;
+    newValues: Record<string, unknown>;
+    updatedAt: string;
+  }
+): Promise<void> {
+  const metadata = {
+    actor_hr_role: entry.actorHrRole,
+    override_reason: "workspace_owner_self_edit",
+    recorded_at: entry.updatedAt,
+  };
+
+  console.info(
+    "[AUDIT] workspace_owner_self_compensation_update",
+    JSON.stringify({
+      tenant_id: entry.tenantId,
+      employee_id: entry.employeeId,
+      actor_profile_id: entry.actorProfileId,
+      previous_values: entry.previousValues,
+      new_values: entry.newValues,
+      metadata,
+    })
+  );
+
+  try {
+    const { error } = await admin.from("compensation_audit_logs").insert({
+      tenant_id: entry.tenantId,
+      employee_id: entry.employeeId,
+      actor_profile_id: entry.actorProfileId,
+      action: "workspace_owner_self_compensation_update",
+      is_self_edit: true,
+      previous_values: entry.previousValues,
+      new_values: entry.newValues,
+      metadata,
+      created_at: entry.updatedAt,
+    });
+
+    if (error) {
+      console.warn(
+        "[recordWorkspaceOwnerCompensationAudit] audit table insert skipped:",
+        error.message
+      );
+    }
+  } catch (err) {
+    console.warn("[recordWorkspaceOwnerCompensationAudit] unexpected error:", err);
+  }
+}
 
 export async function updateEmployeeCompensationAction(formData: FormData): Promise<{
   ok: boolean;
@@ -54,12 +119,30 @@ export async function updateEmployeeCompensationAction(formData: FormData): Prom
     return { ok: false, success: false, error: "Attendance incentive must be a valid non-negative number" };
   }
 
-  const { data: targetEmp, error: fetchErr } = await admin
+  let { data: targetEmp, error: fetchErr } = await admin
     .from("employees")
-    .select("id")
+    .select(
+      "id, profile_id, reports_to, base_salary, monthly_allowance, attendance_incentive, pay_frequency"
+    )
     .eq("id", employeeId)
     .eq("tenant_id", ctx.tenant_id)
-    .maybeSingle();
+    .maybeSingle<TargetEmployeeCompensationRow>();
+
+  if (
+    fetchErr &&
+    (fetchErr.message.includes("monthly_allowance") ||
+      fetchErr.message.includes("attendance_incentive") ||
+      fetchErr.message.includes("reports_to"))
+  ) {
+    const fallbackFetch = await admin
+      .from("employees")
+      .select("id, profile_id, base_salary, pay_frequency")
+      .eq("id", employeeId)
+      .eq("tenant_id", ctx.tenant_id)
+      .maybeSingle<TargetEmployeeCompensationRow>();
+    targetEmp = fallbackFetch.data;
+    fetchErr = fallbackFetch.error;
+  }
 
   if (fetchErr) {
     return { ok: false, success: false, error: "Failed to load employee" };
@@ -68,6 +151,30 @@ export async function updateEmployeeCompensationAction(formData: FormData): Prom
     return { ok: false, success: false, error: "Employee not found" };
   }
 
+  const isOwnRecord = Boolean(targetEmp.profile_id && targetEmp.profile_id === ctx.id);
+  let isOwnerSelfEdit = false;
+
+  if (isOwnRecord) {
+    const isWorkspaceOwner = await resolveIsWorkspaceOwner(admin, {
+      tenantId: ctx.tenant_id,
+      profileId: ctx.id,
+      hrRole: ctx.hr_role,
+      isTenantOwnerFlag: ctx.is_tenant_owner,
+      employeeReportsTo: targetEmp.reports_to ?? null,
+    });
+
+    if (!isWorkspaceOwner) {
+      return {
+        ok: false,
+        success: false,
+        error: "Self-service guardrail: you cannot edit your own compensation or salary.",
+      };
+    }
+    isOwnerSelfEdit = true;
+  }
+
+  const nowIso = new Date().toISOString();
+
   const { error: updateErr } = await admin
     .from("employees")
     .update({
@@ -75,7 +182,7 @@ export async function updateEmployeeCompensationAction(formData: FormData): Prom
       pay_frequency: payFrequency,
       monthly_allowance: rawAllowance,
       attendance_incentive: rawIncentive,
-      updated_at: new Date().toISOString(),
+      updated_at: nowIso,
     })
     .eq("id", employeeId)
     .eq("tenant_id", ctx.tenant_id);
@@ -98,7 +205,7 @@ export async function updateEmployeeCompensationAction(formData: FormData): Prom
         .update({
           base_salary: rawSalary,
           pay_frequency: payFrequency,
-          updated_at: new Date().toISOString(),
+          updated_at: nowIso,
         })
         .eq("id", employeeId)
         .eq("tenant_id", ctx.tenant_id);
@@ -120,6 +227,28 @@ export async function updateEmployeeCompensationAction(formData: FormData): Prom
     } else {
       return { ok: false, success: false, error: "Failed to save compensation" };
     }
+  }
+
+  if (isOwnerSelfEdit) {
+    await recordWorkspaceOwnerCompensationAudit(admin, {
+      tenantId: ctx.tenant_id,
+      employeeId,
+      actorProfileId: ctx.id,
+      actorHrRole: ctx.hr_role,
+      previousValues: {
+        base_salary: Number(targetEmp.base_salary ?? 0),
+        monthly_allowance: Number(targetEmp.monthly_allowance ?? 0),
+        attendance_incentive: Number(targetEmp.attendance_incentive ?? 0),
+        pay_frequency: String(targetEmp.pay_frequency ?? "semi_monthly"),
+      },
+      newValues: {
+        base_salary: rawSalary,
+        monthly_allowance: rawAllowance,
+        attendance_incentive: rawIncentive,
+        pay_frequency: payFrequency,
+      },
+      updatedAt: nowIso,
+    });
   }
 
   revalidatePath(`/hr/employees/${employeeId}`);

@@ -55,13 +55,21 @@ export async function updateEmployeeHierarchyAction(
     return { ok: false, error: "An employee cannot report to themselves." };
   }
 
+const RESTRICTED_SELF_EMPLOYMENT_STATUSES = new Set([
+  "inactive",
+  "suspended",
+  "terminated",
+  "separated",
+]);
+
   const { data: targetEmployee, error: targetErr } = await admin
     .from("employees")
-    .select("id, tenant_id, employment_status, end_date")
+    .select("id, tenant_id, profile_id, employment_status, end_date")
     .eq("id", employeeId)
     .maybeSingle<{
       id: string;
       tenant_id: string | null;
+      profile_id: string | null;
       employment_status: string;
       end_date: string | null;
     }>();
@@ -76,6 +84,18 @@ export async function updateEmployeeHierarchyAction(
     ctx.tenant_id !== targetEmployee.tenant_id
   ) {
     return { ok: false, error: "Forbidden: employee belongs to another tenant." };
+  }
+
+  if (
+    targetEmployee.profile_id &&
+    targetEmployee.profile_id === ctx.id &&
+    rawStatus !== String(targetEmployee.employment_status ?? "").toLowerCase() &&
+    RESTRICTED_SELF_EMPLOYMENT_STATUSES.has(rawStatus)
+  ) {
+    return {
+      ok: false,
+      error: "Self-service guardrail: you cannot archive, suspend, or terminate your own employee record.",
+    };
   }
 
   if (reportsTo) {

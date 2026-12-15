@@ -2,23 +2,36 @@
 
 import crypto from "node:crypto";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { isHrSubRole, type HrSubRole } from "@/lib/rbac/permissions";
-import { isSubscriptionPlan, type SubscriptionPlan } from "@/lib/subscription-tiers";
+import {
+  HR_DEFAULT_POSITION_TITLES,
+  isHrSubRole,
+  type HrSubRole,
+} from "@/lib/rbac/permissions";
+import { provisionHrEmployeeRecord } from "@/lib/hr-employee-provisioning";
+import { type SubscriptionPlan } from "@/lib/subscription-tiers";
+
+export type HrOnboardingPayFrequency = "monthly" | "semi_monthly";
 
 export type HrInviteValidationResult =
   | {
-      valid: true;
-      inviteId: string;
-      tenantId: string;
-      tenantName: string;
-      invitedEmail: string;
-      invitedHrRole: HrSubRole;
-      expiresAt: string;
-    }
+    valid: true;
+    inviteId: string;
+    tenantId: string;
+    tenantName: string;
+    invitedEmail: string;
+    invitedHrRole: HrSubRole;
+    invitedBy: string | null;
+    defaultJobTitle: string;
+    monthlyBaseSalary: number;
+    monthlyAllowance: number;
+    perfectAttendanceIncentive: number;
+    payFrequency: HrOnboardingPayFrequency;
+    expiresAt: string;
+  }
   | {
-      valid: false;
-      error: string;
-    };
+    valid: false;
+    error: string;
+  };
 
 export type HrOnboardingActionResult = {
   success: boolean;
@@ -50,6 +63,32 @@ function mapAuthCreateUserError(message: string | undefined): string {
   return message || "Unable to create HR account.";
 }
 
+const MAX_HR_COMPENSATION = 100_000_000;
+
+function parseInviteAmount(raw: number | string | null | undefined): number {
+  const num = Number(raw ?? 0);
+  return Number.isFinite(num) && num >= 0 ? Math.round(num * 100) / 100 : 0;
+}
+
+function parseInvitePayFrequency(raw: string | null | undefined): HrOnboardingPayFrequency {
+  return (raw ?? "").trim().toLowerCase() === "monthly" ? "monthly" : "semi_monthly";
+}
+
+type RawInviteTokenLookup = {
+  id: string;
+  tenant_id: string;
+  invited_email: string;
+  invited_by?: string | null;
+  invited_hr_role: string | null;
+  monthly_base_salary?: number | string | null;
+  monthly_allowance?: number | string | null;
+  perfect_attendance_incentive?: number | string | null;
+  pay_frequency?: string | null;
+  expires_at: string;
+  accepted_at: string | null;
+  tenants?: { name?: string | null } | Array<{ name?: string | null }> | null;
+};
+
 export async function validateHrInviteToken(
   rawToken: string | null | undefined
 ): Promise<HrInviteValidationResult> {
@@ -60,22 +99,36 @@ export async function validateHrInviteToken(
 
   const tokenHash = await hashInviteToken(trimmed);
   const admin = getAdminClient();
+  const nowIso = new Date().toISOString();
 
-  const { data: invite, error } = await admin
+  let { data: invite, error } = await admin
     .from("tenant_invites")
-    .select("id, tenant_id, invited_email, invited_hr_role, expires_at, accepted_at, tenants(name)")
+    .select(
+      "id, tenant_id, invited_email, invited_by, invited_hr_role, monthly_base_salary, monthly_allowance, perfect_attendance_incentive, pay_frequency, expires_at, accepted_at, tenants(name)"
+    )
     .eq("token_hash", tokenHash)
     .is("accepted_at", null)
-    .gt("expires_at", new Date().toISOString())
-    .maybeSingle<{
-      id: string;
-      tenant_id: string;
-      invited_email: string;
-      invited_hr_role: string | null;
-      expires_at: string;
-      accepted_at: string | null;
-      tenants?: { name?: string | null } | Array<{ name?: string | null }> | null;
-    }>();
+    .gt("expires_at", nowIso)
+    .maybeSingle<RawInviteTokenLookup>();
+
+  if (
+    error &&
+    (error.message.includes("monthly_base_salary") ||
+      error.message.includes("perfect_attendance_incentive") ||
+      error.message.includes("pay_frequency"))
+  ) {
+    const legacyLookup = await admin
+      .from("tenant_invites")
+      .select(
+        "id, tenant_id, invited_email, invited_by, invited_hr_role, expires_at, accepted_at, tenants(name)"
+      )
+      .eq("token_hash", tokenHash)
+      .is("accepted_at", null)
+      .gt("expires_at", nowIso)
+      .maybeSingle<RawInviteTokenLookup>();
+    invite = legacyLookup.data;
+    error = legacyLookup.error;
+  }
 
   if (error || !invite) {
     return { valid: false, error: EXPIRED_INVITE_MESSAGE };
@@ -104,6 +157,12 @@ export async function validateHrInviteToken(
     tenantName,
     invitedEmail: invite.invited_email.trim().toLowerCase(),
     invitedHrRole,
+    invitedBy: invite.invited_by ?? null,
+    defaultJobTitle: HR_DEFAULT_POSITION_TITLES[invitedHrRole],
+    monthlyBaseSalary: parseInviteAmount(invite.monthly_base_salary),
+    monthlyAllowance: parseInviteAmount(invite.monthly_allowance),
+    perfectAttendanceIncentive: parseInviteAmount(invite.perfect_attendance_incentive),
+    payFrequency: parseInvitePayFrequency(invite.pay_frequency),
     expiresAt: invite.expires_at,
   };
 }
@@ -120,6 +179,14 @@ export async function registerHrWorkspaceAtomic(input: {
   password: string;
   plan?: string | null;
   logoUrl?: string | null;
+  monthlyBaseSalary?: number | null;
+  monthlyAllowance?: number | null;
+  perfectAttendanceIncentive?: number | null;
+  payFrequency?: string | null;
+  monthly_base_salary?: number | null;
+  monthly_allowance?: number | null;
+  perfect_attendance_incentive?: number | null;
+  pay_frequency?: string | null;
 }): Promise<HrOnboardingActionResult> {
   const companyName = input.companyName.trim().slice(0, 150);
   const firstName = input.firstName.trim().slice(0, 100);
@@ -144,6 +211,60 @@ export async function registerHrWorkspaceAtomic(input: {
   }
   if (!password || password.length < 8 || password.length > 72) {
     return { success: false, error: "Password must be between 8 and 72 characters." };
+  }
+
+  const rawOwnerBase = input.monthlyBaseSalary ?? input.monthly_base_salary;
+  const rawOwnerAllowance = input.monthlyAllowance ?? input.monthly_allowance;
+  const rawOwnerIncentive =
+    input.perfectAttendanceIncentive ?? input.perfect_attendance_incentive;
+  const rawOwnerPayFreq = input.payFrequency ?? input.pay_frequency;
+
+  let ownerBaseSalary = 0;
+  if (rawOwnerBase !== undefined && rawOwnerBase !== null) {
+    const num = Number(rawOwnerBase);
+    if (!Number.isFinite(num) || num < 0 || num > MAX_HR_COMPENSATION) {
+      return {
+        success: false,
+        error: "Monthly base salary must be a valid non-negative amount.",
+      };
+    }
+    ownerBaseSalary = Math.round(num * 100) / 100;
+  }
+
+  let ownerAllowance = 0;
+  if (rawOwnerAllowance !== undefined && rawOwnerAllowance !== null) {
+    const num = Number(rawOwnerAllowance);
+    if (!Number.isFinite(num) || num < 0 || num > MAX_HR_COMPENSATION) {
+      return {
+        success: false,
+        error: "Monthly allowance must be a valid non-negative amount.",
+      };
+    }
+    ownerAllowance = Math.round(num * 100) / 100;
+  }
+
+  let ownerIncentive = 0;
+  if (rawOwnerIncentive !== undefined && rawOwnerIncentive !== null) {
+    const num = Number(rawOwnerIncentive);
+    if (!Number.isFinite(num) || num < 0 || num > MAX_HR_COMPENSATION) {
+      return {
+        success: false,
+        error: "Perfect attendance incentive must be a valid non-negative amount.",
+      };
+    }
+    ownerIncentive = Math.round(num * 100) / 100;
+  }
+
+  let ownerPayFrequency: HrOnboardingPayFrequency = "semi_monthly";
+  if (rawOwnerPayFreq !== undefined && rawOwnerPayFreq !== null && rawOwnerPayFreq.trim() !== "") {
+    const normalized = rawOwnerPayFreq.trim().toLowerCase();
+    if (normalized !== "semi_monthly" && normalized !== "monthly") {
+      return {
+        success: false,
+        error: "Invalid pay frequency. Please select Semi-Monthly or Monthly.",
+      };
+    }
+    ownerPayFrequency = normalized;
   }
 
   const admin = getAdminClient();
@@ -196,9 +317,23 @@ export async function registerHrWorkspaceAtomic(input: {
       throw new Error(rpcError?.message || "Failed to initialize company workspace.");
     }
 
+    const resolvedTenantId = String(tenantId);
+    await provisionHrEmployeeRecord({
+      admin,
+      userId: createdUserId,
+      tenantId: resolvedTenantId,
+      hrRole: "hr_admin",
+      isTenantOwner: true,
+      invitedByProfileId: null,
+      monthly_base_salary: ownerBaseSalary,
+      monthly_allowance: ownerAllowance,
+      perfect_attendance_incentive: ownerIncentive,
+      pay_frequency: ownerPayFrequency,
+    });
+
     return {
       success: true,
-      tenantId: String(tenantId),
+      tenantId: resolvedTenantId,
       tenantName: companyName,
       email,
       firstName,
@@ -334,6 +469,19 @@ export async function acceptHrInviteAtomic(input: {
         .from("profiles")
         .upsert(withoutFullName, { onConflict: "id" });
     }
+
+    await provisionHrEmployeeRecord({
+      admin,
+      userId: createdUserId,
+      tenantId: resolvedTenantId,
+      hrRole: validation.invitedHrRole,
+      isTenantOwner: false,
+      invitedByProfileId: validation.invitedBy,
+      monthly_base_salary: validation.monthlyBaseSalary,
+      monthly_allowance: validation.monthlyAllowance,
+      perfect_attendance_incentive: validation.perfectAttendanceIncentive,
+      pay_frequency: validation.payFrequency,
+    });
 
     return {
       success: true,

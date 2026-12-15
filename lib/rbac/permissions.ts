@@ -31,6 +31,22 @@ export const HR_ROLE_DESCRIPTIONS: Record<HrSubRole, string> = {
     "Manages attendance operations, payroll runs, and payslips with read-only workforce and leave access.",
 };
 
+export const HR_DEFAULT_DEPARTMENT_NAME = "Human Resources";
+
+export const HR_DEFAULT_POSITION_TITLES: Record<HrSubRole, string> = {
+  hr_admin: "HR & Operations Director",
+  recruiter: "Talent Acquisition Specialist",
+  hr_generalist: "HR Officer",
+  payroll_officer: "HR Payroll Specialist",
+};
+
+export const HR_DEFAULT_JOB_LEVELS: Record<HrSubRole, JobLevel> = {
+  hr_admin: "manager",
+  recruiter: "staff",
+  hr_generalist: "staff",
+  payroll_officer: "staff",
+};
+
 export const JOB_LEVEL_LABELS: Record<JobLevel, string> = {
   manager: "Manager",
   supervisor: "Supervisor",

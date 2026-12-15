@@ -10,10 +10,24 @@ import {
 } from "@/lib/rbac/permissions";
 import { requireHrPermission } from "@/lib/rbac/server";
 
+const HR_INVITE_PAY_FREQUENCIES = ["semi_monthly", "monthly"] as const;
+export type HrInvitePayFrequency = (typeof HR_INVITE_PAY_FREQUENCIES)[number];
+
+export type HrInviteCompensationInput = {
+  monthly_base_salary: number;
+  monthly_allowance?: number;
+  perfect_attendance_incentive?: number;
+  pay_frequency?: string;
+};
+
 export type PendingTenantInvite = {
   id: string;
   invited_email: string;
   invited_hr_role: HrSubRole;
+  monthly_base_salary: number;
+  monthly_allowance: number;
+  perfect_attendance_incentive: number;
+  pay_frequency: HrInvitePayFrequency;
   expires_at: string;
   created_at: string;
 };
@@ -31,6 +45,10 @@ type RawPendingTenantInvite = {
   id: string;
   invited_email: string;
   invited_hr_role: string | null;
+  monthly_base_salary?: number | string | null;
+  monthly_allowance?: number | string | null;
+  perfect_attendance_incentive?: number | string | null;
+  pay_frequency?: string | null;
   expires_at: string;
   created_at: string;
 };
@@ -44,17 +62,38 @@ type RawHrTeamMember = {
   is_tenant_owner: boolean | null;
 };
 
+const MAX_HR_INVITE_COMPENSATION = 100_000_000;
+
+function isAllowedInvitePayFrequency(
+  value: string | null | undefined
+): value is HrInvitePayFrequency {
+  return value === "semi_monthly" || value === "monthly";
+}
+
+function toNonNegativeAmount(raw: number | string | null | undefined): number {
+  const num = Number(raw ?? 0);
+  return Number.isFinite(num) && num >= 0 ? Math.round(num * 100) / 100 : 0;
+}
+
 function normalizeInviteRow(row: RawPendingTenantInvite): PendingTenantInvite {
+  const rawFreq = typeof row.pay_frequency === "string" ? row.pay_frequency.trim().toLowerCase() : "";
   return {
     id: row.id,
     invited_email: row.invited_email,
     invited_hr_role: isHrSubRole(row.invited_hr_role)
       ? row.invited_hr_role
       : "hr_generalist",
+    monthly_base_salary: toNonNegativeAmount(row.monthly_base_salary),
+    monthly_allowance: toNonNegativeAmount(row.monthly_allowance),
+    perfect_attendance_incentive: toNonNegativeAmount(row.perfect_attendance_incentive),
+    pay_frequency: isAllowedInvitePayFrequency(rawFreq) ? rawFreq : "semi_monthly",
     expires_at: row.expires_at,
     created_at: row.created_at,
   };
 }
+
+const INVITE_SELECT_WITH_COMPENSATION =
+  "id, invited_email, invited_hr_role, monthly_base_salary, monthly_allowance, perfect_attendance_incentive, pay_frequency, expires_at, created_at";
 
 export async function listPendingHrInvitesAction(): Promise<{
   success: boolean;
@@ -69,13 +108,35 @@ export async function listPendingHrInvitesAction(): Promise<{
   const admin = getAdminClient();
   const { data, error } = await admin
     .from("tenant_invites")
-    .select("id, invited_email, invited_hr_role, expires_at, created_at")
+    .select(INVITE_SELECT_WITH_COMPENSATION)
     .eq("tenant_id", ctx.tenant_id)
     .is("accepted_at", null)
     .order("created_at", { ascending: false })
     .returns<RawPendingTenantInvite[]>();
 
   if (error) {
+    if (
+      error.message.includes("monthly_base_salary") ||
+      error.message.includes("perfect_attendance_incentive") ||
+      error.message.includes("pay_frequency")
+    ) {
+      const { data: legacyData, error: legacyError } = await admin
+        .from("tenant_invites")
+        .select("id, invited_email, invited_hr_role, expires_at, created_at")
+        .eq("tenant_id", ctx.tenant_id)
+        .is("accepted_at", null)
+        .order("created_at", { ascending: false })
+        .returns<RawPendingTenantInvite[]>();
+
+      if (legacyError) {
+        return { success: false, invites: [], error: legacyError.message };
+      }
+
+      return {
+        success: true,
+        invites: (legacyData ?? []).map(normalizeInviteRow),
+      };
+    }
     return { success: false, invites: [], error: error.message };
   }
 
@@ -87,7 +148,8 @@ export async function listPendingHrInvitesAction(): Promise<{
 
 export async function generateHrInviteAction(
   invitedEmailInput: string,
-  invitedHrRoleInput: HrSubRole = "hr_generalist"
+  invitedHrRoleInput: HrSubRole = "hr_generalist",
+  compensationInput?: HrInviteCompensationInput
 ): Promise<{
   success: boolean;
   invitePath?: string;
@@ -107,6 +169,64 @@ export async function generateHrInviteAction(
   if (!isHrSubRole(invitedHrRoleInput)) {
     return { success: false, error: "Please select a valid workspace role." };
   }
+
+  const rawBaseSalary = Number(compensationInput?.monthly_base_salary);
+  if (
+    !Number.isFinite(rawBaseSalary) ||
+    rawBaseSalary <= 0 ||
+    rawBaseSalary > MAX_HR_INVITE_COMPENSATION
+  ) {
+    return {
+      success: false,
+      error: "Monthly base salary is required and must be greater than ₱0.",
+    };
+  }
+
+  const rawAllowance =
+    compensationInput?.monthly_allowance === undefined
+      ? 0
+      : Number(compensationInput.monthly_allowance);
+  if (
+    !Number.isFinite(rawAllowance) ||
+    rawAllowance < 0 ||
+    rawAllowance > MAX_HR_INVITE_COMPENSATION
+  ) {
+    return {
+      success: false,
+      error: "Monthly allowance must be ₱0 or greater.",
+    };
+  }
+
+  const rawIncentive =
+    compensationInput?.perfect_attendance_incentive === undefined
+      ? 0
+      : Number(compensationInput.perfect_attendance_incentive);
+  if (
+    !Number.isFinite(rawIncentive) ||
+    rawIncentive < 0 ||
+    rawIncentive > MAX_HR_INVITE_COMPENSATION
+  ) {
+    return {
+      success: false,
+      error: "Perfect attendance incentive must be ₱0 or greater.",
+    };
+  }
+
+  const rawPayFreq =
+    compensationInput?.pay_frequency === undefined
+      ? "semi_monthly"
+      : compensationInput.pay_frequency.trim().toLowerCase();
+  if (!isAllowedInvitePayFrequency(rawPayFreq)) {
+    return {
+      success: false,
+      error: "Invalid pay frequency. Please select Semi-Monthly or Monthly.",
+    };
+  }
+
+  const monthlyBaseSalary = Math.round(rawBaseSalary * 100) / 100;
+  const monthlyAllowance = Math.round(rawAllowance * 100) / 100;
+  const perfectAttendanceIncentive = Math.round(rawIncentive * 100) / 100;
+  const payFrequency: HrInvitePayFrequency = rawPayFreq;
 
   const rawToken = crypto.randomBytes(32).toString("base64url");
   const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
@@ -133,10 +253,14 @@ export async function generateHrInviteAction(
         expires_at: expiresAt,
         invited_by: ctx.id,
         invited_hr_role: invitedHrRoleInput,
+        monthly_base_salary: monthlyBaseSalary,
+        monthly_allowance: monthlyAllowance,
+        perfect_attendance_incentive: perfectAttendanceIncentive,
+        pay_frequency: payFrequency,
       })
       .eq("id", existingPending.id)
       .eq("tenant_id", ctx.tenant_id)
-      .select("id, invited_email, invited_hr_role, expires_at, created_at")
+      .select(INVITE_SELECT_WITH_COMPENSATION)
       .single<RawPendingTenantInvite>();
 
     if (error || !data) {
@@ -151,10 +275,14 @@ export async function generateHrInviteAction(
         invited_email: invitedEmail,
         invited_by: ctx.id,
         invited_hr_role: invitedHrRoleInput,
+        monthly_base_salary: monthlyBaseSalary,
+        monthly_allowance: monthlyAllowance,
+        perfect_attendance_incentive: perfectAttendanceIncentive,
+        pay_frequency: payFrequency,
         token_hash: tokenHash,
         expires_at: expiresAt,
       })
-      .select("id, invited_email, invited_hr_role, expires_at, created_at")
+      .select(INVITE_SELECT_WITH_COMPENSATION)
       .single<RawPendingTenantInvite>();
 
     if (error || !data) {
@@ -164,6 +292,7 @@ export async function generateHrInviteAction(
   }
 
   revalidatePath("/hr/profile");
+  revalidatePath("/hr/settings");
   revalidatePath("/hr/settings/branches");
 
   return {

@@ -6,8 +6,10 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
+  Banknote,
   Building2,
   CheckCircle2,
+  ChevronDown,
   Eye,
   EyeOff,
   KeyRound,
@@ -16,7 +18,11 @@ import {
   UserPlus,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { HR_ROLE_LABELS } from "@/lib/rbac/permissions";
+import {
+  HR_DEFAULT_DEPARTMENT_NAME,
+  HR_DEFAULT_POSITION_TITLES,
+  HR_ROLE_LABELS,
+} from "@/lib/rbac/permissions";
 import {
   AuthOrbitalRings,
   AuthOrbitingCarouselPanel,
@@ -27,6 +33,7 @@ import {
   registerHrWorkspaceAtomic,
   validateHrInviteToken,
   type HrInviteValidationResult,
+  type HrOnboardingPayFrequency,
 } from "./actions";
 
 type HrRegisterMode = "create" | "invite";
@@ -91,6 +98,12 @@ export default function HrRegisterFormClient({
   const [industry, setIndustry] = useState("");
   const [companySize, setCompanySize] = useState("");
   const [address, setAddress] = useState("");
+  const [showOwnerCompensation, setShowOwnerCompensation] = useState(false);
+  const [ownerBaseSalary, setOwnerBaseSalary] = useState("");
+  const [ownerAllowance, setOwnerAllowance] = useState("");
+  const [ownerIncentive, setOwnerIncentive] = useState("");
+  const [ownerPayFrequency, setOwnerPayFrequency] =
+    useState<HrOnboardingPayFrequency>("semi_monthly");
 
   const [createSubmitting, setCreateSubmitting] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -265,6 +278,41 @@ export default function HrRegisterFormClient({
       return;
     }
 
+    const trimmedBase = ownerBaseSalary.trim();
+    const trimmedAllowance = ownerAllowance.trim();
+    const trimmedIncentive = ownerIncentive.trim();
+    const hasOwnerCompensationInput =
+      trimmedBase !== "" || trimmedAllowance !== "" || trimmedIncentive !== "";
+
+    const parsedOwnerBase = trimmedBase === "" ? undefined : Number(trimmedBase);
+    if (
+      parsedOwnerBase !== undefined &&
+      (!Number.isFinite(parsedOwnerBase) || parsedOwnerBase < 0)
+    ) {
+      setCreateError("Monthly base salary must be ₱0 or greater.");
+      return;
+    }
+
+    const parsedOwnerAllowance =
+      trimmedAllowance === "" ? undefined : Number(trimmedAllowance);
+    if (
+      parsedOwnerAllowance !== undefined &&
+      (!Number.isFinite(parsedOwnerAllowance) || parsedOwnerAllowance < 0)
+    ) {
+      setCreateError("Monthly allowance must be ₱0 or greater.");
+      return;
+    }
+
+    const parsedOwnerIncentive =
+      trimmedIncentive === "" ? undefined : Number(trimmedIncentive);
+    if (
+      parsedOwnerIncentive !== undefined &&
+      (!Number.isFinite(parsedOwnerIncentive) || parsedOwnerIncentive < 0)
+    ) {
+      setCreateError("Perfect attendance incentive must be ₱0 or greater.");
+      return;
+    }
+
     setCreateSubmitting(true);
     try {
       const res = await registerHrWorkspaceAtomic({
@@ -277,6 +325,14 @@ export default function HrRegisterFormClient({
         phone,
         email,
         password,
+        ...(hasOwnerCompensationInput || showOwnerCompensation
+          ? {
+            monthlyBaseSalary: parsedOwnerBase,
+            monthlyAllowance: parsedOwnerAllowance,
+            perfectAttendanceIncentive: parsedOwnerIncentive,
+            payFrequency: ownerPayFrequency,
+          }
+          : {}),
       });
 
       if (!res.success) {
@@ -365,7 +421,7 @@ export default function HrRegisterFormClient({
         </form>
       ) : (
         <form onSubmit={handleAcceptInvite} className="space-y-3">
-          {/* Compact Read-Only Company & HR Role Banner */}
+          {/* Compact Read-Only Company, HR Role & Pay Cadence Banner */}
           <div className="flex items-center justify-between gap-2 rounded-[14px] border border-[#1E1B4B]/12 bg-[#F5F6FB] px-4 py-2.5">
             <div className="min-w-0">
               <p className="text-[10px] font-bold uppercase tracking-wider text-[#5B5896]">
@@ -378,7 +434,17 @@ export default function HrRegisterFormClient({
                 <span className="inline-flex items-center rounded-full bg-[#ECEAF9] px-2.5 py-0.5 text-[11px] font-semibold text-[#1E1B4B]">
                   {HR_ROLE_LABELS[validInvite.invitedHrRole]}
                 </span>
+                <span className="inline-flex items-center rounded-full border border-[#1E1B4B]/10 bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#5B5896]">
+                  {validInvite.payFrequency === "monthly" ? "Monthly Pay" : "Semi-Monthly Pay"}
+                </span>
               </div>
+              <p className="mt-0.5 text-[11px] text-[#5B5896] truncate">
+                {validInvite.defaultJobTitle || HR_DEFAULT_POSITION_TITLES[validInvite.invitedHrRole]}{" "}
+                &bull; {HR_DEFAULT_DEPARTMENT_NAME}
+                {validInvite.monthlyBaseSalary > 0
+                  ? ` • ₱${validInvite.monthlyBaseSalary.toLocaleString("en-PH")}/mo base`
+                  : ""}
+              </p>
             </div>
             {!isUrlInviteMode ? (
               <button
@@ -534,7 +600,12 @@ export default function HrRegisterFormClient({
     <>
       <AuthOrbitalRings />
 
-      <div className="relative z-10 grid w-full max-w-5xl grid-cols-1 overflow-hidden rounded-[24px] border border-[#1E1B4B]/10 bg-white shadow-[0_20px_50px_rgba(30,27,75,0.08)] lg:h-[680px] lg:grid-cols-12">
+      <div
+        className={`relative z-10 grid w-full max-w-5xl grid-cols-1 overflow-hidden rounded-[24px] border border-[#1E1B4B]/10 bg-white shadow-[0_20px_50px_rgba(30,27,75,0.08)] lg:grid-cols-12 ${showOwnerCompensation && mode === "create" && createStep === 2
+            ? "lg:min-h-[680px]"
+            : "lg:h-[680px]"
+          }`}
+      >
         {/* Left White Column: Fixed non-scrolling split layout */}
         <div className="flex h-full flex-col justify-between bg-white p-6 sm:p-8 lg:col-span-6 lg:p-9">
           {/* Pinned Header */}
@@ -590,8 +661,8 @@ export default function HrRegisterFormClient({
                         setInviteError(null);
                       }}
                       className={`inline-flex min-h-[36px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] px-3 py-1.5 text-xs font-semibold transition-all ${active
-                          ? "bg-[#1E1B4B] text-white shadow-xs"
-                          : "text-[#4E4B73] hover:bg-white hover:text-[#1E1B4B]"
+                        ? "bg-[#1E1B4B] text-white shadow-xs"
+                        : "text-[#4E4B73] hover:bg-white hover:text-[#1E1B4B]"
                         }`}
                     >
                       <Icon className="h-3.5 w-3.5 shrink-0" />
@@ -848,6 +919,115 @@ export default function HrRegisterFormClient({
                         placeholder="Street, City, Country"
                         className={lightInputClass}
                       />
+                    </div>
+
+                    {/* Optional Collapsible Owner Compensation Section */}
+                    <div className="rounded-[12px] border border-[#1E1B4B]/12 bg-[#F5F6FB]/75">
+                      <button
+                        type="button"
+                        aria-expanded={showOwnerCompensation}
+                        onClick={() => setShowOwnerCompensation((prev) => !prev)}
+                        className="flex w-full cursor-pointer items-center justify-between gap-2 px-3.5 py-2.5 text-left"
+                      >
+                        <span className="flex items-center gap-2 text-xs font-semibold text-[#1E1B4B]">
+                          <Banknote className="h-3.5 w-3.5 text-[#5B5896]" />
+                          <span>Your Compensation (Optional)</span>
+                        </span>
+                        <span className="flex items-center gap-1.5 text-[11px] font-medium text-[#5B5896]">
+                          <span>
+                            {Number(ownerBaseSalary) > 0
+                              ? `₱${Number(ownerBaseSalary).toLocaleString("en-PH")}/mo • ${ownerPayFrequency === "monthly" ? "Monthly" : "Semi-Monthly"
+                              }`
+                              : "Set now or later"}
+                          </span>
+                          <ChevronDown
+                            className={`h-3.5 w-3.5 transition-transform ${showOwnerCompensation ? "rotate-180" : ""
+                              }`}
+                          />
+                        </span>
+                      </button>
+
+                      {showOwnerCompensation ? (
+                        <div className="grid grid-cols-1 gap-2.5 border-t border-[#1E1B4B]/10 px-3.5 py-3 sm:grid-cols-2">
+                          <div className="space-y-1">
+                            <label
+                              htmlFor="ownerBaseSalary"
+                              className="block text-[11px] font-semibold text-[#1E1B4B]"
+                            >
+                              Monthly Base Salary (₱)
+                            </label>
+                            <input
+                              id="ownerBaseSalary"
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={ownerBaseSalary}
+                              onChange={(e) => setOwnerBaseSalary(e.target.value)}
+                              placeholder="e.g. 50000"
+                              className="min-h-[36px] w-full rounded-[10px] border border-[#1E1B4B]/12 bg-white px-3 py-1.5 text-xs font-semibold text-[#1E1B4B] placeholder:font-normal placeholder:text-[#4E4B73]/60 outline-none focus:border-[#1E1B4B]"
+                            />
+                          </div>
+
+                          <div className="space-y-1">
+                            <label
+                              htmlFor="ownerPayFrequency"
+                              className="block text-[11px] font-semibold text-[#1E1B4B]"
+                            >
+                              Pay Frequency
+                            </label>
+                            <WorkspaceSelect
+                              id="ownerPayFrequency"
+                              value={ownerPayFrequency}
+                              onChange={(val) =>
+                                setOwnerPayFrequency(val as HrOnboardingPayFrequency)
+                              }
+                              triggerClassName="min-h-[36px] py-1.5 text-xs bg-white rounded-[10px]"
+                              options={[
+                                { value: "monthly", label: "Monthly" },
+                                { value: "semi_monthly", label: "Semi-Monthly" },
+                              ]}
+                            />
+                          </div>
+
+                          <div className="space-y-1">
+                            <label
+                              htmlFor="ownerAllowance"
+                              className="block text-[11px] font-semibold text-[#1E1B4B]"
+                            >
+                              Monthly Allowance (₱)
+                            </label>
+                            <input
+                              id="ownerAllowance"
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={ownerAllowance}
+                              onChange={(e) => setOwnerAllowance(e.target.value)}
+                              placeholder="0"
+                              className="min-h-[36px] w-full rounded-[10px] border border-[#1E1B4B]/12 bg-white px-3 py-1.5 text-xs font-semibold text-[#1E1B4B] placeholder:font-normal placeholder:text-[#4E4B73]/60 outline-none focus:border-[#1E1B4B]"
+                            />
+                          </div>
+
+                          <div className="space-y-1">
+                            <label
+                              htmlFor="ownerIncentive"
+                              className="block text-[11px] font-semibold text-[#1E1B4B]"
+                            >
+                              Perfect Attendance Incentive (₱)
+                            </label>
+                            <input
+                              id="ownerIncentive"
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={ownerIncentive}
+                              onChange={(e) => setOwnerIncentive(e.target.value)}
+                              placeholder="0"
+                              className="min-h-[36px] w-full rounded-[10px] border border-[#1E1B4B]/12 bg-white px-3 py-1.5 text-xs font-semibold text-[#1E1B4B] placeholder:font-normal placeholder:text-[#4E4B73]/60 outline-none focus:border-[#1E1B4B]"
+                            />
+                          </div>
+                        </div>
+                      ) : null}
                     </div>
 
                     <div className="flex items-center gap-2.5 pt-1">
