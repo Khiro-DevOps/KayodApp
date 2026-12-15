@@ -7,13 +7,21 @@ import { sendNotification } from "@/lib/notifications";
 const ALLOWED_STATUSES = new Set([
   "applied",
   "reviewing",
+  "under_review",
   "shortlisted",
   "interview",
   "interviewed",
   "offered",
+  "offer_sent",
   "rejected",
   "withdrawn",
 ]);
+
+function mapToCanonicalStatus(status: string): string {
+  if (status === "reviewing") return "under_review";
+  if (status === "offered") return "offer_sent";
+  return status;
+}
 
 export async function PATCH(req: NextRequest, ctx: unknown) {
   try {
@@ -23,11 +31,13 @@ export async function PATCH(req: NextRequest, ctx: unknown) {
     }
 
     const body = (await req.json().catch(() => null)) as { status?: unknown } | null;
-    const status = typeof body?.status === "string" ? body.status.trim().toLowerCase() : "";
+    const rawStatus = typeof body?.status === "string" ? body.status.trim().toLowerCase() : "";
 
-    if (!ALLOWED_STATUSES.has(status)) {
+    if (!ALLOWED_STATUSES.has(rawStatus)) {
       return NextResponse.json({ error: "Invalid application status" }, { status: 400 });
     }
+
+    const status = mapToCanonicalStatus(rawStatus);
 
     const admin = getAdminClient();
 
@@ -43,8 +53,8 @@ export async function PATCH(req: NextRequest, ctx: unknown) {
     }
 
     const { data: app, error: appError } = await admin
-      .from("applications")
-      .select("id, candidate_id, job_posting_id, job_postings!inner(created_by, tenant_id, title)")
+      .from("job_applications")
+      .select("id, applicant_id, job_id, job_postings!inner(created_by, tenant_id, title)")
       .eq("id", applicationId)
       .maybeSingle();
 
@@ -62,7 +72,7 @@ export async function PATCH(req: NextRequest, ctx: unknown) {
     }
 
     const { error } = await admin
-      .from("applications")
+      .from("job_applications")
       .update({ status, updated_at: new Date().toISOString() })
       .eq("id", applicationId);
 
@@ -71,10 +81,10 @@ export async function PATCH(req: NextRequest, ctx: unknown) {
       return NextResponse.json({ error: "Failed to update status" }, { status: 500 });
     }
 
-    if (app.candidate_id) {
+    if (app.applicant_id) {
       const jobTitle = posting?.title || "the position";
       await sendNotification({
-        recipientId: app.candidate_id,
+        recipientId: app.applicant_id,
         senderId: hrCtx.id,
         type: "application_status_changed",
         portalScope: "applicant",
