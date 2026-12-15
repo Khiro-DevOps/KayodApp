@@ -21,7 +21,8 @@ import {
 import { resolveOfferCompensation, type JobPostingSalarySource, type OfferSalarySource } from "@/lib/offer-salary";
 import { getJobPostingPositionForProfile } from "@/lib/employee-position-server";
 import { resolveEmployeeSourceOfTruth } from "@/lib/work-arrangement";
-import type { OfficeBranch, EmployeeRemoteResidence, Profile, WorkSetup } from "@/lib/types";
+import { resolveIsWorkspaceOwner } from "@/lib/workspace-ownership";
+import type { OfficeBranch, EmployeeRemoteResidence, WorkSetup } from "@/lib/types";
 
 interface Props {
   params: Promise<{ id: string }>;
@@ -93,13 +94,13 @@ export default async function EmployeeDetailPage({ params }: Props) {
         job_level?: string | null;
         employment_status?: string | null;
         profile?:
-          | { first_name?: string | null; last_name?: string | null }
-          | Array<{ first_name?: string | null; last_name?: string | null }>
-          | null;
+        | { first_name?: string | null; last_name?: string | null }
+        | Array<{ first_name?: string | null; last_name?: string | null }>
+        | null;
         departments?:
-          | { id?: string; name?: string | null }
-          | Array<{ id?: string; name?: string | null }>
-          | null;
+        | { id?: string; name?: string | null }
+        | Array<{ id?: string; name?: string | null }>
+        | null;
       };
       const prof = Array.isArray(r.profile) ? r.profile[0] : r.profile;
       const dept = Array.isArray(r.departments)
@@ -134,6 +135,16 @@ export default async function EmployeeDetailPage({ params }: Props) {
     "workforce:manage",
     ctx.is_tenant_owner,
   );
+  const isOwnRecord = Boolean(employee.profile_id && employee.profile_id === ctx.id);
+  const isWorkspaceOwner = isOwnRecord
+    ? await resolveIsWorkspaceOwner(admin, {
+      tenantId,
+      profileId: ctx.id,
+      hrRole: ctx.hr_role,
+      isTenantOwnerFlag: ctx.is_tenant_owner,
+      employeeReportsTo: employee.reports_to ?? null,
+    })
+    : Boolean(ctx.is_tenant_owner);
 
   const storedSalary = Number(employee.base_salary ?? employee.salary ?? 0);
   const storedAllowance = (employee as { monthly_allowance?: number | string | null }).monthly_allowance;
@@ -168,18 +179,7 @@ export default async function EmployeeDetailPage({ params }: Props) {
         .limit(1)
         .maybeSingle();
 
-      if (profileJobApp?.id) {
-        targetAppId = profileJobApp.id;
-      } else {
-        const { data: profileLegacyApp } = await admin
-          .from("applications")
-          .select("id")
-          .eq("candidate_id", employee.profile_id)
-          .order("created_at", { ascending: false })
-          .limit(1)
-          .maybeSingle();
-        targetAppId = profileLegacyApp?.id ?? null;
-      }
+      targetAppId = profileJobApp?.id ?? null;
     }
 
     if (targetAppId) {
@@ -222,7 +222,7 @@ export default async function EmployeeDetailPage({ params }: Props) {
       }
     }
   }
-    
+
   const p = employee.profiles as unknown as { first_name: string; last_name: string; email: string; };
   const linkedJob = employee.profile_id
     ? await getJobPostingPositionForProfile(employee.profile_id)
@@ -239,10 +239,10 @@ export default async function EmployeeDetailPage({ params }: Props) {
       : null,
     jobPosting: linkedJob
       ? {
-          title: linkedJob.title,
-          department: linkedJob.departmentName,
-          work_setup: linkedJob.jobWorkSetup,
-        }
+        title: linkedJob.title,
+        department: linkedJob.departmentName,
+        work_setup: linkedJob.jobWorkSetup,
+      }
       : null,
   });
   const resolvedRole = sourceOfTruth.position;
@@ -284,6 +284,7 @@ export default async function EmployeeDetailPage({ params }: Props) {
             activeDirectReportsCount={activeDirectReportsCount ?? 0}
             supervisorCandidates={supervisorCandidates}
             canManage={canManageWorkforce}
+            isOwnRecord={isOwnRecord}
           />
 
           {/* Compensation & Pay Frequency */}
@@ -294,6 +295,8 @@ export default async function EmployeeDetailPage({ params }: Props) {
             initialAttendanceIncentive={resolvedInitialIncentive}
             initialPayFrequency={String(employee.pay_frequency ?? "monthly")}
             currency={String(employee.currency ?? "PHP")}
+            isOwnRecord={isOwnRecord}
+            isWorkspaceOwner={isWorkspaceOwner}
           />
 
           {/* Location & Geofence Control */}
