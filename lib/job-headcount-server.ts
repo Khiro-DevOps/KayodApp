@@ -77,8 +77,8 @@ export async function fetchDepartmentsAndSupervisors(
 }
 
 /**
- * Counts online hired applications (`status === 'hired'`) per job_posting_id,
- * deduplicating across `applications` and `job_applications` by application id.
+ * Counts online hired applications (`status === 'hired'`) per job_id
+ * from `job_applications`.
  */
 export async function fetchOnlineHiredCountsByJob(
   jobIds: string[],
@@ -86,26 +86,13 @@ export async function fetchOnlineHiredCountsByJob(
   if (jobIds.length === 0) return {};
   const admin = getAdminClient();
 
-  const [{ data: legacyApps }, { data: jobApps }] = await Promise.all([
-    admin
-      .from("applications")
-      .select("id, job_posting_id, status")
-      .in("job_posting_id", jobIds)
-      .eq("status", "hired"),
-    admin
-      .from("job_applications")
-      .select("id, job_id, status")
-      .in("job_id", jobIds)
-      .eq("status", "hired"),
-  ]);
+  const { data: jobApps } = await admin
+    .from("job_applications")
+    .select("id, job_id, status")
+    .in("job_id", jobIds)
+    .eq("status", "hired");
 
   const seenByJob = new Map<string, Set<string>>();
-  for (const row of legacyApps ?? []) {
-    if (!row.job_posting_id || !row.id) continue;
-    const set = seenByJob.get(row.job_posting_id) ?? new Set<string>();
-    set.add(row.id);
-    seenByJob.set(row.job_posting_id, set);
-  }
   for (const row of jobApps ?? []) {
     if (!row.job_id || !row.id) continue;
     const set = seenByJob.get(row.job_id) ?? new Set<string>();
