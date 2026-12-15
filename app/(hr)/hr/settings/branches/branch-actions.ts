@@ -135,16 +135,26 @@ export async function updateBranchAction(formData: FormData) {
 }
 
 export async function deleteBranchAction(formData: FormData) {
-  await requireBranchSettingsPermission();
+  const ctx = await requireBranchSettingsPermission();
+  const tenantId = ctx.tenant_id;
+  if (!tenantId) throw new Error("Tenant not found");
   const supabase = await createClient();
 
   const id = formData.get("id") as string;
 
-  const { error } = await supabase.from("office_branches").delete().eq("id", id);
+  const { error } = await supabase
+    .from("office_branches")
+    .delete()
+    .eq("id", id)
+    .eq("tenant_id", tenantId);
   if (error) throw new Error(error.message);
 
   const admin = getAdminClient();
-  await admin.from("work_locations").delete().eq("id", id);
+  await admin
+    .from("work_locations")
+    .delete()
+    .eq("id", id)
+    .eq("tenant_id", tenantId);
 
   revalidatePath("/hr/settings/branches");
   revalidatePath("/hr/employees");

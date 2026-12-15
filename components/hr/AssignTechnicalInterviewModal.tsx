@@ -168,23 +168,28 @@ export default function AssignTechnicalInterviewModal({
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-x-0 bottom-0 top-[56px] z-[120] flex justify-end bg-slate-950/45 backdrop-blur-xs"
+      className="fixed inset-x-0 bottom-0 top-[56px] z-[120] flex justify-end bg-slate-900/40 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
         className="flex h-[calc(100dvh-56px)] w-full max-w-[440px] flex-col border-l border-slate-200 bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-slate-200 bg-white px-5 py-4">
-          <h2 className="truncate text-base font-bold text-slate-900">
-            {mode === "override"
-              ? "Manage Technical Interview"
-              : "Schedule Technical Interview"}
-          </h2>
+        <div className="flex items-start justify-between border-b border-slate-200 bg-white px-6 py-4">
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Technical Assessment
+            </p>
+            <h2 className="mt-0.5 truncate text-lg font-bold text-[#1E1B4B]">
+              {mode === "override"
+                ? "Manage Technical Interview"
+                : "Schedule Technical Interview"}
+            </h2>
+          </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600"
             aria-label="Close drawer"
           >
             <X className="h-5 w-5" />
@@ -366,18 +371,18 @@ export default function AssignTechnicalInterviewModal({
             </div>
           ) : null}
 
-          <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4">
+          <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isPending || loadingSupervisors}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#1C1A4E] px-5 py-2.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#2a276e] disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-xl bg-[#1E1B4B] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#2E2A6E] disabled:opacity-50"
             >
               {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
               <span>

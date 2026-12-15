@@ -39,29 +39,43 @@ export default async function EditJobPage({
 
   const admin = getAdminClient();
 
+  let jobQuery = admin.from("job_postings").select("*").eq("id", jobId);
+  if (ctx.tenant_id) {
+    jobQuery = jobQuery.eq("tenant_id", ctx.tenant_id);
+  }
+
+  const { data: jobData } = await jobQuery.maybeSingle();
+
+  if (!jobData) {
+    notFound();
+  }
+
+  const branchTenantId =
+    ctx.tenant_id ?? (jobData as { tenant_id?: string | null }).tenant_id ?? null;
+
   const [
-    { data: jobData },
     { data: documentData },
     { data: branchesData },
     { departments, supervisorCandidates },
     onlineHiredMap,
     policiesResult,
   ] = await Promise.all([
-    admin.from("job_postings").select("*").eq("id", jobId).maybeSingle(),
     admin
       .from("job_required_documents")
       .select("id, name, is_required")
       .eq("job_posting_id", jobId)
       .order("created_at", { ascending: true }),
-    admin.from("office_branches").select("*").order("name", { ascending: true }),
-    fetchDepartmentsAndSupervisors(ctx.tenant_id),
+    branchTenantId
+      ? admin
+          .from("office_branches")
+          .select("*")
+          .eq("tenant_id", branchTenantId)
+          .order("name", { ascending: true })
+      : Promise.resolve({ data: [] }),
+    fetchDepartmentsAndSupervisors(branchTenantId),
     fetchOnlineHiredCountsByJob([jobId]),
     getTenantCompanyPoliciesAction(),
   ]);
-
-  if (!jobData) {
-    notFound();
-  }
 
   const job = jobData as JobPosting & {
     work_mode?: string | null;

@@ -1,6 +1,7 @@
 "use client";
 
 import { DatePicker } from "@/components/ui/DatePicker";
+import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
 
 import Link from "next/link";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
@@ -513,39 +514,35 @@ export default function JobForm({
                   <label htmlFor="industry" className="text-xs font-semibold text-slate-700">
                     Industry <span className="text-rose-500">*</span>
                   </label>
-                  <select
+                  <WorkspaceSelect
                     id="industry"
                     name="industry"
                     required
                     defaultValue={initialValues?.industry ?? ""}
-                    className={`w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition-colors ${fieldErrorRing("industry")}`}
-                  >
-                    <option value="">Select Industry</option>
-                    {JOB_INDUSTRIES.map((industryOption) => (
-                      <option key={industryOption.id} value={industryOption.id}>
-                        {industryOption.label}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="Select Industry"
+                    triggerClassName={`!bg-white ${invalidFields.industry ? "!border-rose-500 ring-2 ring-rose-500/20" : "!border-slate-200"}`}
+                    options={JOB_INDUSTRIES.map((industryOption) => ({
+                      value: industryOption.id,
+                      label: industryOption.label,
+                    }))}
+                  />
                 </div>
 
                 <div className="space-y-1">
                   <label htmlFor="target_job_level" className="text-xs font-semibold text-slate-700">
                     Position Job Level <span className="text-rose-500">*</span>
                   </label>
-                  <select
+                  <WorkspaceSelect
                     id="target_job_level"
                     name="target_job_level"
                     required
                     defaultValue={normalizeJobLevel(initialValues?.targetJobLevel)}
-                    className={`w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition-colors ${fieldErrorRing("target_job_level")}`}
-                  >
-                    {(["staff", "team_lead", "supervisor", "manager"] as const).map((level) => (
-                      <option key={level} value={level}>
-                        {JOB_LEVEL_LABELS[level]}
-                      </option>
-                    ))}
-                  </select>
+                    triggerClassName={`!bg-white ${invalidFields.target_job_level ? "!border-rose-500 ring-2 ring-rose-500/20" : "!border-slate-200"}`}
+                    options={(["staff", "team_lead", "supervisor", "manager"] as const).map((level) => ({
+                      value: level,
+                      label: JOB_LEVEL_LABELS[level],
+                    }))}
+                  />
                 </div>
               </div>
 
@@ -554,22 +551,18 @@ export default function JobForm({
                   <label htmlFor="employment_type" className="text-xs font-semibold text-slate-700">
                     Employment Type <span className="text-rose-500">*</span>
                   </label>
-                  <select
+                  <WorkspaceSelect
                     id="employment_type"
                     name="employment_type"
                     required
                     defaultValue={initialValues?.employmentType ?? "full_time"}
-                    className={`w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition-colors ${fieldErrorRing("employment_type")}`}
-                  >
-                    <option value="" disabled>
-                      Select employment type
-                    </option>
-                    {EMPLOYMENT_TYPE_OPTIONS.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="Select employment type"
+                    triggerClassName={`!bg-white ${invalidFields.employment_type ? "!border-rose-500 ring-2 ring-rose-500/20" : "!border-slate-200"}`}
+                    options={EMPLOYMENT_TYPE_OPTIONS.map((option) => ({
+                      value: option.value,
+                      label: option.label,
+                    }))}
+                  />
                 </div>
 
                 <div className="space-y-1">
@@ -629,43 +622,46 @@ export default function JobForm({
                   <label htmlFor="department_id" className="text-xs font-semibold text-slate-700">
                     Department
                   </label>
-                  <select
+                  <WorkspaceSelect
                     id="department_id"
                     name="department_id"
                     value={departmentId}
-                    onChange={(e) => handleDepartmentChange(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition-colors focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
-                  >
-                    <option value="">Select Department</option>
-                    {departments.map((dept) => (
-                      <option key={dept.id} value={dept.id}>
-                        {dept.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={handleDepartmentChange}
+                    placeholder="Select Department"
+                    triggerClassName="!bg-white !border-slate-200"
+                    options={[
+                      { value: "", label: "Select Department" },
+                      ...departments.map((dept) => ({
+                        value: dept.id,
+                        label: dept.name,
+                      })),
+                    ]}
+                  />
                 </div>
 
                 <div className="space-y-1.5">
                   <label htmlFor="default_supervisor_id" className="text-xs font-semibold text-slate-700">
                     Default Team Lead / Supervisor
                   </label>
-                  <select
+                  <WorkspaceSelect
                     id="default_supervisor_id"
                     name="default_supervisor_id"
                     value={defaultSupervisorId}
-                    onChange={(e) => handleDefaultSupervisorChange(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition-colors focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
-                  >
-                    <option value="">None (Assign during hire)</option>
-                    {sortedSupervisorOptions.map((candidate) => (
-                      <option key={candidate.id} value={candidate.id}>
-                        {candidate.full_name} — {JOB_LEVEL_LABELS[candidate.job_level]} ({candidate.job_title})
-                        {showOtherDepartments && candidate.department_name
-                          ? ` · ${candidate.department_name}`
-                          : ""}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={handleDefaultSupervisorChange}
+                    placeholder="None (Assign during hire)"
+                    triggerClassName="!bg-white !border-slate-200"
+                    options={[
+                      { value: "", label: "None (Assign during hire)" },
+                      ...sortedSupervisorOptions.map((candidate) => ({
+                        value: candidate.id,
+                        label: `${candidate.full_name} — ${JOB_LEVEL_LABELS[candidate.job_level]} (${candidate.job_title})${
+                          showOtherDepartments && candidate.department_name
+                            ? ` · ${candidate.department_name}`
+                            : ""
+                        }`,
+                      })),
+                    ]}
+                  />
                   <label className="flex items-center gap-1.5 cursor-pointer pt-0.5">
                     <input
                       type="checkbox"
@@ -711,20 +707,21 @@ export default function JobForm({
                   <label htmlFor="work_location_id" className="text-xs font-semibold text-slate-700">
                     Office Branch <span className="text-rose-500">*</span>
                   </label>
-                  <select
+                  <WorkspaceSelect
                     id="work_location_id"
                     name="work_location_id"
                     required
                     defaultValue={initialValues?.workLocationId ?? ""}
-                    className={`w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition-colors ${fieldErrorRing("work_location_id")}`}
-                  >
-                    <option value="">Select Branch</option>
-                    {workLocations?.map((branch) => (
-                      <option key={branch.id} value={branch.id}>
-                        {branch.name}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="Select Branch"
+                    triggerClassName={`!bg-white ${invalidFields.work_location_id ? "!border-rose-500 ring-2 ring-rose-500/20" : "!border-slate-200"}`}
+                    options={[
+                      { value: "", label: "Select Branch" },
+                      ...(workLocations ?? []).map((branch) => ({
+                        value: branch.id,
+                        label: branch.name,
+                      })),
+                    ]}
+                  />
                 </div>
               </div>
               </div>
@@ -875,38 +872,34 @@ export default function JobForm({
                       <label htmlFor="rest_days_policy" className="text-xs font-semibold text-slate-700">
                         Rest Days Policy
                       </label>
-                      <select
+                      <WorkspaceSelect
                         id="rest_days_policy"
                         name="rest_days_policy"
                         value={restDaysPolicy}
-                        onChange={(e) => setRestDaysPolicy(e.target.value)}
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition-colors focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
-                      >
-                        {REST_DAYS_POLICY_OPTIONS.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={setRestDaysPolicy}
+                        triggerClassName="!bg-white !border-slate-200"
+                        options={REST_DAYS_POLICY_OPTIONS.map((option) => ({
+                          value: option.value,
+                          label: option.label,
+                        }))}
+                      />
                     </div>
 
                     <div className="space-y-1">
                       <label htmlFor="shift_rotation_pattern" className="text-xs font-semibold text-slate-700">
                         Shift Rotation Pattern
                       </label>
-                      <select
+                      <WorkspaceSelect
                         id="shift_rotation_pattern"
                         name="shift_rotation_pattern"
                         value={shiftRotationPattern}
-                        onChange={(e) => setShiftRotationPattern(e.target.value)}
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition-colors focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
-                      >
-                        {SHIFT_ROTATION_PATTERN_OPTIONS.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={setShiftRotationPattern}
+                        triggerClassName="!bg-white !border-slate-200"
+                        options={SHIFT_ROTATION_PATTERN_OPTIONS.map((option) => ({
+                          value: option.value,
+                          label: option.label,
+                        }))}
+                      />
                     </div>
                   </div>
                 </div>
@@ -1621,19 +1614,17 @@ export default function JobForm({
                     <label htmlFor="ph_employment_status" className="text-xs font-semibold text-slate-700">
                       Employment Status <span className="text-rose-500">*</span>
                     </label>
-                    <select
+                    <WorkspaceSelect
                       id="ph_employment_status"
                       name="ph_employment_status"
                       required={!jobId}
                       defaultValue={initialValues?.phEmploymentStatus ?? "probationary"}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900"
-                    >
-                      {EMPLOYMENT_STATUS_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
+                      triggerClassName="!bg-white !border-slate-200 !py-2 !text-xs"
+                      options={EMPLOYMENT_STATUS_OPTIONS.map((option) => ({
+                        value: option.value,
+                        label: option.label,
+                      }))}
+                    />
                   </div>
                   <div className="space-y-1">
                     <label htmlFor="ph_probation_period_days" className="text-xs font-semibold text-slate-700">
@@ -1674,15 +1665,16 @@ export default function JobForm({
                 <label htmlFor="is_published" className="text-xs font-semibold text-slate-700">
                   Publication Status
                 </label>
-                <select
+                <WorkspaceSelect
                   id="is_published"
                   name="is_published"
                   defaultValue={initialValues?.isPublished ? "true" : "false"}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900"
-                >
-                  <option value="true">Published</option>
-                  <option value="false">Draft</option>
-                </select>
+                  triggerClassName="!bg-white !border-slate-200"
+                  options={[
+                    { value: "true", label: "Published" },
+                    { value: "false", label: "Draft" },
+                  ]}
+                />
               </WorkspaceCard>
             )}
 

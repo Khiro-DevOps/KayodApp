@@ -478,7 +478,7 @@ export default function ApplicantDetailDrawer({
 
   return (
     <>
-      <div className="fixed inset-0 bg-black/50 z-[70]" onClick={onClose} />
+      <div className="fixed inset-0 z-[70] bg-slate-900/40 backdrop-blur-sm" onClick={onClose} />
 
       <div className="fixed right-0 top-0 bottom-0 w-full max-w-md bg-surface border-l border-border z-[80] flex flex-col overflow-hidden">
         {/* Header */}
@@ -883,7 +883,7 @@ export default function ApplicantDetailDrawer({
       {/* Resume Preview Modal */}
       {showResumeModal && signedResumeUrl && (
         <>
-          <div className="fixed inset-0 z-[90] bg-black/50" onClick={() => setShowResumeModal(false)} />
+          <div className="fixed inset-0 z-[90] bg-slate-900/40 backdrop-blur-sm" onClick={() => setShowResumeModal(false)} />
           <div className="fixed inset-0 z-[91] grid place-items-center p-4">
             <div className="w-full max-w-4xl rounded-2xl border border-border bg-surface shadow-xl">
               <div className="flex items-center justify-between border-b border-border px-5 py-3">
@@ -975,13 +975,22 @@ export default function ApplicantDetailDrawer({
       {/* Schedule Interview Modal — fixed height with scrollable content */}
       {showScheduleForm && canReschedule && (
         <>
-          <div className="fixed inset-0 z-[90] bg-black/50" onClick={closeScheduleForm} />
+          <div className="fixed inset-0 z-[90] bg-slate-900/40 backdrop-blur-sm" onClick={closeScheduleForm} />
           <div className="fixed inset-0 z-[91] grid place-items-center p-4">
-            <div className="w-full max-w-md rounded-2xl border border-border bg-surface shadow-xl flex flex-col max-h-[90vh]">
+            <div className="flex max-h-[90vh] w-full max-w-md flex-col rounded-2xl border border-slate-200 bg-white shadow-xl">
               {/* Fixed header */}
-              <div className="flex items-center justify-between border-b border-border px-5 py-4 shrink-0">
-                <h3 className="text-base font-semibold text-text-primary">Schedule Interview</h3>
-                <button onClick={closeScheduleForm} className="text-text-secondary hover:text-text-primary">
+              <div className="flex shrink-0 items-start justify-between border-b border-slate-100 px-6 py-4">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Interview Scheduling
+                  </p>
+                  <h3 className="mt-0.5 text-lg font-bold text-[#1E1B4B]">Schedule Interview</h3>
+                </div>
+                <button
+                  onClick={closeScheduleForm}
+                  aria-label="Close modal"
+                  className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600"
+                >
                   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-5 h-5">
                     <path d="M6.28 5.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 5.22z" />
                   </svg>

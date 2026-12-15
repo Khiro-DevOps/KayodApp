@@ -174,7 +174,7 @@ export async function promoteApplicantToEmployee(
     // Fetch job posting title & details
     const { data: jobPosting } = await admin
       .from("job_postings")
-      .select("id, title, employment_type, department_id, default_supervisor_id, target_job_level, salary_min, salary_max, work_setup, shift_start, shift_end, work_days, schedule_type, rest_days_type, leave_policy_type, vacation_leave_days, sick_leave_days, service_incentive_leave_days, leave_eligibility, offer_letter_settings")
+      .select("id, tenant_id, title, employment_type, department_id, default_supervisor_id, target_job_level, salary_min, salary_max, work_setup, shift_start, shift_end, work_days, schedule_type, rest_days_type, leave_policy_type, vacation_leave_days, sick_leave_days, service_incentive_leave_days, leave_eligibility, offer_letter_settings")
       .eq("id", application.job_id)
       .maybeSingle();
 
@@ -280,11 +280,14 @@ export async function promoteApplicantToEmployee(
     });
     const resolvedJobTitle = resolvedTruth.position;
 
-    // If workLocationId is still null, fetch default office branch
-    if (!workLocationId) {
+    // If workLocationId is still null, fetch default office branch for this tenant
+    if (!workLocationId && jobPosting?.tenant_id) {
       const { data: defaultBranch } = await admin
         .from("office_branches")
         .select("id")
+        .eq("tenant_id", jobPosting.tenant_id)
+        .order("is_primary", { ascending: false })
+        .order("created_at", { ascending: true })
         .limit(1)
         .maybeSingle();
       if (defaultBranch) {

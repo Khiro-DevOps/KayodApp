@@ -683,16 +683,19 @@ export default function ManageJobsWorkspace({
           onClick={() => {
             if (!isSavingWalkIn) setWalkInModalJobId(null);
           }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl space-y-5"
+            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl space-y-5"
           >
             <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
               <div>
-                <h3 className="text-base font-bold text-slate-900">Walk-In Hire Counter</h3>
-                <p className="text-xs text-text-muted">{walkInModalJob.title}</p>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Headcount Management
+                </p>
+                <h3 className="mt-0.5 text-lg font-bold text-[#1E1B4B]">Walk-In Hire Counter</h3>
+                <p className="text-xs text-slate-500">{walkInModalJob.title}</p>
               </div>
               <button
                 type="button"

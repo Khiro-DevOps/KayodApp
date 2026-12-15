@@ -119,11 +119,18 @@ export async function resolveHumanReadableOfficeBranch(params: {
     (isUuidString(rawLoc) ? rawLoc : null);
 
   if (effectiveBranchId) {
-    const { data: branchRow } = await admin
+    let branchQuery = admin
       .from("office_branches")
       .select("id, name, address")
-      .eq("id", effectiveBranchId)
-      .maybeSingle<{ id: string; name: string; address?: string | null }>();
+      .eq("id", effectiveBranchId);
+    if (tenantId) {
+      branchQuery = branchQuery.eq("tenant_id", tenantId);
+    }
+    const { data: branchRow } = await branchQuery.maybeSingle<{
+      id: string;
+      name: string;
+      address?: string | null;
+    }>();
 
     if (branchRow?.name) {
       const addr = branchRow.address?.trim() || null;

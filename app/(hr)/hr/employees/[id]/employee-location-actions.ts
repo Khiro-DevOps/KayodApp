@@ -60,6 +60,26 @@ export async function updateEmployeeLocationAction(formData: FormData) {
           ? "hybrid"
           : "onsite";
 
+  if ((normalizedWorkMode === "onsite" || normalizedWorkMode === "hybrid") && workLocationId) {
+    const [{ data: obMatch }, { data: wlMatch }] = await Promise.all([
+      admin
+        .from("office_branches")
+        .select("id")
+        .eq("id", workLocationId)
+        .eq("tenant_id", ctx.tenant_id)
+        .maybeSingle<{ id: string }>(),
+      admin
+        .from("work_locations")
+        .select("id")
+        .eq("id", workLocationId)
+        .eq("tenant_id", ctx.tenant_id)
+        .maybeSingle<{ id: string }>(),
+    ]);
+    if (!obMatch && !wlMatch) {
+      throw new Error("Selected office branch does not belong to your company workspace.");
+    }
+  }
+
   const resolvedBranchId =
     (normalizedWorkMode === "onsite" || normalizedWorkMode === "hybrid") && workLocationId
       ? await ensureValidWorkLocationId(workLocationId)
@@ -88,6 +108,7 @@ export async function updateEmployeeLocationAction(formData: FormData) {
         .from("office_branches")
         .select("name")
         .eq("id", resolvedBranchId)
+        .eq("tenant_id", ctx.tenant_id)
         .maybeSingle<{ name: string }>();
       if (ob?.name) {
         branchName = ob.name;

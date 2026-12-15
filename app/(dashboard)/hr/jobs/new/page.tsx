@@ -29,10 +29,13 @@ export default async function NewJobPage({
     { departments, supervisorCandidates },
     policiesResult,
   ] = await Promise.all([
-    supabase
-      .from("office_branches")
-      .select("*")
-      .order("name", { ascending: true }),
+    ctx.tenant_id
+      ? supabase
+          .from("office_branches")
+          .select("*")
+          .eq("tenant_id", ctx.tenant_id)
+          .order("name", { ascending: true })
+      : Promise.resolve({ data: [] }),
     fetchDepartmentsAndSupervisors(ctx.tenant_id),
     getTenantCompanyPoliciesAction(),
   ]);

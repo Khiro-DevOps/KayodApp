@@ -2343,7 +2343,10 @@ async function runSeed(admin: SupabaseClient): Promise<void> {
       stageOrDept: "hr_admin (Tenant Owner)",
     });
 
-    // Ensure office branch / geofence zone
+    // Ensure office branch / geofence zone (strictly scoped to this external company's tenantId)
+    if (tenantId === SG_TENANT_ID) {
+      throw new Error(`Safety guard: External company "${company.name}" resolved to SG_TENANT_ID.`);
+    }
     let branchId: string;
     const { data: existingBranch } = await admin
       .from("office_branches")

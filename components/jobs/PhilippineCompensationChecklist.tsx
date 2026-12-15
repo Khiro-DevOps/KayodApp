@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { WorkspaceSelect } from "@/components/ui/WorkspaceSelect";
 import {
   computeCompensationTotals,
   createDefaultCompensationPackage,
@@ -400,14 +401,18 @@ export default function PhilippineCompensationChecklist({
               placeholder="₱"
               className="w-20 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-900"
             />
-            <select
-              value={customKind}
-              onChange={(e) => setCustomKind(e.target.value as "allowance" | "incentive")}
-              className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-700"
-            >
-              <option value="allowance">Allowance</option>
-              <option value="incentive">Incentive</option>
-            </select>
+            <div className="w-28 shrink-0">
+              <WorkspaceSelect
+                ariaLabel="Custom item type"
+                value={customKind}
+                onChange={(val) => setCustomKind(val as "allowance" | "incentive")}
+                triggerClassName="!bg-white !border-slate-200 !py-1.5 !px-2.5 !text-xs !rounded-lg"
+                options={[
+                  { value: "allowance", label: "Allowance" },
+                  { value: "incentive", label: "Incentive" },
+                ]}
+              />
+            </div>
             <button
               type="button"
               onClick={handleAddCustomItem}

@@ -294,24 +294,38 @@ export async function createJob(formData: FormData) {
   };
 
   const adminClient = getAdminClient();
-  const [{ data: creatorProfile }, { data: selectedBranch }] = await Promise.all([
-    adminClient
-      .from("profiles")
-      .select("email, tenant_id, tenants(name)")
-      .eq("id", user.id)
-      .maybeSingle<{
-        email?: string | null;
-        tenant_id?: string | null;
-        tenants?: { name?: string | null } | Array<{ name?: string | null }> | null;
-      }>(),
-    work_location_id && work_mode !== "remote"
-      ? adminClient
-          .from("office_branches")
-          .select("name, address")
-          .eq("id", work_location_id)
-          .maybeSingle<{ name: string; address?: string | null }>()
-      : Promise.resolve({ data: null }),
-  ]);
+  const { data: creatorProfile } = await adminClient
+    .from("profiles")
+    .select("email, tenant_id, tenants(name)")
+    .eq("id", user.id)
+    .maybeSingle<{
+      email?: string | null;
+      tenant_id?: string | null;
+      tenants?: { name?: string | null } | Array<{ name?: string | null }> | null;
+    }>();
+
+  let selectedBranch: { name: string; address?: string | null } | null = null;
+  if (work_location_id && work_mode !== "remote") {
+    let branchQuery = adminClient
+      .from("office_branches")
+      .select("name, address")
+      .eq("id", work_location_id);
+    if (creatorProfile?.tenant_id) {
+      branchQuery = branchQuery.eq("tenant_id", creatorProfile.tenant_id);
+    }
+    const { data: branchRow } = await branchQuery.maybeSingle<{
+      name: string;
+      address?: string | null;
+    }>();
+    if (!branchRow) {
+      redirect(
+        `/hr/jobs/new?error=${encodeURIComponent(
+          "Selected office branch does not belong to your company workspace."
+        )}`
+      );
+    }
+    selectedBranch = branchRow;
+  }
 
   const formattedLocation =
     work_mode === "remote"
@@ -538,14 +552,24 @@ export async function updateJob(formData: FormData) {
     : null;
 
   const adminClient = getAdminClient();
-  const [{ data: existingJob }, onlineHiredMap] = await Promise.all([
+  const [{ data: existingJob }, { data: editorProfile }, onlineHiredMap] = await Promise.all([
     adminClient
       .from("job_postings")
-      .select("offer_letter_settings, hired_walkin_count")
+      .select("tenant_id, offer_letter_settings, hired_walkin_count")
       .eq("id", jobId)
       .maybeSingle(),
+    adminClient
+      .from("profiles")
+      .select("tenant_id")
+      .eq("id", user.id)
+      .maybeSingle<{ tenant_id?: string | null }>(),
     fetchOnlineHiredCountsByJob([jobId]),
   ]);
+
+  const resolvedTenantId =
+    editorProfile?.tenant_id ??
+    (existingJob as { tenant_id?: string | null } | null)?.tenant_id ??
+    null;
 
   const onlineHiredCount = onlineHiredMap[jobId] ?? 0;
   const hiredWalkinCount = existingJob?.hired_walkin_count ?? 0;
@@ -625,14 +649,28 @@ export async function updateJob(formData: FormData) {
     role_policies: rolePolicies,
   };
 
-  const { data: updatedBranch } =
-    work_location_id && work_mode !== "remote"
-      ? await adminClient
-          .from("office_branches")
-          .select("name, address")
-          .eq("id", work_location_id)
-          .maybeSingle<{ name: string; address?: string | null }>()
-      : { data: null };
+  let updatedBranch: { name: string; address?: string | null } | null = null;
+  if (work_location_id && work_mode !== "remote") {
+    let branchQuery = adminClient
+      .from("office_branches")
+      .select("name, address")
+      .eq("id", work_location_id);
+    if (resolvedTenantId) {
+      branchQuery = branchQuery.eq("tenant_id", resolvedTenantId);
+    }
+    const { data: branchRow } = await branchQuery.maybeSingle<{
+      name: string;
+      address?: string | null;
+    }>();
+    if (!branchRow) {
+      redirect(
+        `/hr/jobs/${jobId}/edit?error=${encodeURIComponent(
+          "Selected office branch does not belong to your company workspace."
+        )}`
+      );
+    }
+    updatedBranch = branchRow;
+  }
 
   const formattedUpdatedLocation =
     work_mode === "remote"

@@ -176,10 +176,14 @@ export default async function ManageJobsPage({
 
   const branchMap: Record<string, string> = {};
   if (branchIds.length) {
-    const { data: branches } = await supabase
+    let branchQuery = supabase
       .from("office_branches")
       .select("id, name")
       .in("id", branchIds);
+    if (tenantId) {
+      branchQuery = branchQuery.eq("tenant_id", tenantId);
+    }
+    const { data: branches } = await branchQuery;
     branches?.forEach((branch) => {
       if (branch.id && branch.name) {
         branchMap[branch.id] = branch.name;
