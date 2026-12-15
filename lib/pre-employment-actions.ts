@@ -252,16 +252,16 @@ export async function moveApplicantToPreEmployment(formData: FormData) {
 
   const admin = getAdminClient();
   const { data: application, error: applicationError } = await admin
-    .from("applications")
-    .select("id, candidate_id, job_posting_id, status, profiles(first_name, last_name, email), job_postings(title)")
+    .from("job_applications")
+    .select("id, applicant_id, job_id, status, profiles(first_name, last_name, email), job_postings(title)")
     .eq("id", applicationId)
-    .maybeSingle<{ id: string; candidate_id: string; job_posting_id: string; status: string; profiles?: { first_name?: string | null; last_name?: string | null; email?: string | null } | null; job_postings?: { title?: string | null } | null }>();
+    .maybeSingle<{ id: string; applicant_id: string; job_id: string; status: string; profiles?: { first_name?: string | null; last_name?: string | null; email?: string | null } | null; job_postings?: { title?: string | null } | null }>();
 
   if (applicationError || !application) {
     return { success: false, error: "Application not found" };
   }
 
-  if (application.job_posting_id !== jobPostingId) {
+  if (application.job_id !== jobPostingId) {
     return { success: false, error: "Application does not belong to the selected job" };
   }
 
@@ -282,7 +282,7 @@ export async function moveApplicantToPreEmployment(formData: FormData) {
 
   const [{ error: updateError }, { error: deleteError }, { error: insertError }] = await Promise.all([
     admin
-      .from("applications")
+      .from("job_applications")
       .update({
         status: "pre_employment",
         doc_deadline: docDeadline,
@@ -295,7 +295,7 @@ export async function moveApplicantToPreEmployment(formData: FormData) {
       ? admin.from("applicant_documents").insert(
           finalDocuments.map((document) => ({
             application_id: applicationId,
-            applicant_id: application.candidate_id,
+            applicant_id: application.applicant_id,
             document_id: document.id,
             file_url: null,
             submission_type: null,
@@ -318,7 +318,7 @@ export async function moveApplicantToPreEmployment(formData: FormData) {
 
   await sendNotification({
     supabase: admin,
-    recipientId: application.candidate_id,
+    recipientId: application.applicant_id,
     type: "application_status_changed",
     title: "Pre-employment requirements ready",
     body: "Please submit your pre-employment documents to continue your application.",
@@ -362,7 +362,7 @@ export async function reviewApplicantDocument(formData: FormData) {
       .eq("id", user.id)
       .maybeSingle<{ role?: string | null; tenant_id?: string | null }>(),
     admin
-      .from("applications")
+      .from("job_applications")
       .select("id, job_postings!inner(tenant_id)")
       .eq("id", applicationId)
       .maybeSingle<{
@@ -424,13 +424,13 @@ export async function reviewApplicantDocument(formData: FormData) {
   // If we have the job posting id, use the job-scoped paths; otherwise fall back
   // to the generic jobs manage path.
   const { data: applicationRow } = await admin
-    .from("applications")
-    .select("job_posting_id, candidate_id")
+    .from("job_applications")
+    .select("job_id, applicant_id")
     .eq("id", applicationId)
-    .maybeSingle<{ job_posting_id: string | null; candidate_id: string | null }>();
-  const jobPostingId = applicationRow?.job_posting_id ?? null;
+    .maybeSingle<{ job_id: string | null; applicant_id: string | null }>();
+  const jobPostingId = applicationRow?.job_id ?? null;
 
-  if (applicationRow?.candidate_id) {
+  if (applicationRow?.applicant_id) {
     const title =
       action === "approve"
         ? "Pre-Employment Document Approved"
@@ -444,7 +444,7 @@ export async function reviewApplicantDocument(formData: FormData) {
           ? "HR marked your pre-employment document as received in person."
           : `HR requested a re-upload of your pre-employment document.${note ? ` Note: ${note}` : ""}`;
     await sendNotification({
-      recipientId: applicationRow.candidate_id,
+      recipientId: applicationRow.applicant_id,
       senderId: user.id,
       type: "application_status_changed",
       portalScope: "applicant",
@@ -484,12 +484,12 @@ export async function submitApplicantDocument(formData: FormData) {
 
   const admin = getAdminClient();
   const { data: application } = await admin
-    .from("applications")
-    .select("id, candidate_id, status, job_posting_id")
+    .from("job_applications")
+    .select("id, applicant_id, status, job_id")
     .eq("id", applicationId)
-    .maybeSingle<{ id: string; candidate_id: string; status: string; job_posting_id: string }>();
+    .maybeSingle<{ id: string; applicant_id: string; status: string; job_id: string }>();
 
-  if (!application || application.candidate_id !== user.id) {
+  if (!application || application.applicant_id !== user.id) {
     return { success: false, error: "Unauthorized" };
   }
 
@@ -556,7 +556,7 @@ export async function submitApplicantDocument(formData: FormData) {
     .upsert(
       {
         application_id: applicationId,
-        applicant_id: application.candidate_id,
+        applicant_id: application.applicant_id,
         document_id: documentId,
         file_url: storagePath,
         submission_type: "digital",
@@ -577,7 +577,7 @@ export async function submitApplicantDocument(formData: FormData) {
   try {
     const recipientIds = await resolveHrNotificationRecipients({
       domain: "recruitment",
-      jobId: application.job_posting_id,
+      jobId: application.job_id,
       excludeUserId: user.id,
     });
     if (recipientIds.length > 0) {
@@ -589,7 +589,7 @@ export async function submitApplicantDocument(formData: FormData) {
           portalScope: "hr",
           title: "Pre-Employment Document Uploaded",
           body: "An applicant uploaded a pre-employment requirement document for review.",
-          actionUrl: `/jobs/manage/${application.job_posting_id}/applicants/${applicationId}/documents`,
+          actionUrl: `/jobs/manage/${application.job_id}/applicants/${applicationId}/documents`,
         })),
         "submitApplicantDocument"
       );
@@ -599,7 +599,7 @@ export async function submitApplicantDocument(formData: FormData) {
   }
 
   revalidatePath(`/apply/applications/${applicationId}/documents`);
-  revalidatePath(`/jobs/manage/${application.job_posting_id}/applicants/${applicationId}/documents`);
+  revalidatePath(`/jobs/manage/${application.job_id}/applicants/${applicationId}/documents`);
 
   return { success: true, fileUrl: storagePath };
 }
@@ -621,12 +621,12 @@ export async function markDocumentForInPersonSubmission(formData: FormData) {
 
   const admin = getAdminClient();
   const { data: application } = await admin
-    .from("applications")
-    .select("id, candidate_id, job_posting_id")
+    .from("job_applications")
+    .select("id, applicant_id, job_id")
     .eq("id", applicationId)
-    .maybeSingle<{ id: string; candidate_id: string; job_posting_id: string }>();
+    .maybeSingle<{ id: string; applicant_id: string; job_id: string }>();
 
-  if (!application || application.candidate_id !== user.id) {
+  if (!application || application.applicant_id !== user.id) {
     return { success: false, error: "Unauthorized" };
   }
 
@@ -657,7 +657,7 @@ export async function markDocumentForInPersonSubmission(formData: FormData) {
   try {
     const recipientIds = await resolveHrNotificationRecipients({
       domain: "recruitment",
-      jobId: application.job_posting_id,
+      jobId: application.job_id,
       excludeUserId: user.id,
     });
     if (recipientIds.length > 0) {
@@ -669,7 +669,7 @@ export async function markDocumentForInPersonSubmission(formData: FormData) {
           portalScope: "hr",
           title: "Pre-Employment Document Marked In-Person",
           body: "An applicant marked a pre-employment requirement for in-person submission.",
-          actionUrl: `/jobs/manage/${application.job_posting_id}/applicants/${applicationId}/documents`,
+          actionUrl: `/jobs/manage/${application.job_id}/applicants/${applicationId}/documents`,
         })),
         "markDocumentForInPersonSubmission"
       );
@@ -679,7 +679,7 @@ export async function markDocumentForInPersonSubmission(formData: FormData) {
   }
 
   revalidatePath(`/apply/applications/${applicationId}/documents`);
-  revalidatePath(`/jobs/manage/${application.job_posting_id}/applicants/${applicationId}/documents`);
+  revalidatePath(`/jobs/manage/${application.job_id}/applicants/${applicationId}/documents`);
 
   return { success: true };
 }
