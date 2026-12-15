@@ -297,77 +297,48 @@ export async function completeInterview(input: {
 
   let requirementsWarning: string | undefined;
   if (input.sendRequirements) {
-    const legacy = await admin
-      .from("applications")
+    const targetApplicationId = interview.application_id;
+    const requirementIds = Array.from(new Set(input.requirementIds ?? []));
+    const { data: requirements } = await admin
+      .from("job_required_documents")
       .select("id")
       .eq("job_posting_id", application.job_id)
-      .eq("candidate_id", application.applicant_id)
-      .maybeSingle();
-
-    let legacyApplicationId = legacy.data?.id ?? null;
-    if (!legacyApplicationId) {
-      const { data: createdLegacy, error: createLegacyError } = await admin
-        .from("applications")
-        .insert({
-          job_posting_id: application.job_id,
-          candidate_id: application.applicant_id,
+      .in("id", requirementIds);
+    if (!requirements || requirements.length !== requirementIds.length) {
+      requirementsWarning = "Interview completed, but one or more document requirements were invalid.";
+    } else {
+      const { error: appUpdateError } = await admin
+        .from("job_applications")
+        .update({
           status: "pre_employment",
           doc_deadline: input.deadline || null,
           doc_submission_note: input.note?.trim() || null,
+          updated_at: completedAt,
         })
-        .select("id")
-        .single();
-      if (createLegacyError || !createdLegacy) {
-        requirementsWarning = `Interview completed, but document requests failed: ${createLegacyError?.message ?? "Could not create application record."}`;
+        .eq("id", targetApplicationId);
+      if (!appUpdateError) {
+        const { error: requestError } = await admin
+          .from("applicant_documents")
+          .upsert(requirementIds.map((documentId) => ({
+            application_id: targetApplicationId,
+            applicant_id: application.applicant_id,
+            document_id: documentId,
+            file_url: null,
+            submitted_at: null,
+            hr_verified: false,
+          })), { onConflict: "application_id,document_id", ignoreDuplicates: true });
+        if (requestError) requirementsWarning = `Interview completed, but document requests failed: ${requestError.message}`;
+        else await sendNotification({
+          supabase: admin,
+          recipientId: application.applicant_id,
+          type: "document_request",
+          title: "Pre-hire documents requested",
+          body: "Please submit your requested pre-hire documents.",
+          actionUrl: `/apply/applications/${targetApplicationId}/documents`,
+          senderId: user.id,
+        });
       } else {
-        legacyApplicationId = createdLegacy.id;
-      }
-    }
-
-    if (legacyApplicationId) {
-      const requirementIds = Array.from(new Set(input.requirementIds ?? []));
-      const { data: requirements } = await admin
-        .from("job_required_documents")
-        .select("id")
-        .eq("job_posting_id", application.job_id)
-        .in("id", requirementIds);
-      if (!requirements || requirements.length !== requirementIds.length) {
-        requirementsWarning = "Interview completed, but one or more document requirements were invalid.";
-      } else {
-        const { error: legacyError } = legacy.data
-          ? await admin
-              .from("applications")
-              .update({
-                status: "pre_employment",
-                doc_deadline: input.deadline || null,
-                doc_submission_note: input.note?.trim() || null,
-              })
-              .eq("id", legacyApplicationId)
-          : { error: null };
-        if (!legacyError) {
-          const { error: requestError } = await admin
-            .from("applicant_documents")
-            .upsert(requirementIds.map((documentId) => ({
-              application_id: legacyApplicationId,
-              applicant_id: application.applicant_id,
-              document_id: documentId,
-              file_url: null,
-              submitted_at: null,
-              hr_verified: false,
-            })), { onConflict: "application_id,document_id", ignoreDuplicates: true });
-          if (requestError) requirementsWarning = `Interview completed, but document requests failed: ${requestError.message}`;
-          else await sendNotification({
-            supabase: admin,
-            recipientId: application.applicant_id,
-            type: "document_request",
-            title: "Pre-hire documents requested",
-            body: "Please submit your requested pre-hire documents.",
-            actionUrl: `/apply/applications/${legacyApplicationId}/documents`,
-            senderId: user.id,
-          });
-        } else {
-          requirementsWarning = `Interview completed, but document requests failed: ${legacyError.message}`;
-        }
+        requirementsWarning = `Interview completed, but document requests failed: ${appUpdateError.message}`;
       }
     }
   }
