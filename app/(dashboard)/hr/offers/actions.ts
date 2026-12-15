@@ -75,15 +75,15 @@ export async function createJobOffer(
 
     const offerMutation = existingOffer
       ? supabase
-          .from("job_offer_applications")
-          .update(basePayload)
-          .eq("id", existingOffer.id)
+        .from("job_offer_applications")
+        .update(basePayload)
+        .eq("id", existingOffer.id)
       : supabase
-          .from("job_offer_applications")
-          .insert({
-            application_id: applicationId,
-            ...basePayload,
-          });
+        .from("job_offer_applications")
+        .insert({
+          application_id: applicationId,
+          ...basePayload,
+        });
 
     const { data: offer, error: offerError } = await offerMutation
       .select()
@@ -240,7 +240,7 @@ export async function submitNegotiation(
       .eq("id", offerId)
       .single();
 
-    const jobTitle = (offerDetail?.job_applications as any)?.job_postings?.title || "this offer";
+    const jobTitle = (offerDetail?.job_applications as { job_postings?: { title?: string } } | null)?.job_postings?.title || "this offer";
 
     // Notify HR
     const { data: applicant } = await supabase
@@ -328,7 +328,7 @@ export async function declineOffer(offerId: string): Promise<{ success: boolean;
       .eq("id", offerId)
       .single();
 
-    const jobTitle = (offerDetail?.job_applications as any)?.job_postings?.title || "this offer";
+    const jobTitle = (offerDetail?.job_applications as { job_postings?: { title?: string } } | null)?.job_postings?.title || "this offer";
     const applicantName = [applicant?.first_name, applicant?.last_name].filter(Boolean).join(" ");
 
     // Notify HR
@@ -379,13 +379,19 @@ export async function respondToNegotiation(
       return { success: false, error: "Negotiation request not found" };
     }
 
-    const offer = (negotiation.job_offer_applications as any);
+    const offer = negotiation.job_offer_applications as {
+      id: string;
+      applicant_id: string;
+      hr_id: string;
+      status: string;
+      version?: number | null;
+    };
     if (offer.hr_id !== user.id) {
       return { success: false, error: "Unauthorized" };
     }
 
     // Determine if any item is countered
-    const hasCounters = Object.values(hrResponse).some((r: any) => r.action === "counter");
+    const hasCounters = Object.values(hrResponse).some((r) => r.action === "counter");
 
     // Update negotiation request
     const { error: updateError } = await supabase
@@ -422,7 +428,7 @@ export async function respondToNegotiation(
       .eq("id", offer.id)
       .single();
 
-    const jobTitle = (offerDetail?.job_applications as any)?.job_postings?.title || "this offer";
+    const jobTitle = (offerDetail?.job_applications as { job_postings?: { title?: string } } | null)?.job_postings?.title || "this offer";
 
     // Notify applicant
     const statusText = hasCounters ? "HR has updated your offer" : "HR has approved your negotiation request";
@@ -582,7 +588,7 @@ export async function acceptOffer(offerId: string): Promise<{
       };
     }
 
-    const jobTitle = (offer.applications as any)?.job_postings?.title || "this position";
+    const jobTitle = (offer.applications as { job_postings?: { title?: string } } | null)?.job_postings?.title || "this position";
 
     await sendNotification({
       supabase,

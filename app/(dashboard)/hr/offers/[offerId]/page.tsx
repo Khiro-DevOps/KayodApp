@@ -874,15 +874,15 @@ export default async function JobOfferPage({ params }: OfferPageParams) {
   const department = jobOfferRow?.department ?? application.job_postings?.department_id ?? null;
   const { data: jobPostingMeta } = application.job_id
     ? await admin
-        .from("job_postings")
-        .select("tenant_id, work_location_id, role_policies, offer_letter_settings")
-        .eq("id", application.job_id)
-        .maybeSingle<{
-          tenant_id?: string | null;
-          work_location_id?: string | null;
-          role_policies?: unknown;
-          offer_letter_settings?: Record<string, unknown> | null;
-        }>()
+      .from("job_postings")
+      .select("tenant_id, work_location_id, role_policies, offer_letter_settings")
+      .eq("id", application.job_id)
+      .maybeSingle<{
+        tenant_id?: string | null;
+        work_location_id?: string | null;
+        role_policies?: unknown;
+        offer_letter_settings?: Record<string, unknown> | null;
+      }>()
     : { data: null };
 
   const jobOfferSettings = (jobPostingMeta?.offer_letter_settings ?? null) as Record<
@@ -927,21 +927,21 @@ export default async function JobOfferPage({ params }: OfferPageParams) {
 
   const companyPolicies = normalizeCompanyPolicies(
     jobOfferRow?.company_policies_snapshot ??
-      metadata.company_policies_snapshot ??
-      tenantPoliciesRaw
+    metadata.company_policies_snapshot ??
+    tenantPoliciesRaw
   );
   const rolePolicies = normalizeRolePolicies(
     jobOfferRow?.role_policies_snapshot ??
-      metadata.role_policies_snapshot ??
-      jobPostingMeta?.role_policies ??
-      jobOfferSettings?.role_policies
+    metadata.role_policies_snapshot ??
+    jobPostingMeta?.role_policies ??
+    jobOfferSettings?.role_policies
   );
 
   const offerFinancial = (jobOfferRow?.financial_package ?? {}) as Record<string, unknown>;
   const compPkg = parseCompensationPackage(
     offerFinancial.compensation_package ??
-      metadata.compensation_package ??
-      jobOfferSettings?.compensation_package,
+    metadata.compensation_package ??
+    jobOfferSettings?.compensation_package,
     { ...(jobOfferSettings ?? {}), ...metadata, ...offerFinancial }
   );
   const compTotals = computeCompensationTotals(compPkg, Number(salaryMin ?? 0) || 0);
@@ -954,26 +954,26 @@ export default async function JobOfferPage({ params }: OfferPageParams) {
   const silDays =
     Number(
       metadata.service_incentive_leave ??
-        metadata.phServiceIncentiveLeave ??
-        jobOfferSettings?.service_incentive_leave ??
-        jobOfferSettings?.phServiceIncentiveLeave ??
-        5
+      metadata.phServiceIncentiveLeave ??
+      jobOfferSettings?.service_incentive_leave ??
+      jobOfferSettings?.phServiceIncentiveLeave ??
+      5
     ) || 5;
   const vlDays =
     Number(
       metadata.vacation_leave_days ??
-        metadata.phVacationLeaveDays ??
-        jobOfferSettings?.vacation_leave_days ??
-        jobOfferSettings?.phVacationLeaveDays ??
-        0
+      metadata.phVacationLeaveDays ??
+      jobOfferSettings?.vacation_leave_days ??
+      jobOfferSettings?.phVacationLeaveDays ??
+      0
     ) || 0;
   const slDays =
     Number(
       metadata.sick_leave_days ??
-        metadata.phSickLeaveDays ??
-        jobOfferSettings?.sick_leave_days ??
-        jobOfferSettings?.phSickLeaveDays ??
-        0
+      metadata.phSickLeaveDays ??
+      jobOfferSettings?.sick_leave_days ??
+      jobOfferSettings?.phSickLeaveDays ??
+      0
     ) || 0;
   const leaveCreditParts = [
     `${silDays} SIL`,

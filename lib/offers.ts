@@ -21,7 +21,7 @@ export interface OfferData {
  */
 export async function getOfferContext(offerId: string): Promise<OfferContext> {
   const supabase = await createClient();
-  
+
   const { data: offer, error } = await supabase
     .from('job_offers')
     .select(`
@@ -110,7 +110,7 @@ export async function createDraftOffer(applicationId: string, jobPostingId: stri
     .single();
 
   if (error) throw new Error(`Failed to create draft offer: ${error.message}`);
-  
+
   revalidatePath('/jobs/manage');
   return data;
 }
@@ -150,7 +150,7 @@ export async function updateOffer(offerId: string, updateData: OfferData) {
     .single();
 
   if (error) throw new Error(`Failed to update offer: ${error.message}`);
-  
+
   revalidatePath('/jobs/manage');
   return data;
 }
@@ -242,7 +242,7 @@ export async function createRevisedOffer(parentOfferId: string, overrideData: Of
     .single();
 
   if (insertError) throw new Error(`Failed to create revised offer: ${insertError.message}`);
-  
+
   revalidatePath('/jobs/manage');
   return revisedOffer;
 }

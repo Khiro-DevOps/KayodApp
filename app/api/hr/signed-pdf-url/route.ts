@@ -63,18 +63,18 @@ export async function GET(request: NextRequest) {
 
   const signedDocument = application?.contract_offer_id
     ? await admin
-        .from("signed_documents")
-        .select("id, application_id, pdf_file_path, metadata")
-        .eq("id", application.contract_offer_id)
-        .maybeSingle()
+      .from("signed_documents")
+      .select("id, application_id, pdf_file_path, metadata")
+      .eq("id", application.contract_offer_id)
+      .maybeSingle()
     : offer?.application_id
       ? await admin
-          .from("signed_documents")
-          .select("id, application_id, pdf_file_path, metadata")
-          .eq("application_id", offer.application_id)
-          .order("created_at", { ascending: false })
-          .limit(1)
-          .maybeSingle()
+        .from("signed_documents")
+        .select("id, application_id, pdf_file_path, metadata")
+        .eq("application_id", offer.application_id)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle()
       : { data: null as null };
 
   const metadata = (signedDocument?.data?.metadata ?? offer?.job_metadata) as Record<string, unknown> | null;

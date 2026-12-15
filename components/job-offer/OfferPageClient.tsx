@@ -42,7 +42,8 @@ import {
   resolveCanonicalOfferStage,
 } from "@/lib/offer-status";
 import NegotiationPanel from "@/components/job-offer/NegotiationPanel";
-import PwaHeroBanner from "@/components/pwa/PwaHeroBanner";
+import { PortalHeroBanner } from "@/components/pwa/PortalHeroBanner";
+import PageContainer from "@/components/ui/page-container";
 import SignaturePad from "@/components/ui/SignaturePad";
 import {
   DEFAULT_PH_COMPANY_POLICIES,
@@ -1627,73 +1628,74 @@ export default function OfferPageClient({
   // CANDIDATE PWA VIEW (Flushed Full-Width #1C1A4E Hero Banner + 7 Sections + In-App E-Sign)
   // ===========================================================================
   return (
-    <div className="w-full space-y-6 pb-24 md:pb-12">
-      {toastBanner}
+    <PageContainer>
+      <div className="w-full min-w-0 space-y-6 pb-8">
+        {toastBanner}
 
-      <PwaHeroBanner
-        eyebrow={`Employment Contract & Job Offer · ${companyName}`}
-        title={jobTitle}
-        className="min-h-0 py-6 sm:py-8"
-        subtitle={
-          <span className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs sm:text-sm text-white/85">
-            <Link
-              href={
-                mode === "sign"
-                  ? `/applicant/offer/${encodeURIComponent(applicationId)}`
-                  : `/applicant/applications/${encodeURIComponent(applicationId)}`
-              }
-              className="inline-flex items-center gap-1.5 font-semibold text-indigo-200 transition-colors hover:text-white"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              <span>
-                {mode === "sign"
-                  ? "Back to Offer Overview"
-                  : "Back to Application Track"}
+        <PortalHeroBanner
+          eyebrow={`Employment Contract & Job Offer · ${companyName}`}
+          title={jobTitle}
+          allowWrap
+          subtitle={
+            <span className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs sm:text-sm text-white/85">
+              <Link
+                href={
+                  mode === "sign"
+                    ? `/applicant/offer/${encodeURIComponent(applicationId)}`
+                    : `/applicant/applications/${encodeURIComponent(applicationId)}`
+                }
+                className="inline-flex items-center gap-1.5 font-semibold text-indigo-200 transition-colors hover:text-white"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>
+                  {mode === "sign"
+                    ? "Back to Offer Overview"
+                    : "Back to Application Track"}
+                </span>
+              </Link>
+              <span className="inline-flex items-center gap-1.5">
+                <MapPin className="h-3.5 w-3.5 text-indigo-200 shrink-0" />
+                <span>{resolvedBranchDisplay}</span>
               </span>
-            </Link>
-            <span className="inline-flex items-center gap-1.5">
-              <MapPin className="h-3.5 w-3.5 text-indigo-200 shrink-0" />
-              <span>{resolvedBranchDisplay}</span>
+              <span className="inline-flex items-center gap-1.5">
+                <Wallet className="h-3.5 w-3.5 text-indigo-200 shrink-0" />
+                <span>{salaryText} / month</span>
+              </span>
             </span>
-            <span className="inline-flex items-center gap-1.5">
-              <Wallet className="h-3.5 w-3.5 text-indigo-200 shrink-0" />
-              <span>{salaryText} / month</span>
-            </span>
-          </span>
-        }
-        badge={
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider ${
-              hasSigned
-                ? "border-emerald-400/40 bg-emerald-500/20 text-emerald-100"
+          }
+          badge={
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider ${
+                hasSigned
+                  ? "border-emerald-400/40 bg-emerald-500/20 text-emerald-100"
+                  : isNegotiatingLocked
+                    ? "border-blue-400/40 bg-blue-500/20 text-blue-100"
+                    : "border-amber-300/40 bg-amber-500/20 text-amber-100"
+              }`}
+            >
+              {hasSigned
+                ? "E-SIGNED & ACCEPTED"
                 : isNegotiatingLocked
-                  ? "border-blue-400/40 bg-blue-500/20 text-blue-100"
-                  : "border-amber-300/40 bg-amber-500/20 text-amber-100"
-            }`}
-          >
-            {hasSigned
-              ? "E-SIGNED & ACCEPTED"
-              : isNegotiatingLocked
-                ? "REVISION IN PROGRESS"
-                : "AWAITING E-SIGNATURE"}
-          </span>
-        }
-        actions={
-          <button
-            type="button"
-            onClick={() => void handleDownloadContractPdf(true)}
-            disabled={isDownloadingPdf}
-            className="inline-flex items-center justify-center gap-2 rounded-2xl border border-white/20 bg-white/15 px-4 py-2.5 text-xs sm:text-sm font-bold text-white backdrop-blur-md transition-colors hover:bg-white/25 disabled:opacity-60"
-          >
-            <Eye className="h-4 w-4" />
-            {isDownloadingPdf
-              ? "Preparing PDF..."
-              : "View Contract PDF"}
-          </button>
-        }
-      />
+                  ? "REVISION IN PROGRESS"
+                  : "AWAITING E-SIGNATURE"}
+            </span>
+          }
+          actions={
+            <button
+              type="button"
+              onClick={() => void handleDownloadContractPdf(true)}
+              disabled={isDownloadingPdf}
+              className="inline-flex items-center justify-center gap-2 rounded-2xl border border-white/20 bg-white/15 px-4 py-2.5 text-xs sm:text-sm font-bold text-white backdrop-blur-md transition-colors hover:bg-white/25 disabled:opacity-60"
+            >
+              <Eye className="h-4 w-4" />
+              {isDownloadingPdf
+                ? "Preparing PDF..."
+                : "View Contract PDF"}
+            </button>
+          }
+        />
 
-      <div className="mx-auto w-full max-w-6xl space-y-6 px-4 sm:px-6 lg:px-8">
+        <div className="w-full min-w-0 space-y-6">
         {/* All 7 Contract Sections clearly distinguishing Tier 1 Company & Tier 2 Role Policies */}
         {sevenSectionContractNode}
 
@@ -1908,7 +1910,8 @@ export default function OfferPageClient({
             <span>through your application portal.</span>
           )}
         </p>
+        </div>
       </div>
-    </div>
+    </PageContainer>
   );
 }

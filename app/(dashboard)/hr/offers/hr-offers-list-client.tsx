@@ -364,7 +364,7 @@ export default function HROffersListClient({
         toast.error(res.error || "Failed to countersign and confirm hire.");
         return;
       }
-      toast.success("Contract dual-signed and candidate moved to Hired!");
+      toast.success("Contract dual-signed! Applicant notified to confirm onboarding.");
       router.refresh();
     } catch (err) {
       toast.error(

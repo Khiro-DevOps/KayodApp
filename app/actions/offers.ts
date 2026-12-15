@@ -2514,14 +2514,14 @@ export async function confirmApplicantToEmployeeTransition(
 
     const { data: tenantRow } = resolvedTenantId
       ? await admin
-          .from("tenants")
-          .select("id, name, company_policies")
-          .eq("id", resolvedTenantId)
-          .maybeSingle<{
-            id: string;
-            name?: string | null;
-            company_policies?: unknown;
-          }>()
+        .from("tenants")
+        .select("id, name, company_policies")
+        .eq("id", resolvedTenantId)
+        .maybeSingle<{
+          id: string;
+          name?: string | null;
+          company_policies?: unknown;
+        }>()
       : { data: null };
 
     const tenantName = tenantRow?.name?.trim() || "Company";
@@ -2542,8 +2542,8 @@ export async function confirmApplicantToEmployeeTransition(
 
     const targetJobLevel = normalizeJobLevel(
       (typeof offerMeta.job_level === "string" && offerMeta.job_level) ||
-        (typeof jobPosting?.job_level === "string" && jobPosting.job_level) ||
-        "staff"
+      (typeof jobPosting?.job_level === "string" && jobPosting.job_level) ||
+      "staff"
     );
 
     const workSetup =
@@ -2656,7 +2656,7 @@ export async function confirmApplicantToEmployeeTransition(
       department_id: (jobPosting?.department_id as string | null) ?? null,
       reports_to:
         (typeof updatedMeta.reports_to_employee_id === "string" &&
-        updatedMeta.reports_to_employee_id
+          updatedMeta.reports_to_employee_id
           ? updatedMeta.reports_to_employee_id
           : null) ??
         (jobPosting?.default_supervisor_id as string | null) ??

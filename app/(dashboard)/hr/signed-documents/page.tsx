@@ -121,8 +121,8 @@ export default async function SignedDocumentsPage() {
 
   const { data: applications } = applicationIds.length
     ? await admin
-        .from("job_applications")
-        .select(`
+      .from("job_applications")
+      .select(`
           id,
           applicant_id,
           status,
@@ -138,8 +138,8 @@ export default async function SignedDocumentsPage() {
             title
           )
         `)
-        .in("id", applicationIds)
-        .returns<ApplicationRow[]>()
+      .in("id", applicationIds)
+      .returns<ApplicationRow[]>()
     : { data: [] as ApplicationRow[] };
 
   const applicationMap = new Map((applications ?? []).map((application) => [application.id, application]));

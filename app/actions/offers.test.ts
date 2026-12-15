@@ -89,6 +89,7 @@ vi.mock("@/lib/notifications", () => ({
 import {
   acceptAndSignJobOfferAction,
   approveAndSendRevisionAction,
+  confirmApplicantToEmployeeTransition,
   countersignAndConfirmHireAction,
   createAndSendJobOfferAction,
   createRevisionDraftAction,
@@ -102,7 +103,7 @@ import {
 } from "@/app/actions/offers";
 
 function createAdminMock(table: string) {
-  let filters: Array<{ col: string; val: unknown }> = [];
+  const filters: Array<{ col: string; val: unknown }> = [];
   let updatePayload: Record<string, unknown> | null = null;
   let insertPayload: Record<string, unknown> | null = null;
   let isDelete = false;
@@ -705,7 +706,7 @@ describe("2-Step Dual-Sign Auto-Hire & Offer Expiration", () => {
     expect(recruiterAttempt.success).toBe(false);
     expect(recruiterAttempt.error).toMatch(/hr_admin/i);
 
-    // Step B (HR Admin): Countersign & Confirm Hire succeeds atomically
+    // Step B (HR Admin): Countersign succeeds without immediately mutating role/employee
     mockGetHrSessionContext.mockResolvedValue({
       id: "hr-admin-1",
       tenant_id: "tenant-1",
@@ -717,6 +718,15 @@ describe("2-Step Dual-Sign Auto-Hire & Offer Expiration", () => {
     expect(countersignRes.success).toBe(true);
     expect(state.jobOffers[0].status).toBe("FULLY_SIGNED");
     expect(state.jobOffers[0].hr_countersigned_by).toBe("hr-admin-1");
+    expect(state.jobApplications.get("app-1")?.status).toBe("offer");
+    expect(state.profiles.get("cand-1")?.role).toBe("applicant");
+    expect(state.employees.get("emp-cand-1")?.employment_status).toBe("separated");
+
+    // Step C (Applicant): Explicit confirmation promotes role, marks hired, and reactivates employee
+    mockGetUser.mockResolvedValue({ data: { user: { id: "cand-1" } } });
+    const confirmRes = await confirmApplicantToEmployeeTransition("offer-dual-1");
+    expect(confirmRes.success).toBe(true);
+    expect(confirmRes.redirectTo).toBe("/employee/onboarding");
     expect(state.jobApplications.get("app-1")?.status).toBe("hired");
     expect(state.profiles.get("cand-1")?.role).toBe("employee");
 
