@@ -24,12 +24,12 @@ export async function POST(request: Request) {
 
   // Verify the application belongs to this user
   const { data: app } = await supabase
-    .from("applications")
-    .select("id, candidate_id, status, hr_offered_modes")
+    .from("job_applications")
+    .select("id, applicant_id, status, hr_offered_modes")
     .eq("id", applicationId)
     .single();
 
-  if (!app || app.candidate_id !== user.id) {
+  if (!app || app.applicant_id !== user.id) {
     return NextResponse.json({ error: "Application not found" }, { status: 404 });
   }
 
@@ -68,9 +68,9 @@ export async function POST(request: Request) {
   // Send notification to HR that candidate set preference
   // Find HR who created the job posting
   const { data: appWithJob } = await supabase
-    .from("applications")
+    .from("job_applications")
     .select(`
-      candidate_id,
+      applicant_id,
       job_postings ( created_by, title )
     `)
     .eq("id", applicationId)
