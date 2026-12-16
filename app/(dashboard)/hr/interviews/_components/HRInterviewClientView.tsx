@@ -138,6 +138,17 @@ export function HRInterviewClientView({
     router.replace(`/hr/interviews?scope=${nextScope}`, { scroll: false });
   }
 
+  const getUpcomingBucket = (dateValue?: string | null) => {
+    if (!dateValue) return { bucket: 3, time: 0 };
+    const d = new Date(dateValue);
+    if (Number.isNaN(d.getTime())) return { bucket: 3, time: 0 };
+    const phtDate = d.toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
+    const todayPht = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
+    if (phtDate === todayPht) return { bucket: 0, time: d.getTime() }; // Today first
+    if (phtDate > todayPht) return { bucket: 1, time: d.getTime() }; // Future ascending
+    return { bucket: 2, time: d.getTime() }; // Overdue unconfirmed underneath
+  };
+
   const visibleSchedules = schedules
     .filter((item) => {
       if (scope === "all" || !currentUserId) return true;
@@ -145,9 +156,16 @@ export function HRInterviewClientView({
     })
     .filter((item) => (filter === "history" ? isHistory(item) : !isHistory(item)))
     .filter((item) => `${item.candidateName} ${item.jobTitle}`.toLowerCase().includes(search.toLowerCase()))
-    .sort((a, b) => filter === "history"
-      ? new Date(b.scheduled_at ?? 0).getTime() - new Date(a.scheduled_at ?? 0).getTime()
-      : new Date(a.scheduled_at ?? 0).getTime() - new Date(b.scheduled_at ?? 0).getTime());
+    .sort((a, b) => {
+      if (filter === "history") {
+        return new Date(b.scheduled_at ?? 0).getTime() - new Date(a.scheduled_at ?? 0).getTime();
+      }
+      const ba = getUpcomingBucket(a.scheduled_at);
+      const bb = getUpcomingBucket(b.scheduled_at);
+      if (ba.bucket !== bb.bucket) return ba.bucket - bb.bucket;
+      if (ba.bucket === 2) return bb.time - ba.time; // Most recent overdue first
+      return ba.time - bb.time;
+    });
   const selected = visibleSchedules.find((item) => item.id === selectedId) ?? visibleSchedules[0] ?? null;
 
   useEffect(() => {
@@ -400,14 +418,6 @@ export function HRInterviewClientView({
                   candidateName={selected.candidateName}
                   jobTitle={selected.jobTitle}
                   placeholder="Type or dictate structured interview notes..."
-                  onConfirmComplete={
-                    selected.status !== "completed"
-                      ? () => {
-                          setCompletionNotes(notes);
-                          setIsCompleteOpen(true);
-                        }
-                      : undefined
-                  }
                 />
               </div>
               <div className="mt-4 flex justify-end gap-2"><button type="button" disabled={isPending} onClick={() => updateStatus("rejected")} className="rounded-xl border border-rose-200 bg-rose-50 px-5 py-2 text-sm font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50">Reject</button>{selected.status !== "completed" && <button type="button" onClick={() => { setCompletionNotes(notes); setIsCompleteOpen(true); }} className="rounded-xl border border-indigo-200 bg-[#EDE9F9] px-5 py-2 text-sm font-bold text-[#1E1B4B] hover:bg-indigo-100">Confirm Interview Completed</button>}</div>
