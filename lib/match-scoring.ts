@@ -673,10 +673,22 @@ export function extractResumeFullText(
   const knownPii = collectPiiValues(resume);
   const pieces: string[] = [];
   if (resume.title) pieces.push(resume.title);
-  if (resume.content_text) pieces.push(stripPiiFromText(resume.content_text, knownPii));
-  collectStrings(resume.generated_content, pieces);
-  collectStrings(resume.input_data, pieces);
-  return stripPiiFromText(pieces.join("\n").trim(), knownPii);
+
+  const gen = resume.generated_content as Record<string, unknown> | null | undefined;
+  const aiSections =
+    gen && typeof gen.ai_sections === "object" && gen.ai_sections !== null
+      ? (gen.ai_sections as Record<string, unknown>)
+      : null;
+
+  if (aiSections && Object.keys(aiSections).length > 0) {
+    collectStrings(aiSections, pieces);
+  } else {
+    if (resume.content_text) pieces.push(stripPiiFromText(resume.content_text, knownPii));
+    collectStrings(resume.generated_content, pieces);
+    collectStrings(resume.input_data, pieces);
+  }
+
+  return stripPiiFromText(Array.from(new Set(pieces)).join("\n").trim(), knownPii);
 }
 
 export function extractAnonymizedResumeSections(
@@ -870,8 +882,12 @@ export function extractResumeSkillsList(
   };
 
   if (resume.generated_content && typeof resume.generated_content === "object") {
-    addFromValue((resume.generated_content as Record<string, unknown>).skills);
-    addFromValue((resume.generated_content as Record<string, unknown>).matchedKeywords);
+    const gen = resume.generated_content as Record<string, unknown>;
+    addFromValue(gen.skills);
+    addFromValue(gen.matchedKeywords);
+    if (gen.ai_sections && typeof gen.ai_sections === "object") {
+      addFromValue((gen.ai_sections as Record<string, unknown>).skills);
+    }
   }
   if (resume.input_data && typeof resume.input_data === "object") {
     const input = resume.input_data as Record<string, unknown>;
@@ -898,11 +914,15 @@ export function extractResumeTitlesAndHeadline(
   if (resume.title) parts.push(resume.title);
 
   const gen = resume.generated_content as Record<string, unknown> | null | undefined;
-  if (gen) {
-    if (typeof gen.professionalSummary === "string") parts.push(gen.professionalSummary);
-    if (typeof gen.summary === "string") parts.push(gen.summary);
-    if (Array.isArray(gen.experience)) {
-      for (const exp of gen.experience) {
+  const aiSec =
+    gen && typeof gen.ai_sections === "object" && gen.ai_sections !== null
+      ? (gen.ai_sections as Record<string, unknown>)
+      : gen;
+  if (aiSec) {
+    if (typeof aiSec.professionalSummary === "string") parts.push(aiSec.professionalSummary);
+    if (typeof aiSec.summary === "string") parts.push(aiSec.summary);
+    if (Array.isArray(aiSec.experience)) {
+      for (const exp of aiSec.experience) {
         if (exp && typeof exp === "object") {
           const title = (exp as Record<string, unknown>).title;
           if (typeof title === "string") parts.push(title);
@@ -1307,13 +1327,14 @@ export function estimateYearsOfExperience(
   // fall back to full resume text when structured roles have no date ranges.
   const sections = extractAnonymizedResumeSections(resume);
   const roleDateTexts = sections.pastRoles
+    .filter((r) => !NON_FORMAL_ROLE_TITLE.test(`${r.title} ${r.company}`))
     .map((r) => r.dateRange)
     .filter((d) => typeof d === "string" && d.trim().length > 0);
 
   const rangeTotal =
     roleDateTexts.length > 0
       ? extractMergedDateRangeYears(roleDateTexts, now)
-      : extractMergedDateRangeYears([resolvedFullText], now);
+      : extractMergedDateRangeYears([stripNonEmploymentBlocks(resolvedFullText, { includeEducation: true })], now);
 
   if (maxExplicit !== null && rangeTotal > 0) {
     return Math.max(maxExplicit, Math.min(30, rangeTotal));
@@ -1321,8 +1342,8 @@ export function estimateYearsOfExperience(
   if (maxExplicit !== null) return maxExplicit;
   if (rangeTotal > 0) return Math.min(30, rangeTotal);
 
-  // Fallback: if resume has multiple experience entries without dates, infer conservatively
-  if (resume && typeof resume === "object") {
+  // Fallback: only infer years from undated entries if dated formal employment exists
+  if (resume && typeof resume === "object" && hasDatedFormalEmployment(resume, resolvedFullText)) {
     const genExp = (resume.generated_content as Record<string, unknown> | null)?.experience;
     if (Array.isArray(genExp) && genExp.length > 0) {
       return Math.min(8, genExp.length * 2 + 1);
@@ -1548,8 +1569,137 @@ function computeAchievementsAndCertsSubScore(
  */
 export type SeniorityTier = 0 | 1 | 2 | 3 | 4;
 
-function detectSeniorityRank(text: string): SeniorityTier | null {
-  const lower = text.toLowerCase();
+const NON_EMPLOYMENT_SECTION_HEADER =
+  /^(?:[•\-*_=\s]*)(?:projects?|academic(?:\s+projects?|\s+achievements?|\s+background|\s+work)?|capstone(?:\s+projects?)?|thesis(?:\s+projects?)?|hackathons?(?:\s+&\s+competitions)?|competitions?|extracurricular(?:\s+activities)?|volunteer(?:ing)?|student\s+organizations?)(?:\s*[:\-_=\s]*)$/i;
+
+const EDUCATION_SECTION_HEADER =
+  /^(?:[•\-*_=\s]*)(?:education(?:al)?(?:\s+attainment|\s+background)?|academic\s+qualifications?)(?:\s*[:\-_=\s]*)$/i;
+
+const FORMAL_RESUME_SECTION_HEADER =
+  /^(?:[•\-*_=\s]*)(?:work\s+experiences?|professional\s+experiences?|relevant\s+experiences?|employment\s+history|career\s+history|experiences?|work\s+history|professional\s+summary|career\s+summary|executive\s+summary|summary|profile|technical\s+skills|core\s+competencies|skills|certifications?|licenses?)(?:\s*[:\-_=\s]*)$/i;
+
+const INLINE_NON_EMPLOYMENT_LINE =
+  /\b(?:projects?|capstone|hackathon|academic|thesis|coursework|student\s+org)\b/i;
+
+const NON_FORMAL_ROLE_TITLE =
+  /\b(intern|internship|ojt|trainee|capstone|thesis|hackathon|academic\s+project|student\s+project|volunteer)\b/i;
+
+function stripNonEmploymentBlocks(
+  text: string,
+  options: { includeEducation?: boolean; stripInlineMentions?: boolean } = {}
+): string {
+  if (!text) return "";
+  const lines = text.split(/\r?\n/);
+  const kept: string[] = [];
+  let inNonEmploymentBlock = false;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      if (!inNonEmploymentBlock) kept.push("");
+      continue;
+    }
+
+    if (
+      NON_EMPLOYMENT_SECTION_HEADER.test(trimmed) ||
+      (options.includeEducation && EDUCATION_SECTION_HEADER.test(trimmed))
+    ) {
+      inNonEmploymentBlock = true;
+      continue;
+    }
+
+    if (
+      FORMAL_RESUME_SECTION_HEADER.test(trimmed) ||
+      (!options.includeEducation && EDUCATION_SECTION_HEADER.test(trimmed))
+    ) {
+      inNonEmploymentBlock = false;
+      kept.push(line);
+      continue;
+    }
+
+    if (inNonEmploymentBlock) continue;
+
+    if (options.stripInlineMentions && INLINE_NON_EMPLOYMENT_LINE.test(trimmed)) {
+      continue;
+    }
+
+    kept.push(line);
+  }
+
+  return kept.join("\n").trim();
+}
+
+function hasDatedFormalEmployment(
+  resume: CanonicalResumeInput | string | null | undefined,
+  fullText: string
+): boolean {
+  if (
+    resume &&
+    typeof resume === "object" &&
+    typeof resume.total_years_experience === "number" &&
+    Number.isFinite(resume.total_years_experience) &&
+    resume.total_years_experience > 0
+  ) {
+    return true;
+  }
+
+  const sections = extractAnonymizedResumeSections(resume);
+  for (const role of sections.pastRoles) {
+    const roleLabel = `${role.title} ${role.company}`.trim();
+    if (NON_FORMAL_ROLE_TITLE.test(roleLabel)) continue;
+    if (role.dateRange && DATE_RANGE_REGEX.test(role.dateRange)) {
+      DATE_RANGE_REGEX.lastIndex = 0;
+      return true;
+    }
+    DATE_RANGE_REGEX.lastIndex = 0;
+  }
+
+  const employmentOnlyText = stripNonEmploymentBlocks(fullText, {
+    includeEducation: true,
+    stripInlineMentions: true,
+  });
+  const lines = employmentOnlyText.split(/\r?\n/);
+  let inExperienceSection = false;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    if (
+      /^(?:[•\-*_=\s]*)(?:work\s+experiences?|professional\s+experiences?|relevant\s+experiences?|employment\s+history|career\s+history|experiences?|work\s+history)(?:\s*[:\-_=\s]*)$/i.test(
+        trimmed
+      )
+    ) {
+      inExperienceSection = true;
+      continue;
+    }
+    if (
+      FORMAL_RESUME_SECTION_HEADER.test(trimmed) ||
+      EDUCATION_SECTION_HEADER.test(trimmed)
+    ) {
+      inExperienceSection = false;
+      continue;
+    }
+    if (inExperienceSection && DATE_RANGE_REGEX.test(trimmed)) {
+      DATE_RANGE_REGEX.lastIndex = 0;
+      if (!NON_FORMAL_ROLE_TITLE.test(trimmed)) {
+        return true;
+      }
+    }
+    DATE_RANGE_REGEX.lastIndex = 0;
+  }
+
+  return false;
+}
+
+export function detectSeniorityRank(
+  text: string,
+  options: { hasFormalEmployment?: boolean } = {}
+): SeniorityTier | null {
+  const sanitized = stripNonEmploymentBlocks(text, {
+    includeEducation: false,
+    stripInlineMentions: options.hasFormalEmployment === false,
+  });
+  const lower = sanitized.toLowerCase();
+  if (!lower.trim()) return null;
   if (
     /\b(lead|principal|tech lead|team lead|head of|director|vp|vice president|chief|cxo|cto|cfo|coo|manager|supervisor)\b/i.test(
       lower
@@ -1623,14 +1773,25 @@ export function normalizeCandidateSeniorityTier(
     resume !== null &&
     Boolean((resume.input_data as Record<string, unknown> | undefined)?.isFreshGraduate);
 
-  const titleAndHeader =
+  const formalEmploymentExists = hasDatedFormalEmployment(resume, fullText);
+  const isolatedHeaderText = stripNonEmploymentBlocks(
     typeof resume === "object" && resume
-      ? `${resume.title ?? ""} ${fullText.slice(0, 800)}`
-      : fullText.slice(0, 800);
-  const titleTier = detectSeniorityRank(titleAndHeader);
+      ? `${resume.title ?? ""}\n${fullText.slice(0, 1600)}`
+      : fullText.slice(0, 1600),
+    {
+      includeEducation: !formalEmploymentExists,
+      stripInlineMentions: !formalEmploymentExists,
+    }
+  );
+  const titleTier = detectSeniorityRank(isolatedHeaderText, {
+    hasFormalEmployment: formalEmploymentExists,
+  });
 
   const hasFormalYears =
-    candidateYears !== null && Number.isFinite(candidateYears) && candidateYears > 0;
+    formalEmploymentExists &&
+    candidateYears !== null &&
+    Number.isFinite(candidateYears) &&
+    candidateYears > 0;
 
   if (isFreshGradResume || titleTier === 0) {
     if (!hasFormalYears || (candidateYears !== null && candidateYears < 1)) {
@@ -1811,7 +1972,9 @@ function resolveCardColorHex(score: number): string {
   return "#F43F5E"; // rose
 }
 
-export const MATCH_SCORING_VERSION = "v2-60pdf-40ai";
+export const MATCH_SCORING_VERSION = "v3-60pdf-40ai";
+/** Rows computed before this timestamp belong to an earlier scoring version and are treated as stale on read. */
+export const MATCH_SCORING_EPOCH_ISO = "2026-12-16T05:54:00.000Z";
 
 /**
  * SINGLE CANONICAL RESUME-TO-JOB MATCH ENGINE (v2-60pdf-40ai)
@@ -2286,6 +2449,12 @@ export async function fetchCachedMatchScore(
       .eq("job_id", jobId)
       .maybeSingle<CachedMatchScoreRow>();
     if (error || !data || typeof data.score_total !== "number") return null;
+    if (
+      !data.computed_at ||
+      new Date(data.computed_at).getTime() < new Date(MATCH_SCORING_EPOCH_ISO).getTime()
+    ) {
+      return null;
+    }
     return data;
   } catch (err) {
     console.warn("fetchCachedMatchScore warning:", err);
@@ -2318,8 +2487,14 @@ export async function fetchCachedMatchScoresMap(
       .returns<CachedMatchScoreRow[]>();
 
     if (error || !data) return map;
+    const epochMs = new Date(MATCH_SCORING_EPOCH_ISO).getTime();
     for (const row of data) {
-      if (row.job_id && typeof row.score_total === "number") {
+      if (
+        row.job_id &&
+        typeof row.score_total === "number" &&
+        row.computed_at &&
+        new Date(row.computed_at).getTime() >= epochMs
+      ) {
         map.set(row.job_id, row);
       }
     }

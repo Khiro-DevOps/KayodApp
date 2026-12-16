@@ -8,6 +8,11 @@ import {
   formatPgVector,
   generateDocumentEmbedding,
 } from "@/lib/matching/embeddings";
+import {
+  extractResumeSkillsList,
+  normalizeJobSeniorityTier,
+} from "@/lib/match-scoring";
+import { parseResumeSections } from "@/lib/matching/resume-structure";
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -50,7 +55,7 @@ export async function POST(request: Request) {
   // Fetch resume
   const { data: resume } = await supabase
     .from("resumes")
-    .select("content_text, title")
+    .select("content_text, title, input_data, generated_content")
     .eq("id", resume_id)
     .eq("candidate_id", user.id)
     .is("deleted_at", null)
@@ -70,7 +75,7 @@ export async function POST(request: Request) {
   // Fetch job listing
   const { data: job } = await supabase
     .from("job_postings")
-    .select("title, description, requirements, required_skills")
+    .select("title, description, requirements, required_skills, min_experience, target_job_level, employment_type")
     .eq("id", job_listing_id)
     .single();
 
@@ -118,9 +123,25 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { tailoredResume, keywords, missingSkills } = await tailorResume(
+    const sourceParsedJson = parseResumeSections(resume.content_text);
+    const sourceSkills = extractResumeSkillsList({
+      content_text: resume.content_text,
+      input_data: (resume.input_data as Record<string, unknown> | null) ?? null,
+      generated_content: (resume.generated_content as Record<string, unknown> | null) ?? null,
+    });
+    const targetSeniorityTier = normalizeJobSeniorityTier(
+      job,
+      typeof job.min_experience === "number" ? job.min_experience : 0
+    );
+
+    const { tailoredResume, keywords, missingSkills, mergedSkills } = await tailorResume(
       resume.content_text,
-      jobDescription
+      jobDescription,
+      {
+        targetSeniorityTier,
+        sourceSkills,
+        sourceParsedJson,
+      }
     );
 
     // Determine the next version number for this resume
@@ -164,10 +185,17 @@ export async function POST(request: Request) {
     }
 
     // Refresh parent resume embedding so subsequent match reads reflect tailored content
+    const tailoredParsed = parseResumeSections(tailoredResume);
     const tailoredEmbeddingVector = await generateDocumentEmbedding(
       buildResumeEmbeddingText({
         title: resume.title,
         content_text: tailoredResume,
+        generated_content: {
+          ai_sections: {
+            ...tailoredParsed,
+            skills: mergedSkills.length > 0 ? mergedSkills : tailoredParsed.skills,
+          },
+        },
       })
     );
     const formattedTailoredEmbedding = formatPgVector(tailoredEmbeddingVector);

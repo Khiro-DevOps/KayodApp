@@ -144,7 +144,7 @@ export function computeRescaledEmbeddingScore(
 export async function generateDocumentEmbedding(
   text: string
 ): Promise<number[] | null> {
-  const normalized = text.replace(/\s+/g, " ").trim();
+  const normalized = cleanEmbeddingTextFragment(text);
   if (!normalized) return null;
 
   const apiKey = getGeminiApiKey();
@@ -252,63 +252,231 @@ export function buildJobEmbeddingText(job: JobEmbeddingSource): string {
   return sections.join("\n\n").trim();
 }
 
+export interface CanonicalEmbeddingParsedJson {
+  credentialTitle?: string | null;
+  summary?: string | null;
+  professionalSummary?: string | null;
+  skills?: string[] | string | null;
+  experience?: Array<
+    | {
+        title?: string | null;
+        company?: string | null;
+        dateRange?: string | null;
+        bullets?: string[] | null;
+        duties?: string | null;
+      }
+    | string
+  > | null;
+  projects?: Array<
+    | {
+        name?: string | null;
+        title?: string | null;
+        role?: string | null;
+        description?: string | null;
+        deliverables?: string | null;
+        bullets?: string[] | null;
+      }
+    | string
+  > | null;
+  education?: Array<
+    | {
+        degree?: string | null;
+        institution?: string | null;
+        graduationYear?: string | null;
+        honors?: string | null;
+      }
+    | string
+  > | null;
+  certifications?: string[] | null;
+  academicAchievements?: string[] | null;
+}
+
+function cleanEmbeddingTextFragment(raw: string): string {
+  return raw
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u200B-\u200D\uFEFF]/g, " ")
+    .replace(/\bpage\s+\d+(?:\s+of\s+\d+)?\b/gi, " ")
+    .replace(/[•●▪◦‣▸▹]/g, " ")
+    .replace(/[-_=~]{3,}/g, " ")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/**
+ * Serializes structured resume sections (`summary`, `skills`, `experience`,
+ * `projects`, `education`) into clean canonical text without raw PDF layout noise
+ * before calling `gemini-embedding-001`.
+ */
+export function buildCanonicalEmbeddingText(
+  parsedJson: CanonicalEmbeddingParsedJson | Record<string, unknown> | null | undefined
+): string {
+  if (!parsedJson || typeof parsedJson !== "object") return "";
+  const data = parsedJson as CanonicalEmbeddingParsedJson;
+  const blocks: string[] = [];
+
+  const credential =
+    typeof data.credentialTitle === "string"
+      ? cleanEmbeddingTextFragment(data.credentialTitle)
+      : "";
+  if (credential) {
+    blocks.push(`Credential / Headline: ${credential}`);
+  }
+
+  const rawSummary =
+    typeof data.summary === "string" && data.summary.trim()
+      ? data.summary
+      : typeof data.professionalSummary === "string"
+        ? data.professionalSummary
+        : "";
+  const summary = cleanEmbeddingTextFragment(rawSummary);
+  if (summary) {
+    blocks.push(`Summary: ${summary}`);
+  }
+
+  const rawSkills = Array.isArray(data.skills)
+    ? data.skills
+    : typeof data.skills === "string"
+      ? data.skills.split(/[,;\n|•]+/)
+      : [];
+  const seenSkills = new Set<string>();
+  const cleanSkills: string[] = [];
+  for (const item of rawSkills) {
+    if (typeof item !== "string") continue;
+    const cleaned = cleanEmbeddingTextFragment(item);
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (!seenSkills.has(key)) {
+      seenSkills.add(key);
+      cleanSkills.push(cleaned);
+    }
+  }
+  if (cleanSkills.length > 0) {
+    blocks.push(`Skills: ${cleanSkills.join(", ")}`);
+  }
+
+  if (Array.isArray(data.experience) && data.experience.length > 0) {
+    const expLines: string[] = [];
+    for (const entry of data.experience) {
+      if (typeof entry === "string") {
+        const cleaned = cleanEmbeddingTextFragment(entry);
+        if (cleaned) expLines.push(cleaned);
+        continue;
+      }
+      if (!entry || typeof entry !== "object") continue;
+      const title = cleanEmbeddingTextFragment(String(entry.title ?? ""));
+      const company = cleanEmbeddingTextFragment(String(entry.company ?? ""));
+      const header = [title, company].filter(Boolean).join(" — ");
+      const rawBullets = Array.isArray(entry.bullets)
+        ? entry.bullets
+        : typeof entry.duties === "string"
+          ? entry.duties.split(/\n+/)
+          : [];
+      const bullets = rawBullets
+        .map((b) => cleanEmbeddingTextFragment(String(b ?? "")))
+        .filter(Boolean)
+        .map((b) => `- ${b}`);
+      const block = [header, ...bullets].filter(Boolean).join("\n");
+      if (block) expLines.push(block);
+    }
+    if (expLines.length > 0) {
+      blocks.push(`Experience & Roles:\n${expLines.join("\n\n")}`);
+    }
+  }
+
+  if (Array.isArray(data.projects) && data.projects.length > 0) {
+    const projLines: string[] = [];
+    for (const proj of data.projects) {
+      if (typeof proj === "string") {
+        const cleaned = cleanEmbeddingTextFragment(proj);
+        if (cleaned) projLines.push(`- ${cleaned}`);
+        continue;
+      }
+      if (!proj || typeof proj !== "object") continue;
+      const name = cleanEmbeddingTextFragment(String(proj.name ?? proj.title ?? ""));
+      const role = cleanEmbeddingTextFragment(String(proj.role ?? ""));
+      const desc = cleanEmbeddingTextFragment(
+        String(proj.description ?? proj.deliverables ?? "")
+      );
+      const header = [name, role].filter(Boolean).join(" — ");
+      const bullets = Array.isArray(proj.bullets)
+        ? proj.bullets
+            .map((b) => cleanEmbeddingTextFragment(String(b ?? "")))
+            .filter(Boolean)
+            .map((b) => `- ${b}`)
+        : [];
+      const block = [header, desc, ...bullets].filter(Boolean).join("\n");
+      if (block) projLines.push(block);
+    }
+    if (projLines.length > 0) {
+      blocks.push(`Projects:\n${projLines.join("\n\n")}`);
+    }
+  }
+
+  if (Array.isArray(data.education) && data.education.length > 0) {
+    const eduItems: string[] = [];
+    for (const edu of data.education) {
+      if (typeof edu === "string") {
+        const cleaned = cleanEmbeddingTextFragment(edu);
+        if (cleaned) eduItems.push(cleaned);
+        continue;
+      }
+      if (!edu || typeof edu !== "object") continue;
+      const line = [edu.degree, edu.institution, edu.graduationYear, edu.honors]
+        .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+        .map((v) => cleanEmbeddingTextFragment(v))
+        .filter(Boolean)
+        .join(" | ");
+      if (line) eduItems.push(line);
+    }
+    if (eduItems.length > 0) {
+      blocks.push(`Education: ${eduItems.join(" | ")}`);
+    }
+  }
+
+  const extraCerts = [
+    ...(Array.isArray(data.certifications) ? data.certifications : []),
+    ...(Array.isArray(data.academicAchievements) ? data.academicAchievements : []),
+  ]
+    .filter((v): v is string => typeof v === "string")
+    .map((v) => cleanEmbeddingTextFragment(v))
+    .filter(Boolean);
+  if (extraCerts.length > 0) {
+    blocks.push(`Certifications & Achievements: ${extraCerts.join(" | ")}`);
+  }
+
+  return blocks.join("\n\n").trim();
+}
+
 /**
  * Builds canonical, strictly PII-stripped text for embedding a candidate resume:
- * past roles, skills, experience/OJT/capstone bullets, education, and certifications.
+ * past roles, skills, experience/OJT/capstone/projects, education, and certifications.
  */
 export function buildResumeEmbeddingText(
   resume: CanonicalResumeInput | string | null | undefined
 ): string {
   const sections = extractAnonymizedResumeSections(resume);
-  const blocks: string[] = [];
-
-  if (sections.credentialTitle) {
-    blocks.push(`Credential / Headline: ${sections.credentialTitle}`);
-  }
-  if (sections.summary) {
-    blocks.push(`Summary: ${sections.summary}`);
-  }
-  if (sections.skills.length > 0) {
-    blocks.push(`Skills: ${sections.skills.join(", ")}`);
-  }
-
   const seenBullets = new Set<string>();
-  if (sections.pastRoles.length > 0) {
-    const roleLines = sections.pastRoles.map((role) => {
-      const header = [role.title, role.company].filter(Boolean).join(" — ");
-      for (const b of role.bullets) seenBullets.add(b);
-      const bulletsText = role.bullets.map((b) => `- ${b}`).join("\n");
-      return [header, bulletsText].filter(Boolean).join("\n");
-    });
-    blocks.push(`Experience & Roles:\n${roleLines.join("\n\n")}`);
+  for (const role of sections.pastRoles) {
+    for (const b of role.bullets) seenBullets.add(b);
   }
-
-  const extraResponsibilities = sections.actualResponsibilities.filter(
+  const extraProjects = sections.actualResponsibilities.filter(
     (line) => !seenBullets.has(line)
   );
-  if (extraResponsibilities.length > 0) {
-    blocks.push(
-      `Responsibilities, OJT & Projects:\n${extraResponsibilities
-        .map((line) => `- ${line}`)
-        .join("\n")}`
-    );
-  }
 
-  if (sections.education.length > 0) {
-    blocks.push(`Education: ${sections.education.join(" | ")}`);
-  }
+  const canonical = buildCanonicalEmbeddingText({
+    credentialTitle: sections.credentialTitle,
+    summary: sections.summary,
+    skills: sections.skills,
+    experience: sections.pastRoles,
+    projects: extraProjects,
+    education: sections.education,
+    certifications: sections.certifications,
+    academicAchievements: sections.academicAchievements,
+  });
 
-  const honorsAndCerts = [
-    ...sections.certifications,
-    ...sections.academicAchievements,
-  ];
-  if (honorsAndCerts.length > 0) {
-    blocks.push(`Certifications & Achievements: ${honorsAndCerts.join(" | ")}`);
+  if (canonical) return canonical;
+  if (sections.anonymizedFullText) {
+    return cleanEmbeddingTextFragment(sections.anonymizedFullText);
   }
-
-  if (blocks.length === 0 && sections.anonymizedFullText) {
-    return sections.anonymizedFullText.trim();
-  }
-
-  return blocks.join("\n\n").trim();
+  return "";
 }

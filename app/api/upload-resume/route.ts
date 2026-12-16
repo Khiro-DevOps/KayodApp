@@ -21,6 +21,11 @@ import {
   generateDocumentEmbedding,
 } from "@/lib/matching/embeddings";
 import { structureAndEmbedResume } from "@/lib/matching/resume-structure-service";
+import {
+  computeResumeContentHash,
+  parseResumeSections,
+  stripPiiFromStructuredSections,
+} from "@/lib/matching/resume-structure";
 
 function deriveFallbackFirstName(email: string | null | undefined): string {
   const localPart = (email ?? "").split("@")[0]?.trim() ?? "";
@@ -181,9 +186,23 @@ export async function POST(request: Request) {
       );
     }
 
+    const parsedStaticSections = stripPiiFromStructuredSections(
+      parseResumeSections(extractedRawText),
+      []
+    );
     const staticInputData = {
       source: "static_upload",
       file_name: cleanFileName,
+      structured_by: "parser",
+      content_hash: computeResumeContentHash(extractedRawText),
+    };
+    const staticGeneratedContent = {
+      summary: parsedStaticSections.professionalSummary,
+      experience: parsedStaticSections.experience,
+      education: parsedStaticSections.education,
+      skills: parsedStaticSections.skills,
+      certifications: parsedStaticSections.certifications,
+      ai_sections: parsedStaticSections,
     };
 
     const { data: resume, error: dbError } = await supabase
@@ -192,7 +211,7 @@ export async function POST(request: Request) {
         candidate_id: user.id,
         title: cleanFileName,
         input_data: staticInputData,
-        generated_content: {},
+        generated_content: staticGeneratedContent,
         content_text: extractedRawText,
         pdf_url: publicUrl,
         file_path: uploadData.path,

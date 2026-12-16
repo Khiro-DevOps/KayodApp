@@ -2,13 +2,18 @@ import { describe, expect, it } from "vitest";
 import { PDFDocument } from "pdf-lib";
 import {
   computeCanonicalJobMatch,
+  detectSeniorityRank,
   estimateYearsOfExperience,
   evaluateSeniorityFit,
+  normalizeCandidateSeniorityTier,
 } from "@/lib/match-scoring";
 import {
+  buildCanonicalEmbeddingText,
+  buildResumeEmbeddingText,
   computeRescaledEmbeddingScore,
   parsePgVector,
 } from "@/lib/matching/embeddings";
+import { postProcessTailoredResume } from "@/lib/gemini";
 import {
   generateKayodSignatureHtml,
   generateKayodSignaturePdf,
@@ -360,5 +365,183 @@ describe("Kayod Signature Resume Layout & Download-Only Watermark", () => {
     expect(loadedStamped.getPageCount()).toBe(loadedClean.getPageCount());
     // Stamped PDF has additional content stream bytes for watermark + signature
     expect(stampedPdf.byteLength).toBeGreaterThan(cleanPdf.byteLength);
+  });
+});
+
+describe("Signal Quality, Section Isolation, Tailoring & Parity", () => {
+  it("(a) keeps project-only static PDFs with 'Lead Developer' in Projects/Capstone/Hackathon at Tier 1", () => {
+    const projectOnlyStaticPdfText = [
+      "JUAN DELA CRUZ",
+      "Software Developer",
+      "",
+      "SUMMARY",
+      "Computer Science student building full-stack web apps with React and PostgreSQL.",
+      "",
+      "PROJECTS",
+      "Lead Developer — Kayod Capstone System (2024 - 2025)",
+      "- Built Next.js and TypeScript web app with Supabase and PostgreSQL.",
+      "",
+      "HACKATHON",
+      "Senior Systems Architect & Team Lead — Philippine Dev Hackathon (2024)",
+      "- Designed real-time dashboard prototype in 48 hours.",
+      "",
+      "EDUCATION",
+      "BS Computer Science — University of the Philippines (2021 - 2025)",
+    ].join("\n");
+
+    const staticResume = {
+      title: "Juan Dela Cruz Resume",
+      content_text: projectOnlyStaticPdfText,
+      input_data: { source: "static_upload" },
+      generated_content: {},
+    };
+
+    const detectedRank = detectSeniorityRank(projectOnlyStaticPdfText, {
+      hasFormalEmployment: false,
+    });
+    expect(detectedRank).not.toBe(4);
+    expect(detectedRank).not.toBe(3);
+
+    const years = estimateYearsOfExperience(staticResume, projectOnlyStaticPdfText);
+    const tier = normalizeCandidateSeniorityTier(staticResume, projectOnlyStaticPdfText, years);
+    expect(tier).toBe(1);
+  });
+
+  it("(b) retains 100% of verified source skills plus grounded additions during resume tailoring", () => {
+    const sourceResumeText = [
+      "SUMMARY",
+      "Backend developer experienced in Postgres, Node.js, TypeScript, and Docker.",
+      "",
+      "EXPERIENCE",
+      "Backend Developer | Manila Tech | 2022 - 2025",
+      "- Built REST APIs with Node.js, TypeScript, and Postgres.",
+      "",
+      "SKILLS",
+      "Postgres, Node.js, TypeScript, Docker, Git",
+    ].join("\n");
+
+    const llmTailoredDraft = [
+      "SUMMARY",
+      "Backend developer experienced in PostgreSQL, Node.js, and TypeScript.",
+      "",
+      "EXPERIENCE",
+      "Backend Developer | Manila Tech | 2022 - 2025",
+      "- Architected REST APIs with Node.js, TypeScript, and PostgreSQL.",
+      "",
+      "SKILLS",
+      "PostgreSQL, TypeScript",
+    ].join("\n");
+
+    const result = postProcessTailoredResume({
+      sourceResumeText,
+      tailoredResumeText: llmTailoredDraft,
+      llmSkills: ["PostgreSQL", "TypeScript", "Kubernetes", "Rust"],
+      keywords: ["PostgreSQL", "TypeScript"],
+      missingSkills: ["Kubernetes", "Rust"],
+    });
+
+    const lowerMerged = result.mergedSkills.map((s) => s.toLowerCase());
+    // 100% of verified source skills retained
+    expect(lowerMerged).toContain("postgres");
+    expect(lowerMerged).toContain("node.js");
+    expect(lowerMerged).toContain("typescript");
+    expect(lowerMerged).toContain("docker");
+    expect(lowerMerged).toContain("git");
+    // Grounded JD equivalent added
+    expect(lowerMerged).toContain("postgresql");
+    // Ungrounded hallucinations rejected
+    expect(lowerMerged).not.toContain("kubernetes");
+    expect(lowerMerged).not.toContain("rust");
+  });
+
+  it("(c) achieves unbiased scoring parity between static and Kayod resumes with identical structured inputs", () => {
+    const sharedSummary =
+      "Full-stack engineer with 3 years of experience building Next.js, TypeScript, and PostgreSQL applications.";
+    const sharedExperience = [
+      {
+        title: "Full-Stack Developer",
+        company: "Metro Digital Corp",
+        dateRange: "2022 - 2025",
+        bullets: [
+          "Developed Next.js and TypeScript web applications backed by PostgreSQL.",
+          "Implemented REST APIs and automated CI/CD deployments with Docker.",
+        ],
+      },
+    ];
+    const sharedSkills = ["Next.js", "TypeScript", "PostgreSQL", "Docker", "Git"];
+    const sharedEducation = ["BS Computer Science | Ateneo de Manila | 2022"];
+
+    const kayodResume = {
+      title: "Kayod Resume",
+      input_data: {
+        source: "kayod_ai_builder",
+        summary: sharedSummary,
+        experience: sharedExperience,
+        skills: sharedSkills,
+        education: sharedEducation,
+      },
+      generated_content: {
+        ai_sections: {
+          professionalSummary: sharedSummary,
+          experience: sharedExperience,
+          skills: sharedSkills,
+          education: sharedEducation,
+          certifications: [],
+        },
+      },
+    };
+
+    const staticResume = {
+      title: "Static Upload Resume",
+      input_data: {
+        source: "static_upload",
+        structured_by: "parser",
+      },
+      generated_content: {
+        ai_sections: {
+          professionalSummary: sharedSummary,
+          experience: sharedExperience,
+          skills: sharedSkills,
+          education: sharedEducation,
+          certifications: [],
+        },
+      },
+    };
+
+    const targetJob = {
+      title: "Full-Stack Engineer",
+      min_experience: 3,
+      target_job_level: "mid",
+      required_skills: ["Next.js", "TypeScript", "PostgreSQL", "Docker"],
+      description: "Build and maintain Next.js, TypeScript, and PostgreSQL services.",
+    };
+
+    const alignedVec = [1, 0, 0, 0];
+    const kayodMatch = computeCanonicalJobMatch({
+      resume: kayodResume,
+      job: targetJob,
+      jobEmbedding: alignedVec,
+      resumeEmbedding: alignedVec,
+    });
+    const staticMatch = computeCanonicalJobMatch({
+      resume: staticResume,
+      job: targetJob,
+      jobEmbedding: alignedVec,
+      resumeEmbedding: alignedVec,
+    });
+
+    expect(staticMatch.score).toBe(kayodMatch.score);
+    expect(staticMatch.pdf_similarity_score).toBe(kayodMatch.pdf_similarity_score);
+    expect(staticMatch.sub_scores).toEqual(kayodMatch.sub_scores);
+
+    const canonicalFromJson = buildCanonicalEmbeddingText({
+      summary: sharedSummary,
+      skills: sharedSkills,
+      experience: sharedExperience,
+      projects: [],
+      education: sharedEducation,
+    });
+    expect(buildResumeEmbeddingText(kayodResume)).toBe(canonicalFromJson);
+    expect(buildResumeEmbeddingText(staticResume)).toBe(canonicalFromJson);
   });
 });

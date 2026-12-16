@@ -331,7 +331,10 @@ export default async function JobsPage({ searchParams }: Props) {
           computedScore = matchResult.score;
           fitMeta = {
             match_level: matchResult.match_level,
-            top_reasons: matchResult.top_reasons,
+            top_reasons:
+              matchResult.reasons.length >= 2
+                ? matchResult.reasons.slice(0, 2)
+                : matchResult.top_reasons,
             gap_analysis: matchResult.gap_analysis,
             card_color_hex: matchResult.card_color_hex,
           };

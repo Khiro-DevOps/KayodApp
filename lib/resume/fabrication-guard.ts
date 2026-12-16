@@ -847,3 +847,155 @@ export function verifyResumeAgainstSource({
     violations,
   };
 }
+
+const CANONICAL_SKILL_CASING: Record<string, string> = {
+  js: "JavaScript",
+  javascript: "JavaScript",
+  ts: "TypeScript",
+  typescript: "TypeScript",
+  py: "Python",
+  python: "Python",
+  postgres: "Postgres",
+  postgresql: "PostgreSQL",
+  mysql: "MySQL",
+  sql: "SQL",
+  mongodb: "MongoDB",
+  mongo: "MongoDB",
+  redis: "Redis",
+  supabase: "Supabase",
+  firebase: "Firebase",
+  graphql: "GraphQL",
+  react: "React",
+  reactjs: "React",
+  "react.js": "React",
+  next: "Next.js",
+  nextjs: "Next.js",
+  "next.js": "Next.js",
+  node: "Node.js",
+  nodejs: "Node.js",
+  "node.js": "Node.js",
+  vue: "Vue.js",
+  vuejs: "Vue.js",
+  "vue.js": "Vue.js",
+  express: "Express.js",
+  expressjs: "Express.js",
+  "express.js": "Express.js",
+  nestjs: "NestJS",
+  fastapi: "FastAPI",
+  django: "Django",
+  flask: "Flask",
+  tailwind: "Tailwind CSS",
+  tailwindcss: "Tailwind CSS",
+  "tailwind css": "Tailwind CSS",
+  html: "HTML",
+  css: "CSS",
+  docker: "Docker",
+  k8s: "Kubernetes",
+  kubernetes: "Kubernetes",
+  aws: "AWS",
+  gcp: "GCP",
+  azure: "Azure",
+  git: "Git",
+  github: "GitHub",
+  gitlab: "GitLab",
+  "ci/cd": "CI/CD",
+  figma: "Figma",
+  excel: "Excel",
+  quickbooks: "QuickBooks",
+  xero: "Xero",
+  netsuite: "NetSuite",
+  sap: "SAP",
+  salesforce: "Salesforce",
+  hubspot: "HubSpot",
+  jira: "Jira",
+  tableau: "Tableau",
+  powerbi: "Power BI",
+  "power bi": "Power BI",
+  autocad: "AutoCAD",
+  solidworks: "SolidWorks",
+};
+
+export function normalizeSkillDisplay(rawSkill: string): string {
+  const cleaned = rawSkill.replace(/\s+/g, " ").trim();
+  if (!cleaned) return "";
+  const lower = cleaned.toLowerCase();
+  if (CANONICAL_SKILL_CASING[lower]) {
+    return CANONICAL_SKILL_CASING[lower];
+  }
+  if (cleaned === lower && /^[a-z0-9\s/+-]+$/.test(cleaned)) {
+    return cleaned
+      .split(" ")
+      .map((w) => (w.length > 0 ? w.charAt(0).toUpperCase() + w.slice(1) : ""))
+      .join(" ");
+  }
+  return cleaned;
+}
+
+export interface MergeTailoredSkillsInput {
+  sourceSkills: string[];
+  tailoredSkills: string[];
+  sourceResumeText?: string | null;
+  manualFields?:
+    | Partial<ResumeGenerationInput>
+    | ExtractedDocumentData
+    | Record<string, unknown>
+    | null;
+}
+
+export interface MergeTailoredSkillsResult {
+  skills: string[];
+  rejectedSkills: string[];
+}
+
+/**
+ * Lossless skill union for AI resume tailoring:
+ * preserves 100% of verified source skills (deduplicated & case-normalized)
+ * while adding only grounded JD keywords validated by fabrication-guard.
+ */
+export function mergeAndValidateTailoredSkills(
+  input: MergeTailoredSkillsInput
+): MergeTailoredSkillsResult {
+  const seen = new Set<string>();
+  const merged: string[] = [];
+  const rejectedSkills: string[] = [];
+
+  for (const raw of input.sourceSkills) {
+    if (typeof raw !== "string") continue;
+    const normalized = normalizeSkillDisplay(raw);
+    if (!normalized) continue;
+    const key = normalized.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      merged.push(normalized);
+    }
+  }
+
+  const corpusText = buildSourceCorpusText(input.sourceResumeText, {
+    ...(input.manualFields && typeof input.manualFields === "object" ? input.manualFields : {}),
+    sourceSkills: input.sourceSkills,
+  });
+  const corpusAlnum = normalizeAlnum(corpusText);
+  const corpusTokens = new Set(corpusAlnum.split(" ").filter(Boolean));
+
+  for (const raw of input.tailoredSkills) {
+    if (typeof raw !== "string") continue;
+    const normalized = normalizeSkillDisplay(raw);
+    if (!normalized) continue;
+    const key = normalized.toLowerCase();
+    if (seen.has(key)) continue;
+
+    const grounded = isPhraseGrounded(normalized, corpusAlnum, corpusTokens, {
+      dropLegalSuffixes: false,
+      minMatchRatio: 0.75,
+    });
+
+    if (grounded) {
+      seen.add(key);
+      merged.push(normalized);
+    } else {
+      rejectedSkills.push(normalized);
+    }
+  }
+
+  return { skills: merged, rejectedSkills };
+}

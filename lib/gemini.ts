@@ -6,10 +6,15 @@ import {
   type CanonicalJobInput,
   type CanonicalResumeInput,
   type SeniorityFitLabel,
+  type SeniorityTier,
 } from "@/lib/match-scoring";
-import type { StructuredResumeSections } from "@/lib/matching/resume-structure";
+import {
+  parseResumeSections,
+  type StructuredResumeSections,
+} from "@/lib/matching/resume-structure";
 import {
   buildSourceCorpusText,
+  mergeAndValidateTailoredSkills,
   verifyResumeAgainstSource,
   type FabricationViolation,
   type ResumeVerificationSummary,
@@ -313,6 +318,7 @@ export interface ResumeGenerationInput {
   skills: string;
   certifications?: string;
   jobDescription?: string;
+  sourceResumeText?: string | null;
 }
 
 export interface JobFitAnalysisInput {
@@ -357,10 +363,14 @@ action verbs, and executive structure from strictly user-supplied candidate mate
 - Start bullets with strong past-tense action verbs (or present tense for current roles).
 - Transform passive phrases ("responsible for…", "helped with…") into clear action statements using
   ONLY the actual duties and facts provided by the user.
+- Calibrate action-verb scope to the target job's SeniorityTier when provided:
+  - Tier 0–1 (Intern / Fresh Grad / Junior / Entry-Level): emphasize implementation, execution, and collaboration verbs ("Built", "Implemented", "Developed", "Collaborated", "Assisted", "Tested", "Maintained").
+  - Tier 2–4 (Mid / Senior / Lead / Principal / Manager): emphasize ownership, architecture, and leadership verbs ("Architected", "Owned", "Led", "Designed", "Scaled", "Mentored", "Directed") ONLY where grounded in the user's actual duties.
 - 2–5 bullets per role. Never fabricate metrics or scope.
 
 ### Skills
 - Normalise casing (e.g. "quickbooks" → "QuickBooks", "javascript" → "JavaScript").
+- Map grounded equivalents to canonical JD terms when a target job description is provided (e.g. "Postgres" → "PostgreSQL", "JS" → "JavaScript", "TS" → "TypeScript", "Node" → "Node.js", "K8s" → "Kubernetes", "ReactJS" → "React"), while retaining all verified source skills.
 - Only include skills explicitly provided by the user or directly present in their experience/duties.
 - Deduplicate.
 
@@ -852,7 +862,18 @@ ${sanitizeForAiPrompt(jdSection, { maxChars: 8000, knownPii })}
     );
   }
 
-  return validateResumeOutput(parsed);
+  const validated = validateResumeOutput(parsed);
+  const sourceSkills = splitListItems(data.skills ?? "");
+  const { skills: mergedSkills } = mergeAndValidateTailoredSkills({
+    sourceSkills,
+    tailoredSkills: validated.skills,
+    sourceResumeText: data.sourceResumeText ?? null,
+    manualFields: data,
+  });
+  return {
+    ...validated,
+    skills: mergedSkills,
+  };
 }
 
 function splitListItems(raw: string): string[] {
@@ -1369,14 +1390,123 @@ Please return a concise HTML fragment (no full document) suitable for inclusion 
 
 // ─── TAILORING PASS ───────────────────────────────────────────────────────────
 
+export interface TailorResumeOptions {
+  targetSeniorityTier?: SeniorityTier | null;
+  sourceSkills?: string[];
+  sourceParsedJson?: Partial<StructuredResumeSections> | null;
+}
+
+export interface TailoredResumeResult {
+  tailoredResume: string;
+  keywords: string[];
+  missingSkills: string[];
+  mergedSkills: string[];
+}
+
+function injectMergedSkillsIntoResumeText(
+  resumeText: string,
+  mergedSkills: string[]
+): string {
+  if (mergedSkills.length === 0) return resumeText;
+  const skillsLine = mergedSkills.join(", ");
+  const lines = resumeText.split("\n");
+  const headerIdx = lines.findIndex((line) =>
+    /^(?:technical\s+skills|core\s+competencies|key\s+skills|skills\s*(?:&|and)\s*(?:competencies|tools)|skills)\s*:?\s*$/i.test(
+      line.trim()
+    )
+  );
+
+  if (headerIdx !== -1) {
+    let endIdx = headerIdx + 1;
+    while (
+      endIdx < lines.length &&
+      lines[endIdx].trim() !== "" &&
+      !/^[A-Z][A-Z\s&/]{2,}$/.test(lines[endIdx].trim())
+    ) {
+      endIdx++;
+    }
+    const before = lines.slice(0, headerIdx + 1);
+    const after = lines.slice(endIdx);
+    return [...before, skillsLine, ...after].join("\n").trim();
+  }
+
+  const inlineIdx = lines.findIndex((line) =>
+    /^(?:technical\s+skills|core\s+competencies|skills)\s*:/i.test(line.trim())
+  );
+  if (inlineIdx !== -1) {
+    const label = lines[inlineIdx].split(":")[0];
+    lines[inlineIdx] = `${label}: ${skillsLine}`;
+    return lines.join("\n").trim();
+  }
+
+  return `${resumeText.trim()}\n\nSKILLS\n${skillsLine}`.trim();
+}
+
+export function postProcessTailoredResume(input: {
+  sourceResumeText: string;
+  tailoredResumeText: string;
+  keywords?: string[];
+  missingSkills?: string[];
+  llmSkills?: string[];
+  sourceSkills?: string[];
+  sourceParsedJson?: Partial<StructuredResumeSections> | null;
+}): TailoredResumeResult {
+  const sourceParsed =
+    input.sourceParsedJson ?? parseResumeSections(input.sourceResumeText);
+  const tailoredParsed = parseResumeSections(input.tailoredResumeText);
+
+  const combinedSourceSkills = [
+    ...(sourceParsed.skills ?? []),
+    ...(input.sourceSkills ?? []),
+  ];
+  const combinedTailoredSkills = [
+    ...(tailoredParsed.skills ?? []),
+    ...(input.llmSkills ?? []),
+  ];
+
+  const { skills: mergedSkills } = mergeAndValidateTailoredSkills({
+    sourceSkills: combinedSourceSkills,
+    tailoredSkills: combinedTailoredSkills,
+    sourceResumeText: input.sourceResumeText,
+    manualFields: sourceParsed as Record<string, unknown>,
+  });
+
+  const normalizedTailoredText = injectMergedSkillsIntoResumeText(
+    input.tailoredResumeText.trim(),
+    mergedSkills
+  );
+
+  return {
+    tailoredResume: normalizedTailoredText,
+    keywords: Array.isArray(input.keywords) ? input.keywords.filter(Boolean) : [],
+    missingSkills: Array.isArray(input.missingSkills)
+      ? input.missingSkills.filter(Boolean)
+      : [],
+    mergedSkills,
+  };
+}
+
 export async function tailorResume(
   resumeText: string,
-  jobDescription: string
-): Promise<{ tailoredResume: string; keywords: string[]; missingSkills: string[] }> {
+  jobDescription: string,
+  options: TailorResumeOptions = {}
+): Promise<TailoredResumeResult> {
+  const tier = options.targetSeniorityTier;
+  const seniorityGuidance =
+    typeof tier === "number"
+      ? tier <= 1
+        ? `Target Job SeniorityTier is ${tier} (Entry / Junior / Intern). Calibrate action verbs toward implementation, execution, and collaboration ("Built", "Implemented", "Developed", "Collaborated", "Assisted", "Tested") without inflating scope.`
+        : `Target Job SeniorityTier is ${tier} (Mid / Senior / Lead). Calibrate action verbs toward ownership, architecture, and leadership ("Architected", "Owned", "Led", "Designed", "Scaled", "Mentored") ONLY where grounded in the candidate's actual duties — never fabricate experience or titles.`
+      : `Calibrate action-verb scope to the target job's seniority level (implementation/collaboration for entry/junior; ownership/architecture for mid/senior/lead) without fabricating experience.`;
+
   const tailorSystemPrompt = `
 You are a strict zero-fabrication resume tailoring engine. You receive a resume and a job description.
 Your task: reorder and lightly polish grammar/action verbs in existing experience bullets and skills
 to align with the job description — WITHOUT inventing any facts.
+
+GROUNDED ALIGNMENT & SENIORITY CALIBRATION:
+- Map grounded skill/tool equivalents to canonical JD terms when supported by the resume (e.g., "Postgres" → "PostgreSQL", "JS" → "JavaScript", "TS" → "TypeScript", "Node" → "Node.js", "K8s" → "Kubernetes", "ReactJS" → "React") while retaining ALL verified source skills.
+- ${seniorityGuidance}
 
 STRICT ANTI-HALLUCINATION CONSTRAINTS:
 - ONLY polish grammar, action verbs, and ordering from user-supplied resume content.
@@ -1388,6 +1518,7 @@ STRICT ANTI-HALLUCINATION CONSTRAINTS:
 Respond in the following JSON format only. No markdown. No commentary.
 {
   "tailored_resume": "The full tailored resume text here",
+  "skills": ["canonical_or_verified_skill1", "canonical_or_verified_skill2"],
   "keywords": ["matched_keyword1", "matched_keyword2"],
   "missing_skills": ["missing_requirement1", "missing_requirement2"]
 }
@@ -1408,21 +1539,29 @@ ${wrapUntrustedAiData("job_description", sanitizedJd)}
   const raw = await callOpenRouter(tailorSystemPrompt, userMessage, 0.3, 1600);
   const parsed = parseJSONResponse<{
     tailored_resume?: string;
+    skills?: string[];
     keywords?: string[];
     missing_skills?: string[];
   }>(raw);
 
   if (!parsed) {
-    return { tailoredResume: raw, keywords: [], missingSkills: [] };
+    return postProcessTailoredResume({
+      sourceResumeText: resumeText,
+      tailoredResumeText: raw,
+      sourceSkills: options.sourceSkills,
+      sourceParsedJson: options.sourceParsedJson,
+    });
   }
 
-  return {
-    tailoredResume: parsed.tailored_resume?.trim() ?? "",
-    keywords: Array.isArray(parsed.keywords) ? parsed.keywords.filter(Boolean) : [],
-    missingSkills: Array.isArray(parsed.missing_skills)
-      ? parsed.missing_skills.filter(Boolean)
-      : [],
-  };
+  return postProcessTailoredResume({
+    sourceResumeText: resumeText,
+    tailoredResumeText: parsed.tailored_resume?.trim() ?? "",
+    keywords: parsed.keywords,
+    missingSkills: parsed.missing_skills,
+    llmSkills: parsed.skills,
+    sourceSkills: options.sourceSkills,
+    sourceParsedJson: options.sourceParsedJson,
+  });
 }
 
 // ─── 40% AI ROLE-SCOPE & SENIORITY REASONING ──────────────────────────────────
