@@ -8,7 +8,6 @@ import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import InterviewRoom from "./interview-room";
 import { formatPht, getRoomAccess } from "@/lib/interview-room-access";
-import { isPastConfirmedInterview } from "@/lib/interview-guardrails";
 import { parseAiInterviewMinutes, type AiInterviewMinutes } from "@/lib/interview-minutes";
 
 function RoomEndedView({ backHref, message }: { backHref: string; message: string }) {
@@ -59,10 +58,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
     const isPanelist = schedule.panelist_user_id === user.id;
     const isAuthorized = isHR || schedule.interviewer_id === user.id || isPanelist || schedule.applicant_id === user.id;
     if (!isAuthorized) notFound();
-    if (
-      ["completed", "cancelled", "no_show"].includes(schedule.status) ||
-      isPastConfirmedInterview(schedule)
-    ) {
+    if (["completed", "cancelled", "no_show", "superseded"].includes(schedule.status)) {
       return (
         <RoomEndedView
           backHref="/hr/applicants"
@@ -70,9 +66,9 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
         />
       );
     }
-    if (!["scheduled", "confirmed", "rescheduled"].includes(schedule.status)) notFound();
+    if (!["scheduled", "confirmed", "rescheduled", "in_progress"].includes(schedule.status)) notFound();
     const access = getRoomAccess(schedule);
-    if (access.state === "ended") {
+    if (access.state === "closed" || access.state === "ended") {
       return (
         <RoomEndedView
           backHref="/hr/applicants"
@@ -81,14 +77,6 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       );
     }
     if (access.state !== "open") redirect(`/hr/interviews?message=${encodeURIComponent(`Opens at ${formatPht(access.opensAt)} PHT`)}`);
-
-    if (!isHR && schedule.applicant_id === user.id) {
-      if (!schedule.scheduled_at) notFound();
-      const startTime = new Date(schedule.scheduled_at).getTime();
-      const endTime = startTime + (schedule.duration_minutes ?? 45) * 60_000;
-      const now = new Date().getTime();
-      if (now < startTime - 10 * 60_000 || now >= endTime) notFound();
-    }
 
     let candidateName: string | null = null;
     let jobTitle: string | null = null;
@@ -123,6 +111,41 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       initialAiTranscript = typeof detail?.ai_transcript === "string" ? detail.ai_transcript : null;
     }
 
+    let upcomingNextInterview: { id: string; candidateName: string; scheduledAt: string } | null = null;
+    if (isHR) {
+      const admin = getAdminClient();
+      const tenMinsAheadIso = new Date(Date.now() + 10 * 60_000).toISOString();
+      const { data: nextRow } = await admin
+        .from("interview_schedules")
+        .select("id, scheduled_at, applicant:profiles!interview_schedules_applicant_id_fkey(first_name, last_name, email)")
+        .neq("id", schedule.id)
+        .eq("interviewer_id", user.id)
+        .in("status", ["scheduled", "confirmed", "rescheduled", "in_progress"])
+        .lte("scheduled_at", tenMinsAheadIso)
+        .order("scheduled_at", { ascending: true })
+        .limit(1)
+        .maybeSingle();
+
+      if (nextRow?.id && nextRow.scheduled_at) {
+        const nextApp = Array.isArray(nextRow.applicant) ? nextRow.applicant[0] : nextRow.applicant;
+        const nextName =
+          `${nextApp?.first_name ?? ""} ${nextApp?.last_name ?? ""}`.trim() ||
+          nextApp?.email ||
+          "Next Candidate";
+        upcomingNextInterview = {
+          id: nextRow.id,
+          candidateName: nextName,
+          scheduledAt: nextRow.scheduled_at,
+        };
+      }
+    }
+
+    const scheduledEndAt = schedule.scheduled_at
+      ? new Date(
+          new Date(schedule.scheduled_at).getTime() + (schedule.duration_minutes ?? 45) * 60_000
+        ).toISOString()
+      : null;
+
     return (
       <InterviewRoom
         roomId={schedule.room_name ?? schedule.id}
@@ -136,6 +159,8 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
         jobTitle={jobTitle}
         isHR={isHR}
         closesAt={access.closesAt?.toISOString() ?? null}
+        scheduledEndAt={scheduledEndAt}
+        upcomingNextInterview={upcomingNextInterview}
       />
     );
   }

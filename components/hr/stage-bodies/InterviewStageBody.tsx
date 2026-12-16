@@ -41,7 +41,9 @@ export default function InterviewStageBody({
   const [isPending, startTransition] = useTransition();
   const [confirmIncompleteMove, setConfirmIncompleteMove] = useState(false);
 
-  const isScheduled = interview?.status === "scheduled";
+  const isConfirmable =
+    Boolean(interview?.id) &&
+    !["completed", "cancelled", "no_show", "superseded"].includes(interview?.status ?? "");
   const isCompleted = interview?.status === "completed";
 
   const handleMarkComplete = () => {
@@ -82,14 +84,14 @@ export default function InterviewStageBody({
             <h3 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-outline">
               HR Interview Coordination
             </h3>
-            {isScheduled && (
+            {isConfirmable && (
               <button
                 type="button"
                 disabled={isPending}
                 onClick={handleMarkComplete}
                 className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
               >
-                {isPending ? "Saving..." : "Mark complete"}
+                {isPending ? "Confirming..." : "Confirm Interview Completed"}
               </button>
             )}
           </div>

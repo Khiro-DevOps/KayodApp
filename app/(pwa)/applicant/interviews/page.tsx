@@ -190,18 +190,10 @@ export default async function ApplicantInterviewsPage({ searchParams }: { search
   });
 
   const isHistory = (s: InterviewScheduleItem) =>
-    ["completed", "cancelled", "no_show", "superseded"].includes(s.status) ||
-    getRoomAccess(s).state === "ended" ||
-    isPastConfirmedInterview(s);
+    ["completed", "cancelled", "no_show", "superseded"].includes(s.status);
 
   const isTechNegHistory = (t: ApplicantNegotiationSchedule) =>
-    t.negotiationStatus === "CANCELLED" ||
-    (t.negotiationStatus === "CONFIRMED" &&
-      isPastConfirmedInterview({
-        status: "confirmed",
-        negotiation_status: t.negotiationStatus,
-        scheduled_at: t.confirmedSlot ?? t.scheduledAt,
-      }));
+    t.negotiationStatus === "CANCELLED";
 
   const activeTechNegotiations = technicalNegotiations.filter((t) => !isTechNegHistory(t));
   const pastTechNegotiations = technicalNegotiations.filter((t) => isTechNegHistory(t));

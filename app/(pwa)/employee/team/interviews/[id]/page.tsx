@@ -114,7 +114,7 @@ export default async function SupervisorTechnicalInterviewRoomPage({
     );
   }
 
-  if (!["scheduled", "confirmed", "rescheduled"].includes(schedule.status) || !schedule.scheduled_at) {
+  if (!["scheduled", "confirmed", "rescheduled", "in_progress"].includes(schedule.status) || !schedule.scheduled_at) {
     return (
       <SupervisorRoomUnavailable
         title="Interview not confirmed yet"

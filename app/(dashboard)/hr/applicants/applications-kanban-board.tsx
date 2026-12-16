@@ -404,6 +404,18 @@ function ApplicationCard({
       };
     }
     if (stageKey === "hr_interview") {
+      if (interviewSchedule?.status === "completed") {
+        return {
+          label: "Interview Completed",
+          cls: "border-emerald-200 bg-emerald-50 text-emerald-700",
+        };
+      }
+      if (interviewSchedule?.status === "in_progress") {
+        return {
+          label: "Awaiting Confirmation",
+          cls: "border-amber-200 bg-amber-50 text-amber-800",
+        };
+      }
       if (interviewSchedule?.scheduled_at) {
         return {
           label: "Interview Scheduled",
@@ -416,6 +428,18 @@ function ApplicationCard({
       };
     }
     if (stageKey === "technical_interview") {
+      if (technicalInterview?.status === "completed") {
+        return {
+          label: "Interview Completed",
+          cls: "border-emerald-200 bg-emerald-50 text-emerald-700",
+        };
+      }
+      if (technicalInterview?.status === "in_progress") {
+        return {
+          label: "Awaiting Confirmation",
+          cls: "border-amber-200 bg-amber-50 text-amber-800",
+        };
+      }
       if (technicalScorecard) {
         return {
           label: "Scorecard Ready",
@@ -584,9 +608,23 @@ function ApplicationCard({
           onClick={(event) => {
             event.stopPropagation();
             if (stageKey === "hr_interview") {
-              onSchedule(application);
+              if (
+                interviewSchedule?.status === "completed" ||
+                interviewSchedule?.status === "in_progress"
+              ) {
+                onSelect(application.id);
+              } else {
+                onSchedule(application);
+              }
             } else if (stageKey === "technical_interview") {
-              onOverrideTechnical(application, technicalInterview);
+              if (
+                technicalInterview?.status === "completed" ||
+                technicalInterview?.status === "in_progress"
+              ) {
+                onSelect(application.id);
+              } else {
+                onOverrideTechnical(application, technicalInterview);
+              }
             } else if (isConfirmHireCta && isHrAdmin) {
               onCountersignHire?.(application);
             } else if (isQuickSendOfferCard) {
@@ -600,7 +638,15 @@ function ApplicationCard({
           disabled={isSendingOffer}
           className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-semibold text-[#1E1B4B] transition-colors hover:bg-[#1E1B4B]/10 disabled:opacity-50"
         >
-          {actionLabel.split(" ")[0]} →
+          {stageKey === "hr_interview" && interviewSchedule?.status === "completed"
+            ? "Advance →"
+            : stageKey === "hr_interview" && interviewSchedule?.status === "in_progress"
+              ? "Confirm →"
+              : stageKey === "technical_interview" && technicalInterview?.status === "completed"
+                ? "Offer →"
+                : stageKey === "technical_interview" && technicalInterview?.status === "in_progress"
+                  ? "Confirm →"
+                  : `${actionLabel.split(" ")[0]} →`}
         </button>
       </div>
     </article>

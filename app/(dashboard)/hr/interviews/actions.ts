@@ -272,21 +272,41 @@ export async function completeInterview(input: {
   }
 
   const completedAt = new Date().toISOString();
-  const interviewUpdate = {
+  const interviewUpdate: Record<string, unknown> = {
     status: "completed",
+    confirmed_at: completedAt,
+    ended_at: completedAt,
     updated_at: completedAt,
     interview_notes: input.notes?.trim() || interview.interview_notes || "",
     meeting_type: meetingType,
     office_branch_id: ["in_person", "hybrid"].includes(meetingType) ? officeBranchId : null,
   };
 
-  const { data: completedInterview, error: updateInterviewError } = await admin
+  let { data: completedInterview, error: updateInterviewError } = await admin
     .from("interview_schedules")
     .update(interviewUpdate)
     .eq("id", input.interviewId)
     .neq("status", "completed")
     .select("id")
     .maybeSingle();
+
+  if (updateInterviewError && /confirmed_at|ended_at/i.test(updateInterviewError.message)) {
+    const fallbackRes = await admin
+      .from("interview_schedules")
+      .update({
+        status: "completed",
+        updated_at: completedAt,
+        interview_notes: input.notes?.trim() || interview.interview_notes || "",
+        meeting_type: meetingType,
+        office_branch_id: ["in_person", "hybrid"].includes(meetingType) ? officeBranchId : null,
+      })
+      .eq("id", input.interviewId)
+      .neq("status", "completed")
+      .select("id")
+      .maybeSingle();
+    completedInterview = fallbackRes.data;
+    updateInterviewError = fallbackRes.error;
+  }
 
   if (updateInterviewError) {
     return { success: false, error: updateInterviewError.message };
@@ -453,15 +473,31 @@ export async function endInterviewFromRoom(input: {
     ? { ...existingScorecard, rating: input.rating }
     : existingScorecard;
 
-  const { error: updateError } = await admin
+  const nowIso = new Date().toISOString();
+  let { error: updateError } = await admin
     .from("interview_schedules")
     .update({
       status: "completed",
+      confirmed_at: nowIso,
+      ended_at: nowIso,
       interview_notes: input.notes ?? interview.interview_notes ?? "",
       scorecard: nextScorecard,
-      updated_at: new Date().toISOString(),
+      updated_at: nowIso,
     })
     .eq("id", input.interviewId);
+
+  if (updateError && /confirmed_at|ended_at/i.test(updateError.message)) {
+    const fallbackRes = await admin
+      .from("interview_schedules")
+      .update({
+        status: "completed",
+        interview_notes: input.notes ?? interview.interview_notes ?? "",
+        scorecard: nextScorecard,
+        updated_at: nowIso,
+      })
+      .eq("id", input.interviewId);
+    updateError = fallbackRes.error;
+  }
 
   if (updateError) {
     return { success: false, error: updateError.message };
@@ -505,6 +541,98 @@ export async function endInterviewFromRoom(input: {
   revalidatePath("/applicant/interviews");
   revalidatePath("/applicant/applications");
 
+  return { success: true };
+}
+
+/**
+ * Marks an interview as `in_progress` and records `actual_started_at` (if unset)
+ * when a participant enters the room, without mutating `scheduled_at` or `duration_minutes`.
+ */
+export async function markInterviewInProgress(interviewId: string) {
+  if (!interviewId) return { success: false, error: "Interview ID is required" };
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { success: false, error: "Unauthorized" };
+
+  const admin = getAdminClient();
+  const { data: interview } = await admin
+    .from("interview_schedules")
+    .select("id, status, applicant_id, interviewer_id, panelist_user_id")
+    .eq("id", interviewId)
+    .maybeSingle();
+
+  if (!interview) return { success: false, error: "Interview not found" };
+  if (["completed", "cancelled", "no_show", "superseded"].includes(interview.status)) {
+    return { success: false, error: "Interview is already closed" };
+  }
+
+  const nowIso = new Date().toISOString();
+  const { error } = await admin
+    .from("interview_schedules")
+    .update({
+      status: "in_progress",
+      actual_started_at: nowIso,
+      updated_at: nowIso,
+    })
+    .eq("id", interviewId)
+    .in("status", ["scheduled", "confirmed", "rescheduled", "in_progress"]);
+
+  if (error && /actual_started_at|chk_interview_schedules_status/i.test(error.message)) {
+    await admin
+      .from("interview_schedules")
+      .update({ updated_at: nowIso })
+      .eq("id", interviewId);
+  }
+
+  revalidatePath("/hr/interviews");
+  revalidatePath("/hr/applicants");
+  revalidatePath("/applicant/interviews");
+  return { success: true };
+}
+
+/**
+ * Records `ended_at = now()` on call hang-up/disconnect while keeping
+ * `status = 'in_progress'` so the room remains open until HR explicitly confirms completion.
+ */
+export async function recordInterviewCallHangup(interviewId: string) {
+  if (!interviewId) return { success: false, error: "Interview ID is required" };
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { success: false, error: "Unauthorized" };
+
+  const admin = getAdminClient();
+  const { data: interview } = await admin
+    .from("interview_schedules")
+    .select("id, status")
+    .eq("id", interviewId)
+    .maybeSingle();
+
+  if (!interview || ["completed", "cancelled", "no_show", "superseded"].includes(interview.status)) {
+    return { success: true };
+  }
+
+  const nowIso = new Date().toISOString();
+  const { error } = await admin
+    .from("interview_schedules")
+    .update({
+      status: "in_progress",
+      ended_at: nowIso,
+      updated_at: nowIso,
+    })
+    .eq("id", interviewId)
+    .neq("status", "completed")
+    .neq("status", "cancelled");
+
+  if (error && /ended_at|chk_interview_schedules_status/i.test(error.message)) {
+    await admin
+      .from("interview_schedules")
+      .update({ updated_at: nowIso })
+      .eq("id", interviewId);
+  }
+
+  revalidatePath("/hr/interviews");
+  revalidatePath("/hr/applicants");
+  revalidatePath("/applicant/interviews");
   return { success: true };
 }
 

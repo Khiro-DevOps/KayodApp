@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ListChecks, Loader2, Mic, MicOff, RotateCcw } from "lucide-react";
+import { CheckCircle2, ListChecks, Loader2, Mic, MicOff, RotateCcw } from "lucide-react";
 import type { AiInterviewMinutes } from "@/lib/interview-minutes";
 
 interface SpeechRecognitionInstance {
@@ -29,6 +29,8 @@ export interface UnifiedInterviewNotesProps {
   candidateName?: string;
   jobTitle?: string;
   onAiMinutesGenerated?: (minutes: AiInterviewMinutes) => void;
+  onConfirmComplete?: () => void;
+  isConfirmingComplete?: boolean;
 }
 
 export function formatMinutesAsStructuredNotes(minutes: AiInterviewMinutes): string {
@@ -73,6 +75,8 @@ export default function UnifiedInterviewNotes({
   candidateName,
   jobTitle,
   onAiMinutesGenerated,
+  onConfirmComplete,
+  isConfirmingComplete = false,
 }: UnifiedInterviewNotesProps) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
@@ -404,6 +408,27 @@ export default function UnifiedInterviewNotes({
 
       {errorMsg ? (
         <p className="text-xs font-medium text-rose-600">{errorMsg}</p>
+      ) : null}
+
+      {onConfirmComplete ? (
+        <button
+          type="button"
+          onClick={onConfirmComplete}
+          disabled={disabled || isConfirmingComplete}
+          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {isConfirmingComplete ? (
+            <>
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <span>Confirming...</span>
+            </>
+          ) : (
+            <>
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              <span>Confirm Interview Completed</span>
+            </>
+          )}
+        </button>
       ) : null}
     </div>
   );

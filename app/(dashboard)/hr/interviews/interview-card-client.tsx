@@ -81,8 +81,7 @@ export function InterviewCardClient({
   const canJoinRoom =
     interview.interview_type === "online" &&
     interview.video_room_url &&
-    !isExpired &&
-    isOngoing &&
+    (isOngoing || isExpired || interview.status === "in_progress") &&
     interview.status !== "cancelled" &&
     interview.status !== "completed";
 
@@ -112,12 +111,15 @@ export function InterviewCardClient({
     rescheduled: "bg-yellow-50 text-yellow-700",
     no_show: "bg-red-50 text-red-600",
     ongoing: "bg-green-100 text-green-700",
+    in_progress: "bg-amber-50 text-amber-800",
   };
 
   const displayStatus =
-    interview.status === "scheduled" && isOngoing
-      ? "ongoing"
-      : interview.status;
+    interview.status === "in_progress"
+      ? "in_progress"
+      : interview.status === "scheduled" && isOngoing
+        ? "ongoing"
+        : interview.status;
 
   const handleTypeSelection = async (type: "online" | "in_person") => {
     const formData = new FormData();

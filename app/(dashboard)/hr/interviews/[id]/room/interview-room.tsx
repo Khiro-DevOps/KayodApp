@@ -2,12 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, ClipboardCheck, FileText, Loader2, Mic, MicOff, Minimize2, MonitorOff, MonitorUp, PhoneOff, Sparkles, Video, VideoOff } from "lucide-react";
+import { CheckCircle2, ClipboardCheck, Expand, FileText, Loader2, Mic, MicOff, Minimize2, MonitorOff, MonitorUp, PhoneOff, Shrink, Sparkles, Video, VideoOff } from "lucide-react";
 import { KayodLogo } from "@/components/brand/KayodLogo";
 import { createClient } from "@/lib/supabase/client";
 import { acquireMediaStream, parseMediaDeviceError } from "@/lib/media-devices";
 import { DEFAULT_STUN_URL } from "@/lib/webrtc-ice";
-import { endInterviewFromRoom } from "../../actions";
+import {
+  endInterviewFromRoom,
+  markInterviewInProgress,
+  recordInterviewCallHangup,
+} from "../../actions";
 import { submitTechnicalScorecardAction } from "@/app/actions/technical-interviews";
 import {
   formatAiMinutesForNotes,
@@ -43,6 +47,12 @@ interface InterviewRoomProps {
   initialScorecard?: TechnicalScorecardRecord | null;
   applicationStatus?: string | null;
   closesAt?: string | null;
+  scheduledEndAt?: string | null;
+  upcomingNextInterview?: {
+    id: string;
+    candidateName: string;
+    scheduledAt: string;
+  } | null;
 }
 
 type ConnectionState = "connecting" | "connected" | "disconnected" | "failed";
@@ -73,6 +83,8 @@ export default function InterviewRoom({
   initialScorecard = null,
   applicationStatus = "technical_interview",
   closesAt,
+  scheduledEndAt = null,
+  upcomingNextInterview = null,
 }: InterviewRoomProps) {
   const isHost = isHR || isSupervisorTechnical;
   const resolvedInterviewType: "hr_interview" | "technical_interview" =
@@ -116,13 +128,20 @@ export default function InterviewRoom({
   const [hasVideo, setHasVideo] = useState(true);
   const [hasAudio, setHasAudio] = useState(true);
   const [deviceError, setDeviceError] = useState<string | null>(null);
+  const [viewportOrientation, setViewportOrientation] = useState<"portrait" | "landscape">("landscape");
+  const [remoteOrientation, setRemoteOrientation] = useState<"portrait" | "landscape" | null>(null);
+  const [remoteFitOverride, setRemoteFitOverride] = useState<"auto" | "contain" | "cover">("auto");
+  const [localOrientation, setLocalOrientation] = useState<"portrait" | "landscape">("landscape");
+  const [localFacingMode, setLocalFacingMode] = useState<"user" | "environment">("user");
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
   const remoteScreenVideoRef = useRef<HTMLVideoElement>(null);
   const remotePipVideoRef = useRef<HTMLVideoElement>(null);
   const [isSidePanelCollapsed, setIsSidePanelCollapsed] = useState(false);
-  const [timeEnded, setTimeEnded] = useState(false);
+  const [overtimeSeconds, setOvertimeSeconds] = useState<number | null>(null);
+  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
   const [showEndingWarning, setShowEndingWarning] = useState(false);
+  const [dismissedHeadsUp, setDismissedHeadsUp] = useState(false);
   const [techScores, setTechScores] = useState({
     technical_depth: initialScorecard?.technical_depth ?? 4,
     problem_solving: initialScorecard?.problem_solving ?? 4,
@@ -312,7 +331,7 @@ export default function InterviewRoom({
         : formatted;
       setNotes(nextNotes);
       notesRef.current = nextNotes;
-      void persistHrNotes().catch(() => {});
+      void persistHrNotes().catch(() => { });
     }
     setDrawerTab("primary");
     toast.success(
@@ -323,23 +342,41 @@ export default function InterviewRoom({
   };
 
   useEffect(() => {
-    if (!closesAt) return;
-    const closeTime = new Date(closesAt).getTime();
+    void markInterviewInProgress(interviewId).catch(() => { });
+  }, [interviewId]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const syncViewport = () => {
+      setViewportOrientation(window.innerHeight > window.innerWidth ? "portrait" : "landscape");
+    };
+    syncViewport();
+    window.addEventListener("resize", syncViewport);
+    return () => window.removeEventListener("resize", syncViewport);
+  }, []);
+
+  useEffect(() => {
+    const targetEndIso = scheduledEndAt ?? closesAt;
+    if (!targetEndIso) return;
+    const endMs = new Date(targetEndIso).getTime();
+    if (Number.isNaN(endMs)) return;
+
     const update = () => {
-      const remaining = closeTime - Date.now();
-      setShowEndingWarning(remaining > 0 && remaining <= 5 * 60_000);
-      if (remaining <= 0) {
-        setTimeEnded(true);
-        stopStream(localStreamRef.current);
-        localStreamRef.current = null;
-        pcRef.current?.close();
-        clearJoinPing();
+      const diffMs = endMs - Date.now();
+      if (diffMs > 0) {
+        setOvertimeSeconds(null);
+        setRemainingSeconds(Math.ceil(diffMs / 1000));
+        setShowEndingWarning(diffMs <= 5 * 60_000);
+      } else {
+        setShowEndingWarning(false);
+        setRemainingSeconds(0);
+        setOvertimeSeconds(Math.max(0, Math.floor(Math.abs(diffMs) / 1000)));
       }
     };
     update();
     const timer = window.setInterval(update, 1000);
     return () => window.clearInterval(timer);
-  }, [closesAt]);
+  }, [scheduledEndAt, closesAt]);
 
   useEffect(() => {
     const seededNotes = initialHrNotes ?? "";
@@ -650,13 +687,25 @@ export default function InterviewRoom({
         setHasVideo(mediaResult.hasVideo);
         setHasAudio(mediaResult.hasAudio);
 
+        const videoTrack = stream.getVideoTracks()[0];
+        if (videoTrack) {
+          const settings = videoTrack.getSettings();
+          if (settings.facingMode === "environment" || settings.facingMode === "user") {
+            setLocalFacingMode(settings.facingMode);
+          }
+          if (settings.width && settings.height) {
+            setLocalOrientation(settings.height > settings.width ? "portrait" : "landscape");
+          }
+        }
+
         localStreamRef.current = stream;
         setLocalPreview(stream);
 
         createPeerConnection(iceConfig, stream);
 
         const myRole = isHost ? "hr" : "applicant";
-        const channel = supabase.channel(`interview-room-${roomId}`, {
+        // Key signaling channel strictly by unique interviewId so overtime calls never collide
+        const channel = supabase.channel(`interview-room-${interviewId}`, {
           config: { presence: { key: myRole } },
         });
         channelRef.current = channel;
@@ -809,7 +858,7 @@ export default function InterviewRoom({
 
         await channel.subscribe(async (status: string) => {
           if (!active || status !== "SUBSCRIBED") return;
-          await channel.track({ role: myRole }).catch(() => {});
+          await channel.track({ role: myRole }).catch(() => { });
           await startJoinSignaling();
         });
 
@@ -1013,11 +1062,14 @@ export default function InterviewRoom({
         type: "broadcast",
         event: "leave",
         payload: { role: myRole },
-      }).catch(() => {});
+      }).catch(() => { });
 
       if (isHR) {
-        await persistHrNotes().catch(() => {});
+        await persistHrNotes().catch(() => { });
       }
+
+      // Record ended_at = now() while keeping status = 'in_progress' until HR explicitly confirms completion
+      await recordInterviewCallHangup(interviewId).catch(() => { });
 
       await closeSessionResources();
 
@@ -1041,7 +1093,7 @@ export default function InterviewRoom({
         type: "broadcast",
         event: "leave",
         payload: { role: myRole },
-      }).catch(() => {});
+      }).catch(() => { });
 
       const result = await endInterviewFromRoom({
         interviewId,
@@ -1093,33 +1145,11 @@ export default function InterviewRoom({
   };
 
   const connection = statusMap[connectionState];
-
-  if (timeEnded) {
-    return (
-      <div className="flex min-h-dvh items-center justify-center bg-gradient-to-br from-[#F7F6FC] via-[#EFEBF9] to-[#E6E2F8] px-4 py-10">
-        <div className="mx-auto w-full max-w-md space-y-4 rounded-3xl border border-[#1E1B4B]/10 bg-white/95 p-8 text-center shadow-lg">
-          <div className="mx-auto flex justify-center">
-            <KayodLogo variant="badge" size="md" showWordmark={false} />
-          </div>
-          <h2 className="text-xl font-bold text-[#1E1B4B]">This interview session has ended</h2>
-          <p className="text-sm text-slate-600">
-            The scheduled interview window has closed. Thank you for participating.
-          </p>
-          <button
-            type="button"
-            onClick={() => router.replace(resolvedBackUrl)}
-            className="inline-flex items-center justify-center rounded-xl bg-[#1E1B4B] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#2a2666]"
-          >
-            {isSupervisorTechnical
-              ? "Back to Team Hub"
-              : isHR
-                ? "Back to Applicants"
-                : "Back to My Applications"}
-          </button>
-        </div>
-      </div>
-    );
-  }
+  const formatMmSs = (totalSec: number) => {
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  };
 
   if (connectionState === "failed" && deviceError) {
     return (
@@ -1150,9 +1180,59 @@ export default function InterviewRoom({
     );
   }
 
+  const effectiveRemoteFit: "contain" | "cover" =
+    remoteFitOverride !== "auto"
+      ? remoteFitOverride
+      : remoteOrientation && remoteOrientation !== viewportOrientation
+        ? "contain"
+        : "cover";
+
+  const handleRemoteVideoDimensions = (el: HTMLVideoElement | null) => {
+    if (!el || !el.videoWidth || !el.videoHeight) return;
+    setRemoteOrientation(el.videoHeight > el.videoWidth ? "portrait" : "landscape");
+  };
+
+  const handleLocalVideoDimensions = (el: HTMLVideoElement | null) => {
+    if (!el || !el.videoWidth || !el.videoHeight) return;
+    setLocalOrientation(el.videoHeight > el.videoWidth ? "portrait" : "landscape");
+  };
+
+  const toggleRemoteFit = () => {
+    setRemoteFitOverride((prev) => {
+      if (prev === "auto") {
+        return effectiveRemoteFit === "contain" ? "cover" : "contain";
+      }
+      return prev === "contain" ? "cover" : "contain";
+    });
+  };
+
+  const shouldMirrorLocalPip = localFacingMode === "user" && !isSharing;
+
   return (
-    <div className="fixed inset-0 z-50 h-dvh w-screen overflow-hidden bg-gradient-to-br from-[#F7F6FC] via-[#EFEBF9] to-[#E6E2F8] text-[#1E1B4B]">
-      {showEndingWarning && <div className="absolute left-1/2 top-4 z-40 -translate-x-1/2 rounded-full border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900 shadow-sm">Interview ends in less than 5 minutes</div>}
+    <div
+      className={`fixed inset-0 z-50 h-dvh w-screen overflow-hidden ${effectiveRemoteFit === "contain" && hasRemoteStream
+          ? "bg-slate-950 text-[#1E1B4B]"
+          : "bg-gradient-to-br from-[#F7F6FC] via-[#EFEBF9] to-[#E6E2F8] text-[#1E1B4B]"
+        }`}
+    >
+      {showEndingWarning && <div className="absolute left-1/2 top-4 z-40 -translate-x-1/2 rounded-full border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900 shadow-sm">Scheduled slot ends in less than 5 minutes (overtime stays open)</div>}
+      {isHR && upcomingNextInterview && !dismissedHeadsUp && (
+        <div className="absolute left-1/2 top-16 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-full border border-indigo-200 bg-white/95 px-4 py-2 text-xs font-semibold text-[#1E1B4B] shadow-md backdrop-blur-md">
+          <span>
+            Heads up: Next interview with {upcomingNextInterview.candidateName}{" "}
+            {new Date(upcomingNextInterview.scheduledAt).getTime() <= Date.now()
+              ? "is already due"
+              : `starts at ${new Date(upcomingNextInterview.scheduledAt).toLocaleTimeString("en-PH", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" })}`}
+          </span>
+          <button
+            type="button"
+            onClick={() => setDismissedHeadsUp(true)}
+            className="rounded-full px-2 py-0.5 text-[11px] font-bold text-slate-500 hover:bg-slate-100"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       {(connectionState === "disconnected" || connectionState === "failed") && (
         <div className="absolute left-1/2 top-4 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-full border border-rose-200 bg-white/95 px-4 py-2 text-xs font-semibold text-rose-800 shadow-lg backdrop-blur-md">
           <span className="truncate">
@@ -1199,7 +1279,10 @@ export default function InterviewRoom({
             ref={remoteVideoRef}
             autoPlay
             playsInline
-            className={`h-full w-full object-cover transition-opacity duration-200 ${hasRemoteStream ? "opacity-100" : "opacity-0"}`}
+            onLoadedMetadata={(e) => handleRemoteVideoDimensions(e.currentTarget)}
+            onResize={(e) => handleRemoteVideoDimensions(e.currentTarget)}
+            className={`h-full w-full scale-x-100 transition-opacity duration-200 ${effectiveRemoteFit === "contain" ? "bg-slate-950 object-contain" : "object-cover"
+              } ${hasRemoteStream ? "opacity-100" : "opacity-0"}`}
           />
         )}
 
@@ -1221,14 +1304,20 @@ export default function InterviewRoom({
           </div>
         )}
 
-        <div className="absolute right-4 top-4 sm:right-6 sm:top-6 z-20 h-36 w-28 overflow-hidden rounded-2xl border-2 border-white bg-[#EDE9F9] shadow-xl ring-1 ring-[#1E1B4B]/10 sm:h-52 sm:w-40">
+        <div
+          className={`absolute right-4 top-4 sm:right-6 sm:top-6 z-20 overflow-hidden rounded-2xl border-2 border-white bg-[#EDE9F9] shadow-xl ring-1 ring-[#1E1B4B]/10 ${localOrientation === "portrait"
+              ? "w-28 aspect-[3/4] sm:w-36"
+              : "w-40 aspect-video sm:w-56"
+            }`}
+        >
           <video
             ref={localVideoRef}
             autoPlay
             playsInline
             muted
-            className={`h-full w-full object-cover ${isCameraOff || !hasVideo ? "hidden" : ""}`}
-            style={{ transform: "scaleX(-1)" }}
+            onLoadedMetadata={(e) => handleLocalVideoDimensions(e.currentTarget)}
+            onResize={(e) => handleLocalVideoDimensions(e.currentTarget)}
+            className={`h-full w-full object-cover ${shouldMirrorLocalPip ? "-scale-x-100" : "scale-x-100"} ${isCameraOff || !hasVideo ? "hidden" : ""}`}
           />
           {(isCameraOff || !hasVideo) && (
             <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-[#EDE9F9] text-[#1E1B4B]/70">
@@ -1241,6 +1330,15 @@ export default function InterviewRoom({
         <div className="absolute left-4 top-4 sm:left-6 sm:top-6 z-20 flex items-center gap-2 rounded-full border border-[#1E1B4B]/10 bg-white/90 px-3.5 py-1.5 text-xs font-semibold text-[#1E1B4B] shadow-md backdrop-blur-xl">
           <span className={`h-2 w-2 rounded-full ${peerLeft ? "bg-amber-500" : connection.color} ${connectionState === "connecting" ? "animate-pulse" : ""}`} />
           <span>{peerLeft ? `${remotePeerLabel} left` : connection.label}</span>
+          {overtimeSeconds !== null ? (
+            <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+              Overtime +{formatMmSs(overtimeSeconds)}
+            </span>
+          ) : remainingSeconds !== null && remainingSeconds > 0 ? (
+            <span className="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+              {formatMmSs(remainingSeconds)}
+            </span>
+          ) : null}
           {isRemoteSharing && (
             <span className="ml-1 rounded-full bg-[#1E1B4B] px-2 py-0.5 text-[10px] font-bold text-white">
               Screen sharing
@@ -1275,6 +1373,8 @@ export default function InterviewRoom({
               jobTitle={jobTitle ?? undefined}
               placeholder="Add notes or dictate during the interview..."
               onAiMinutesGenerated={(minutes) => setAiMinutes(minutes)}
+              onConfirmComplete={() => void handleConfirmCompleteInterview()}
+              isConfirmingComplete={isCompletingInterview}
             />
 
             <div className="flex items-center gap-2">
@@ -1289,16 +1389,6 @@ export default function InterviewRoom({
                 </button>
               ))}
             </div>
-
-            <button
-              type="button"
-              disabled={isCompletingInterview}
-              onClick={() => void handleConfirmCompleteInterview()}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#1E1B4B] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#2a2666] disabled:opacity-50"
-            >
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              <span>{isCompletingInterview ? "Completing..." : "Confirm & Complete Interview"}</span>
-            </button>
           </div>
         )}
 
@@ -1309,22 +1399,20 @@ export default function InterviewRoom({
                 <button
                   type="button"
                   onClick={() => setDrawerTab("primary")}
-                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${
-                    drawerTab === "primary"
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${drawerTab === "primary"
                       ? "bg-[#1C1A4E] text-white"
                       : "text-slate-600 hover:text-slate-900"
-                  }`}
+                    }`}
                 >
                   1–5 Scorecard
                 </button>
                 <button
                   type="button"
                   onClick={() => setDrawerTab("ai_minutes")}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${
-                    drawerTab === "ai_minutes"
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${drawerTab === "ai_minutes"
                       ? "bg-[#1C1A4E] text-white"
                       : "text-slate-600 hover:text-slate-900"
-                  }`}
+                    }`}
                 >
                   <Sparkles className="h-3 w-3" />
                   <span>AI Minutes</span>
@@ -1359,8 +1447,8 @@ export default function InterviewRoom({
                             disabled={scorecardLocked}
                             onClick={() => setTechScores((prev) => ({ ...prev, [dim.key]: n }))}
                             className={`h-6 w-6 rounded-md text-[11px] font-bold transition-colors ${techScores[dim.key] === n
-                                ? "bg-[#1C1A4E] text-white"
-                                : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                              ? "bg-[#1C1A4E] text-white"
+                              : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                               } disabled:opacity-50`}
                           >
                             {n}
@@ -1379,8 +1467,8 @@ export default function InterviewRoom({
                       disabled={scorecardLocked}
                       onClick={() => setTechRecommendation(rec.value)}
                       className={`rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${techRecommendation === rec.value
-                          ? "border-[#1C1A4E] bg-[#1C1A4E] text-white"
-                          : "border-slate-200 bg-white text-slate-700"
+                        ? "border-[#1C1A4E] bg-[#1C1A4E] text-white"
+                        : "border-slate-200 bg-white text-slate-700"
                         } disabled:opacity-50`}
                     >
                       {rec.label}
@@ -1419,11 +1507,10 @@ export default function InterviewRoom({
                     type="button"
                     onClick={toggleSpeechCapture}
                     disabled={!speechSupported}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                      isListeningSpeech
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${isListeningSpeech
                         ? "border-rose-300 bg-rose-50 text-rose-700"
                         : "border-slate-200 bg-white text-[#1C1A4E] hover:bg-slate-50"
-                    } disabled:opacity-50`}
+                      } disabled:opacity-50`}
                   >
                     {isListeningSpeech ? (
                       <>
@@ -1556,6 +1643,19 @@ export default function InterviewRoom({
                 }`}
             >
               {isSharing ? <MonitorOff size={20} /> : <MonitorUp size={20} />}
+            </button>
+            <button
+              type="button"
+              onClick={toggleRemoteFit}
+              title={effectiveRemoteFit === "contain" ? "Fill screen (crop)" : "Fit entire video"}
+              aria-label={effectiveRemoteFit === "contain" ? "Switch to Fill" : "Switch to Fit"}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-2.5 text-xs font-semibold transition-all ${effectiveRemoteFit === "contain"
+                  ? "border-[#1E1B4B]/20 bg-[#ECEAF9] text-[#1E1B4B] hover:bg-indigo-100"
+                  : "border-slate-200/60 bg-slate-100/90 text-slate-800 hover:bg-slate-200"
+                }`}
+            >
+              {effectiveRemoteFit === "contain" ? <Expand size={16} /> : <Shrink size={16} />}
+              <span className="hidden sm:inline">{effectiveRemoteFit === "contain" ? "Fit" : "Fill"}</span>
             </button>
             <button
               type="button"
