@@ -26,7 +26,7 @@ export interface InterviewScheduleItem {
   selected_slot?: TimeSlot | null;
   scheduled_at?: string | null;
   duration_minutes?: number | null;
-  status: "proposed" | "scheduled" | "rescheduled" | "pending_selection" | "confirmed" | "reschedule_requested" | "completed" | "cancelled" | "superseded";
+  status: "proposed" | "scheduled" | "rescheduled" | "pending_selection" | "confirmed" | "in_progress" | "reschedule_requested" | "completed" | "cancelled" | "superseded";
   reschedule_reason?: string | null;
   meeting_link?: string | null;
   meeting_type?: "online" | "in_person" | "hybrid";
@@ -57,7 +57,11 @@ export function SlotBookingCard({ interview }: SlotBookingCardProps) {
     proposed_slots: interview.proposed_slots,
     scheduled_at: interview.scheduled_at,
   });
-  const isConfirmed = interview.status === "confirmed" || interview.status === "scheduled";
+  const isConfirmed =
+    interview.status === "confirmed" ||
+    interview.status === "scheduled" ||
+    interview.status === "in_progress";
+  const isInProgress = interview.status === "in_progress";
   const isRescheduleRequested = interview.status === "reschedule_requested" || interview.status === "rescheduled";
   const isCompleted = interview.status === "completed";
   const isCancelled = interview.status === "cancelled";
@@ -346,6 +350,11 @@ export function SlotBookingCard({ interview }: SlotBookingCardProps) {
       {/* Confirmed Slot Details & Video Join */}
       {isConfirmed && interview.selected_slot && (
         <div className="space-y-3 pt-2">
+          {isInProgress && (
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800">
+              <span>Awaiting HR Confirmation</span>
+            </div>
+          )}
           <div className="rounded-xl border border-purple-200 bg-purple-50 p-3 text-xs text-purple-900">
             <span className="font-bold">Scheduled Time: </span>
             {formatSlotTime(interview.selected_slot.start_time)} – {formatSlotEndTime(interview.selected_slot.end_time)} ({getSlotDuration(interview.selected_slot.start_time, interview.selected_slot.end_time)} mins)

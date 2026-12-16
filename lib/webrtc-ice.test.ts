@@ -55,13 +55,29 @@ describe("getRoomAccess", () => {
     expect(access.state).toBe("too_early");
   });
 
-  it("returns ended at or after end+15", () => {
+  it("keeps room open in overtime while unconfirmed (status !== completed/cancelled)", () => {
     const late = new Date("2026-11-18T11:15:00.000Z");
     const access = getRoomAccess(
-      { scheduled_at: scheduledAt, duration_minutes: 60, status: "scheduled", meeting_type: "online" },
+      { scheduled_at: scheduledAt, duration_minutes: 60, status: "in_progress", meeting_type: "online" },
       late
     );
-    expect(access.state).toBe("ended");
+    expect(access.state).toBe("open");
+  });
+
+  it("returns closed when interview is completed or cancelled", () => {
+    const inside = new Date("2026-11-18T10:05:00.000Z");
+    expect(
+      getRoomAccess(
+        { scheduled_at: scheduledAt, duration_minutes: 60, status: "completed", meeting_type: "online" },
+        inside
+      ).state
+    ).toBe("closed");
+    expect(
+      getRoomAccess(
+        { scheduled_at: scheduledAt, duration_minutes: 60, status: "cancelled", meeting_type: "online" },
+        inside
+      ).state
+    ).toBe("closed");
   });
 
   it("blocks in_person interviews", () => {

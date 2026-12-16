@@ -124,11 +124,13 @@ export function HRInterviewClientView({
     if (["superseded", "completed", "cancelled", "no_show"].includes(statusKey)) {
       return true;
     }
+    if (statusKey === "in_progress") {
+      return false;
+    }
     if (isProposalExpired({ ...item, proposed_slots: Array.isArray(item.proposed_slots) ? item.proposed_slots : null })) {
       return true;
     }
-    const access = getRoomAccess(item);
-    return access.state === "ended";
+    return false;
   };
   function handleScopeChange(nextScope: "mine" | "all") {
     setScope(nextScope);
@@ -359,7 +361,7 @@ export function HRInterviewClientView({
                         <p className="mt-1 text-xs text-slate-500">Launch the Kayod video room when the candidate is ready to join.</p>
                         <a href={roomPath} className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#1E1B4B] px-5 py-2.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-indigo-900">
                           <Video className="h-3.5 w-3.5" />
-                          <span>Join interview room</span>
+                          <span>{selected.status === "in_progress" ? "Join / Re-enter Room" : "Join interview room"}</span>
                         </a>
                       </>
                     );
@@ -398,9 +400,17 @@ export function HRInterviewClientView({
                   candidateName={selected.candidateName}
                   jobTitle={selected.jobTitle}
                   placeholder="Type or dictate structured interview notes..."
+                  onConfirmComplete={
+                    selected.status !== "completed"
+                      ? () => {
+                          setCompletionNotes(notes);
+                          setIsCompleteOpen(true);
+                        }
+                      : undefined
+                  }
                 />
               </div>
-              <div className="mt-4 flex justify-end gap-2"><button type="button" disabled={isPending} onClick={() => updateStatus("rejected")} className="rounded-xl border border-rose-200 bg-rose-50 px-5 py-2 text-sm font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50">Reject</button>{selected.status !== "completed" && <button type="button" onClick={() => { setCompletionNotes(notes); setIsCompleteOpen(true); }} className="rounded-xl border border-indigo-200 bg-[#EDE9F9] px-5 py-2 text-sm font-bold text-[#1E1B4B] hover:bg-indigo-100">Complete Interview</button>}</div>
+              <div className="mt-4 flex justify-end gap-2"><button type="button" disabled={isPending} onClick={() => updateStatus("rejected")} className="rounded-xl border border-rose-200 bg-rose-50 px-5 py-2 text-sm font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50">Reject</button>{selected.status !== "completed" && <button type="button" onClick={() => { setCompletionNotes(notes); setIsCompleteOpen(true); }} className="rounded-xl border border-indigo-200 bg-[#EDE9F9] px-5 py-2 text-sm font-bold text-[#1E1B4B] hover:bg-indigo-100">Confirm Interview Completed</button>}</div>
             </div> : <div className="flex items-center justify-center py-16 text-sm text-slate-500">Select an interview from the agenda.</div>}
           </WorkspaceCard>
 

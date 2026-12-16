@@ -61,6 +61,8 @@ export function isProposalExpired(
   if (!schedule) return false;
 
   const statusKey = String(schedule.status ?? "").trim().toLowerCase();
+  // Active in-progress interviews must never be treated as expired/past-due
+  if (statusKey === "in_progress") return false;
   const negKey = String(
     schedule.negotiation_status ?? schedule.negotiationStatus ?? ""
   )
@@ -124,6 +126,8 @@ export function isPastConfirmedInterview(
   if (!schedule) return false;
 
   const statusKey = String(schedule.status ?? "").trim().toLowerCase();
+  // Active in-progress interviews must never be treated as expired/past-due
+  if (statusKey === "in_progress") return false;
   const negKey = String(
     schedule.negotiation_status ?? schedule.negotiationStatus ?? ""
   )

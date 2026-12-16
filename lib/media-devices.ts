@@ -11,6 +11,7 @@ export interface MediaDeviceError {
 export interface MediaStreamOptions {
   preferVideo?: boolean;
   preferAudio?: boolean;
+  facingMode?: "user" | "environment";
 }
 
 /**
@@ -20,11 +21,14 @@ export interface MediaStreamOptions {
 export async function acquireMediaStream(
   options: MediaStreamOptions = { preferVideo: true, preferAudio: true }
 ): Promise<{ stream: MediaStream; hasVideo: boolean; hasAudio: boolean } | null> {
+  const facingMode = options.facingMode ?? "user";
+
   // Try with both video and audio
   if (options.preferVideo && options.preferAudio) {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
+          facingMode,
           width: { ideal: 1280 },
           height: { ideal: 720 },
         },
@@ -71,6 +75,7 @@ export async function acquireMediaStream(
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
+          facingMode,
           width: { ideal: 1280 },
           height: { ideal: 720 },
         },

@@ -31,6 +31,7 @@ export type MeetingType = "online" | "in_person" | "hybrid";
 export type InterviewStatus =
   | "scheduled"
   | "confirmed"
+  | "in_progress"
   | "completed"
   | "cancelled"
   | "rescheduled"

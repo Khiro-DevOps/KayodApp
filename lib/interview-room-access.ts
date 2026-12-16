@@ -29,11 +29,17 @@ export function getRoomAccess(interview: InterviewRoomSchedule, now = new Date()
     startsAt.getTime() + (interview.duration_minutes ?? DEFAULT_DURATION_MINUTES) * 60_000 + END_GRACE_MINUTES * 60_000,
   );
 
-  if (["completed", "cancelled", "no_show"].includes(interview.status ?? "") || interview.meeting_type !== "online") {
+  if (
+    ["completed", "cancelled", "no_show", "superseded"].includes(interview.status ?? "") ||
+    interview.meeting_type !== "online"
+  ) {
     return { state: "closed", opensAt, closesAt };
   }
-  if (now < opensAt) return { state: "too_early", opensAt, closesAt };
-  if (now >= closesAt) return { state: "ended", opensAt, closesAt };
+  if (now < opensAt && interview.status !== "in_progress") {
+    return { state: "too_early", opensAt, closesAt };
+  }
+  // Keep room open & re-enterable both within scheduled duration AND in overtime
+  // until HR explicitly confirms completion (status === 'completed') or cancels.
   return { state: "open", opensAt, closesAt };
 }
 

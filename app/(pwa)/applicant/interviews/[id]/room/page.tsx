@@ -4,7 +4,6 @@ import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import InterviewRoom from "@/app/(dashboard)/hr/interviews/[id]/room/interview-room";
 import { formatPht, getRoomAccess } from "@/lib/interview-room-access";
-import { isPastConfirmedInterview } from "@/lib/interview-guardrails";
 
 function RoomUnavailable({ message }: { message: string }) {
   return (
@@ -38,10 +37,10 @@ export default async function ApplicantInterviewRoomPage({ params }: { params: P
 
   if (!schedule) return <RoomUnavailable message="This interview does not exist or is not assigned to your account." />;
   if (schedule.meeting_type === "in_person") redirect("/applicant/interviews");
-  if (["completed", "cancelled", "no_show"].includes(schedule.status) || isPastConfirmedInterview(schedule)) {
+  if (["completed", "cancelled", "no_show", "superseded"].includes(schedule.status)) {
     return <RoomUnavailable message="This interview session has ended." />;
   }
-  if (!["scheduled", "confirmed", "rescheduled"].includes(schedule.status)) return <RoomUnavailable message="This interview is not currently scheduled." />;
+  if (!["scheduled", "confirmed", "rescheduled", "in_progress"].includes(schedule.status)) return <RoomUnavailable message="This interview is not currently scheduled." />;
   if (!schedule.scheduled_at) return <RoomUnavailable message="The interview time has not been confirmed yet." />;
 
   const access = getRoomAccess(schedule);
@@ -81,6 +80,12 @@ export default async function ApplicantInterviewRoomPage({ params }: { params: P
     }
   }
 
+  const scheduledEndAt = schedule.scheduled_at
+    ? new Date(
+        new Date(schedule.scheduled_at).getTime() + (schedule.duration_minutes ?? 45) * 60_000
+      ).toISOString()
+    : null;
+
   return (
     <InterviewRoom
       roomId={schedule.room_name ?? schedule.id}
@@ -91,6 +96,7 @@ export default async function ApplicantInterviewRoomPage({ params }: { params: P
       remotePeerPosition={remotePeerPosition}
       isHR={false}
       closesAt={access.closesAt?.toISOString() ?? null}
+      scheduledEndAt={scheduledEndAt}
     />
   );
 }

@@ -46,6 +46,67 @@ function getAdminClient() {
   });
 }
 
+async function cleanupInterviewStateForApplication(
+  admin: NonNullable<ReturnType<typeof getAdminClient>>,
+  applicationId: string,
+  options: { scope: "all" | "technical_only" }
+): Promise<number> {
+  let query = admin
+    .from("interview_schedules")
+    .select("id")
+    .eq("application_id", applicationId);
+
+  if (options.scope === "technical_only") {
+    query = query.eq("interview_type", "technical_interview");
+  }
+
+  const { data: schedules } = await query;
+  const scheduleIds = (schedules ?? []).map((s) => s.id).filter(Boolean);
+
+  if (scheduleIds.length > 0) {
+    try {
+      await admin
+        .from("interview_proposals")
+        .delete()
+        .in("interview_schedule_id", scheduleIds);
+    } catch {
+      // Non-blocking if table/FK differs
+    }
+
+    try {
+      await admin
+        .from("technical_scorecards")
+        .delete()
+        .in("interview_schedule_id", scheduleIds);
+    } catch {
+      // Non-blocking
+    }
+  }
+
+  if (options.scope === "all") {
+    try {
+      await admin
+        .from("technical_scorecards")
+        .delete()
+        .eq("application_id", applicationId);
+    } catch {
+      // Non-blocking
+    }
+  }
+
+  let deleteQuery = admin
+    .from("interview_schedules")
+    .delete()
+    .eq("application_id", applicationId);
+
+  if (options.scope === "technical_only") {
+    deleteQuery = deleteQuery.eq("interview_type", "technical_interview");
+  }
+
+  await deleteQuery;
+  return scheduleIds.length;
+}
+
 export async function POST(request: NextRequest) {
   const guard = await devRouteGuard();
   if (guard) return guard;
@@ -281,14 +342,49 @@ export async function POST(request: NextRequest) {
 
   if (
     body.action !== "update_stage" &&
-    body.action !== "set_technical_interview_stage"
+    body.action !== "set_technical_interview_stage" &&
+    body.action !== "reset_interview_state"
   ) {
     return jsonError(
-      "This endpoint only supports update_stage, set_technical_interview_stage, reset_employee_active, and simulate_offboarding_lwd actions."
+      "This endpoint only supports update_stage, set_technical_interview_stage, reset_interview_state, reset_employee_active, and simulate_offboarding_lwd actions."
     );
   }
 
   const applicationId = body.applicationId?.trim();
+
+  if (body.action === "reset_interview_state") {
+    if (!applicationId) {
+      return jsonError("applicationId is required.");
+    }
+    const { data: existing, error: fetchErr } = await admin
+      .from("job_applications")
+      .select("id, status")
+      .eq("id", applicationId)
+      .maybeSingle();
+
+    if (fetchErr) return jsonError(fetchErr.message, 500);
+    if (!existing) return jsonError(`No application was found with ID ${applicationId}.`, 404);
+
+    const deletedCount = await cleanupInterviewStateForApplication(admin, applicationId, {
+      scope: "all",
+    });
+
+    if (["interview_scheduled", "interviewed"].includes(String(existing.status ?? "").toLowerCase())) {
+      await admin
+        .from("job_applications")
+        .update({
+          status: "hr_interview",
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", applicationId);
+    }
+
+    return jsonSuccess(
+      `Cleared ${deletedCount} interview schedule(s) and proposals for application ${applicationId}.`,
+      { applicationId, deletedCount }
+    );
+  }
+
   const stage =
     body.action === "set_technical_interview_stage"
       ? "technical_interview"
@@ -383,6 +479,9 @@ export async function POST(request: NextRequest) {
   const updatePayload: {
     status: Stage;
     contract_offer_id?: null;
+    rejection_reason?: null;
+    doc_deadline?: null;
+    doc_submission_note?: null;
     updated_at?: string;
   } = {
     status: stage,
@@ -391,6 +490,23 @@ export async function POST(request: NextRequest) {
 
   if (shouldResetOfferChain || (wasHired && isPreHireStage)) {
     updatePayload.contract_offer_id = null;
+  }
+
+  const isRollbackToEarlyStage = [
+    "new_screening",
+    "new",
+    "applied",
+    "draft",
+    "submitted",
+    "screening",
+    "under_review",
+    "shortlisted",
+  ].includes(normalizedTargetStage);
+
+  if (isRollbackToEarlyStage) {
+    updatePayload.rejection_reason = null;
+    updatePayload.doc_deadline = null;
+    updatePayload.doc_submission_note = null;
   }
 
   const { data, error } = await admin
@@ -440,27 +556,14 @@ export async function POST(request: NextRequest) {
     "interviewed",
   ].includes(normalizedTargetStage);
 
-  if (body.action === "update_stage" && isRollbackBeforeTechnical) {
-    await admin
-      .from("interview_schedules")
-      .update({
-        status: "superseded",
-        updated_at: nowIso,
-      })
-      .eq("application_id", applicationId)
-      .eq("interview_type", "technical_interview")
-      .in("status", [
-        "awaiting_panelist_schedule",
-        "pending_applicant",
-        "counter_proposed_by_applicant",
-        "proposed",
-        "pending_selection",
-        "scheduled",
-        "confirmed",
-        "rescheduled",
-        "escalation_required",
-        "reschedule_requested",
-      ]);
+  if (body.action === "update_stage" && isRollbackToEarlyStage) {
+    await cleanupInterviewStateForApplication(admin, applicationId, {
+      scope: "all",
+    });
+  } else if (body.action === "update_stage" && isRollbackBeforeTechnical) {
+    await cleanupInterviewStateForApplication(admin, applicationId, {
+      scope: "technical_only",
+    });
   }
 
   if (body.action === "set_technical_interview_stage") {

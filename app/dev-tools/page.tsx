@@ -219,6 +219,48 @@ export default function DevToolsPage() {
     postStatus(canonical, nextStage.key);
   };
 
+  const handleResetInterviewState = () => {
+    clearMessages();
+
+    if (!isValidUuid) {
+      const message = "Enter a valid application UUID first.";
+      setErrorMsg(message);
+      toast.error(message);
+      return;
+    }
+
+    startTransition(async () => {
+      try {
+        const response = await fetch("/dev/control", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "reset_interview_state",
+            applicationId: trimmedAppId,
+          }),
+        });
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+          const message = result.error ?? "Failed to reset interview state.";
+          setErrorMsg(message);
+          toast.error(message);
+          return;
+        }
+
+        const message = result.message ?? "Interview state reset.";
+        setSuccessMsg(message);
+        toast.success(message);
+        void loadUserApplications(email);
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : "Failed to reset interview state.";
+        setErrorMsg(message);
+        toast.error(message);
+      }
+    });
+  };
+
   const handleResetOfferTest = () => {
     clearMessages();
 
@@ -418,6 +460,14 @@ export default function DevToolsPage() {
           </div>
 
           <div className="mt-5 flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              disabled={controlsDisabled}
+              onClick={handleResetInterviewState}
+              className="rounded-lg border border-sky-500/40 bg-sky-950/60 px-4 py-2 text-xs font-semibold text-sky-200 transition hover:bg-sky-900/70 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Reset Interview State
+            </button>
             <button
               type="button"
               disabled={isPending}
