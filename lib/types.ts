@@ -156,6 +156,7 @@ export interface Resume {
   generated_content: Record<string, unknown>;
   content_text: string | null;
   pdf_url: string | null;
+  file_path?: string | null;
   title: string | null;
   is_primary: boolean;
   gemini_model: string | null;

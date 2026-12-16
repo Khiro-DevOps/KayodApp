@@ -18,6 +18,7 @@ export interface StructuredResumeEducation {
 export interface StructuredResumeSections {
   professionalSummary: string;
   experience: StructuredResumeExperience[];
+  projects?: StructuredResumeExperience[];
   education: StructuredResumeEducation[];
   skills: string[];
   certifications: string[];
@@ -26,6 +27,7 @@ export interface StructuredResumeSections {
 export type ResumeSectionKey =
   | "summary"
   | "experience"
+  | "projects"
   | "skills"
   | "certifications"
   | "education";
@@ -38,6 +40,10 @@ const SECTION_HEADER_PATTERNS: Array<{ key: ResumeSectionKey; regex: RegExp }> =
   {
     key: "experience",
     regex: /^(?:work\s+experiences?|professional\s+experiences?|relevant\s+experiences?|employment\s+history|career\s+history|experiences?|work\s+history)$/i,
+  },
+  {
+    key: "projects",
+    regex: /^(?:projects?|academic\s+projects?|personal\s+projects?|key\s+projects?|capstone(?:\s+projects?)?|hackathons?(?:\s+&\s+competitions)?)$/i,
   },
   {
     key: "skills",
@@ -366,6 +372,7 @@ export function parseResumeSections(contentText: string): StructuredResumeSectio
   const buckets: Record<ResumeSectionKey, string[]> = {
     summary: [],
     experience: [],
+    projects: [],
     skills: [],
     certifications: [],
     education: [],
@@ -395,9 +402,12 @@ export function parseResumeSections(contentText: string): StructuredResumeSectio
     .replace(/\s{2,}/g, " ")
     .trim();
 
+  const projects = parseExperienceLines(buckets.projects);
+
   return {
     professionalSummary,
     experience: parseExperienceLines(buckets.experience),
+    ...(projects.length > 0 ? { projects } : {}),
     education: parseEducationLines(buckets.education),
     skills: parseSkillsLines(buckets.skills),
     certifications: parseCertificationsLines(buckets.certifications),
@@ -408,6 +418,7 @@ export function countPopulatedSections(sections: StructuredResumeSections): numb
   let count = 0;
   if (sections.professionalSummary.trim().length > 0) count++;
   if (sections.experience.length > 0) count++;
+  if ((sections.projects?.length ?? 0) > 0) count++;
   if (sections.education.length > 0) count++;
   if (sections.skills.length > 0) count++;
   if (sections.certifications.length > 0) count++;
@@ -438,6 +449,18 @@ export function stripPiiFromStructuredSections(
         .map((b) => stripPiiFromText(b, knownPii))
         .filter(Boolean),
     })),
+    ...(sections.projects && sections.projects.length > 0
+      ? {
+          projects: sections.projects.map((proj) => ({
+            title: stripPiiFromText(proj.title, knownPii),
+            company: stripPiiFromText(proj.company, knownPii),
+            dateRange: stripPiiFromText(proj.dateRange, knownPii),
+            bullets: proj.bullets
+              .map((b) => stripPiiFromText(b, knownPii))
+              .filter(Boolean),
+          })),
+        }
+      : {}),
     education: sections.education.map((edu) => ({
       degree: stripPiiFromText(edu.degree, knownPii),
       institution: stripPiiFromText(edu.institution, knownPii),

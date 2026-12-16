@@ -325,13 +325,53 @@ export async function POST(request: Request) {
     allowAiRepair: true,
   });
 
+  const { data: applicantProfile } = await supabase
+    .from("profiles")
+    .select("first_name, last_name, email, phone, city, address")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  const pickNonRedacted = (val: unknown): string => {
+    if (typeof val !== "string") return "";
+    const trimmed = val.trim();
+    return trimmed && !/\[REDACTED_[A-Z_]+\]/.test(trimmed) ? trimmed : "";
+  };
+  const profileFullName = [applicantProfile?.first_name, applicantProfile?.last_name]
+    .filter((p): p is string => typeof p === "string" && p.trim().length > 0)
+    .join(" ")
+    .trim();
+  const rawEmailMatch = extractedRawText.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0] ?? "";
+  const rawPhoneMatch = extractedRawText.match(/(?:\+?63|0)\s*9\d{2}[\s.-]?\d{3}[\s.-]?\d{4}/)?.[0] ?? "";
+
+  const resolvedFullName =
+    pickNonRedacted(extracted.name) ||
+    pickNonRedacted(profileFullName) ||
+    deriveFallbackFirstName(user.email);
+  const resolvedLocation =
+    pickNonRedacted(extracted.contact.location) ||
+    pickNonRedacted(applicantProfile?.city) ||
+    pickNonRedacted(applicantProfile?.address) ||
+    "";
+  const resolvedEmail =
+    pickNonRedacted(extracted.contact.email) ||
+    pickNonRedacted(applicantProfile?.email) ||
+    pickNonRedacted(rawEmailMatch) ||
+    user.email ||
+    "";
+  const resolvedPhone =
+    pickNonRedacted(extracted.contact.phone) ||
+    pickNonRedacted(applicantProfile?.phone) ||
+    pickNonRedacted(rawPhoneMatch) ||
+    "";
+
   const signatureData = buildKayodSignatureDataFromOutput({
-    fullName: extracted.name || deriveFallbackFirstName(user.email),
+    fullName: resolvedFullName,
     credentialTitle: enhancedData.credentialTitle ?? null,
-    location: extracted.contact.location || "",
-    email: extracted.contact.email || user.email || "",
-    phone: extracted.contact.phone || "",
+    location: resolvedLocation,
+    email: resolvedEmail,
+    phone: resolvedPhone,
     output: enhancedData,
+    projects: enhancedData.projects,
   });
 
   const resumeHTML = generateKayodSignatureHtml(signatureData);

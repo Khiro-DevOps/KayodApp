@@ -275,6 +275,7 @@ export interface ResumeOutput {
   credentialTitle?: string | null;
   professionalSummary: string;
   experience: ExperienceEntry[];
+  projects?: ExperienceEntry[];
   education: EducationEntry[];
   academicAchievements?: string[];
   skills: string[];
@@ -353,6 +354,8 @@ action verbs, and executive structure from strictly user-supplied candidate mate
    in "missingSkills" and "skillGaps".
 5. For students / fresh graduates, preserve their OJT/Internship, Thesis/Capstone Project, and
    Academic Achievements accurately without upgrading them into fabricated full-time roles.
+6. Keep Capstone, Academic, and Hackathon projects in the separate "projects" array rather than
+   merging them into "experience" (WORK EXPERIENCES) when formal employment is empty.
 
 ## Formatting rules
 ### Professional Summary
@@ -385,6 +388,14 @@ Schema:
   "credentialTitle": string | null,
   "professionalSummary": string,
   "experience": [
+    {
+      "title": string,
+      "company": string,
+      "dateRange": string,
+      "bullets": string[]
+    }
+  ],
+  "projects": [
     {
       "title": string,
       "company": string,
@@ -723,6 +734,25 @@ function validateResumeOutput(raw: unknown): ResumeOutput {
     }
   }
 
+  const projects: ExperienceEntry[] = [];
+  if (Array.isArray(r.projects)) {
+    for (const entry of r.projects as unknown[]) {
+      if (!entry || typeof entry !== "object") continue;
+      const e = entry as Record<string, unknown>;
+      const bullets = Array.isArray(e.bullets)
+        ? (e.bullets as unknown[]).filter(
+            (b): b is string => typeof b === "string" && b.trim() !== ""
+          )
+        : [];
+      projects.push({
+        title: typeof e.title === "string" ? e.title.trim() : "Project",
+        company: typeof e.company === "string" ? e.company.trim() : "",
+        dateRange: typeof e.dateRange === "string" ? e.dateRange.trim() : "",
+        bullets,
+      });
+    }
+  }
+
   const education: EducationEntry[] = [];
   if (Array.isArray(r.education)) {
     for (const entry of r.education as unknown[]) {
@@ -748,6 +778,7 @@ function validateResumeOutput(raw: unknown): ResumeOutput {
         : null,
     professionalSummary: requireString("professionalSummary"),
     experience,
+    ...(projects.length > 0 ? { projects } : {}),
     education,
     academicAchievements: requireStringArray("academicAchievements"),
     skills: requireStringArray("skills"),
@@ -1390,10 +1421,18 @@ Please return a concise HTML fragment (no full document) suitable for inclusion 
 
 // ─── TAILORING PASS ───────────────────────────────────────────────────────────
 
+export interface ApplicantContactInfo {
+  fullName?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  location?: string | null;
+}
+
 export interface TailorResumeOptions {
   targetSeniorityTier?: SeniorityTier | null;
   sourceSkills?: string[];
   sourceParsedJson?: Partial<StructuredResumeSections> | null;
+  contact?: ApplicantContactInfo | null;
 }
 
 export interface TailoredResumeResult {
@@ -1401,6 +1440,37 @@ export interface TailoredResumeResult {
   keywords: string[];
   missingSkills: string[];
   mergedSkills: string[];
+}
+
+export function rehydrateTailoredContactInfo(
+  text: string,
+  contact?: ApplicantContactInfo | null
+): string {
+  if (!text) return "";
+  const fullName = contact?.fullName?.trim() || "";
+  const email = contact?.email?.trim() || "";
+  const phone = contact?.phone?.trim() || "";
+  const location = contact?.location?.trim() || "";
+
+  return text
+    .replace(/\[REDACTED_NAME\]/g, fullName)
+    .replace(/\[REDACTED_EMAIL\]/g, email)
+    .replace(/\[REDACTED_PHONE\]/g, phone)
+    .replace(/\[REDACTED_ADDRESS\]/g, location)
+    .replace(/\[REDACTED_PROFILE_URL\]/g, "")
+    .replace(/\[REDACTED_GOV_ID\]/g, "")
+    .split("\n")
+    .map((line) =>
+      line
+        .replace(/\s*\|\s*\|\s*/g, " | ")
+        .replace(/^\s*\|\s*/, "")
+        .replace(/\s*\|\s*$/, "")
+        .replace(/[ \t]{2,}/g, " ")
+        .trimEnd()
+    )
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 function injectMergedSkillsIntoResumeText(
@@ -1450,6 +1520,7 @@ export function postProcessTailoredResume(input: {
   llmSkills?: string[];
   sourceSkills?: string[];
   sourceParsedJson?: Partial<StructuredResumeSections> | null;
+  contact?: ApplicantContactInfo | null;
 }): TailoredResumeResult {
   const sourceParsed =
     input.sourceParsedJson ?? parseResumeSections(input.sourceResumeText);
@@ -1471,9 +1542,13 @@ export function postProcessTailoredResume(input: {
     manualFields: sourceParsed as Record<string, unknown>,
   });
 
-  const normalizedTailoredText = injectMergedSkillsIntoResumeText(
+  const withMergedSkills = injectMergedSkillsIntoResumeText(
     input.tailoredResumeText.trim(),
     mergedSkills
+  );
+  const normalizedTailoredText = rehydrateTailoredContactInfo(
+    withMergedSkills,
+    input.contact
   );
 
   return {
@@ -1506,6 +1581,7 @@ to align with the job description — WITHOUT inventing any facts.
 
 GROUNDED ALIGNMENT & SENIORITY CALIBRATION:
 - Map grounded skill/tool equivalents to canonical JD terms when supported by the resume (e.g., "Postgres" → "PostgreSQL", "JS" → "JavaScript", "TS" → "TypeScript", "Node" → "Node.js", "K8s" → "Kubernetes", "ReactJS" → "React") while retaining ALL verified source skills.
+- Keep PROJECTS, CAPSTONE, and HACKATHON entries under a separate "PROJECTS" section heading — NEVER merge undated capstone or hackathon projects into "WORK EXPERIENCES" when formal work experience is empty.
 - ${seniorityGuidance}
 
 STRICT ANTI-HALLUCINATION CONSTRAINTS:
@@ -1550,6 +1626,7 @@ ${wrapUntrustedAiData("job_description", sanitizedJd)}
       tailoredResumeText: raw,
       sourceSkills: options.sourceSkills,
       sourceParsedJson: options.sourceParsedJson,
+      contact: options.contact,
     });
   }
 
@@ -1561,6 +1638,7 @@ ${wrapUntrustedAiData("job_description", sanitizedJd)}
     llmSkills: parsed.skills,
     sourceSkills: options.sourceSkills,
     sourceParsedJson: options.sourceParsedJson,
+    contact: options.contact,
   });
 }
 

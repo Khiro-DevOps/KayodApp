@@ -1,7 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
+import { getResumeBucketName } from "@/lib/supabase/storage";
 import { NextResponse } from "next/server";
-import { tailorResume } from "@/lib/gemini";
-import { consumeAiResumeGeneration, getAiResumeQuota } from "@/lib/resume-quota";
+import { tailorResume, type ApplicantContactInfo } from "@/lib/gemini";
+import { consumeAiResumeGeneration } from "@/lib/resume-quota";
 import { invalidateStaleMatchScores } from "@/lib/matching-cache";
 import {
   buildResumeEmbeddingText,
@@ -13,6 +14,76 @@ import {
   normalizeJobSeniorityTier,
 } from "@/lib/match-scoring";
 import { parseResumeSections } from "@/lib/matching/resume-structure";
+import {
+  buildKayodSignatureDataFromOutput,
+  generateKayodSignatureHtml,
+  generateKayodSignaturePdf,
+} from "@/lib/kayod-resume-pdf";
+
+function pickNonRedacted(val: unknown): string {
+  if (typeof val !== "string") return "";
+  const trimmed = val.trim();
+  if (!trimmed || /\[REDACTED_[A-Z_]+\]/.test(trimmed)) return "";
+  return trimmed;
+}
+
+function resolveApplicantContact(params: {
+  profile: {
+    first_name?: string | null;
+    last_name?: string | null;
+    email?: string | null;
+    phone?: string | null;
+    city?: string | null;
+    address?: string | null;
+  } | null;
+  userEmail?: string | null;
+  inputData?: Record<string, unknown> | null;
+  contentText?: string | null;
+}): Required<{ [K in keyof ApplicantContactInfo]: string }> {
+  const inp = params.inputData ?? {};
+  const pi = (inp.personal_info ?? {}) as Record<string, unknown>;
+  const ext = (inp.extracted_raw ?? {}) as Record<string, unknown>;
+  const extContact = (ext.contact ?? {}) as Record<string, unknown>;
+
+  const profileName = [params.profile?.first_name, params.profile?.last_name]
+    .filter((p): p is string => typeof p === "string" && p.trim().length > 0)
+    .join(" ")
+    .trim();
+
+  const rawText = params.contentText ?? "";
+  const emailFromText =
+    rawText.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0] ?? "";
+  const phoneFromText =
+    rawText.match(/(?:\+?63|0)\s*9\d{2}[\s.-]?\d{3}[\s.-]?\d{4}/)?.[0] ?? "";
+
+  return {
+    fullName:
+      pickNonRedacted(profileName) ||
+      pickNonRedacted(pi.full_name) ||
+      pickNonRedacted(pi.fullName) ||
+      pickNonRedacted(ext.name) ||
+      "Applicant",
+    email:
+      pickNonRedacted(params.profile?.email) ||
+      pickNonRedacted(pi.email) ||
+      pickNonRedacted(extContact.email) ||
+      pickNonRedacted(emailFromText) ||
+      pickNonRedacted(params.userEmail) ||
+      "",
+    phone:
+      pickNonRedacted(params.profile?.phone) ||
+      pickNonRedacted(pi.phone) ||
+      pickNonRedacted(extContact.phone) ||
+      pickNonRedacted(phoneFromText) ||
+      "",
+    location:
+      pickNonRedacted(params.profile?.city) ||
+      pickNonRedacted(params.profile?.address) ||
+      pickNonRedacted(pi.location) ||
+      pickNonRedacted(extContact.location) ||
+      "",
+  };
+}
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -25,10 +96,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  // Verify job seeker role
+  // Verify job seeker role & load real contact info for PII re-hydration
   const { data: profile } = await supabase
     .from("profiles")
-    .select("role")
+    .select("role, first_name, last_name, email, phone, city, address")
     .eq("id", user.id)
     .single();
 
@@ -123,10 +194,18 @@ export async function POST(request: Request) {
   }
 
   try {
+    const resumeInputData = (resume.input_data as Record<string, unknown> | null) ?? null;
+    const contact = resolveApplicantContact({
+      profile,
+      userEmail: user.email,
+      inputData: resumeInputData,
+      contentText: resume.content_text,
+    });
+
     const sourceParsedJson = parseResumeSections(resume.content_text);
     const sourceSkills = extractResumeSkillsList({
       content_text: resume.content_text,
-      input_data: (resume.input_data as Record<string, unknown> | null) ?? null,
+      input_data: resumeInputData,
       generated_content: (resume.generated_content as Record<string, unknown> | null) ?? null,
     });
     const targetSeniorityTier = normalizeJobSeniorityTier(
@@ -141,8 +220,65 @@ export async function POST(request: Request) {
         targetSeniorityTier,
         sourceSkills,
         sourceParsedJson,
+        contact,
       }
     );
+
+    const tailoredParsed = parseResumeSections(tailoredResume);
+    const finalSkills = mergedSkills.length > 0 ? mergedSkills : tailoredParsed.skills;
+    const finalAiSections = {
+      ...tailoredParsed,
+      skills: finalSkills,
+    };
+
+    const signatureData = buildKayodSignatureDataFromOutput({
+      fullName: contact.fullName,
+      credentialTitle:
+        typeof resumeInputData?.credentialTitle === "string"
+          ? resumeInputData.credentialTitle
+          : null,
+      location: contact.location,
+      email: contact.email,
+      phone: contact.phone,
+      output: {
+        professionalSummary: tailoredParsed.professionalSummary,
+        experience: tailoredParsed.experience,
+        projects: tailoredParsed.projects,
+        education: tailoredParsed.education,
+        skills: finalSkills,
+        certifications: tailoredParsed.certifications,
+        atsScore: null,
+        matchedKeywords: keywords,
+      },
+    });
+
+    const resumeHTML = generateKayodSignatureHtml(signatureData);
+    const pdfBytes = await generateKayodSignaturePdf(signatureData);
+
+    const resumeBucketName = getResumeBucketName();
+    const safeTitle = (resume.title || "tailored-resume")
+      .replace(/[^a-zA-Z0-9._-]+/g, "_")
+      .slice(0, 80);
+    const storagePath = `${user.id}/${Date.now()}_${safeTitle}_tailored.pdf`;
+
+    let publicUrl: string | null = null;
+    let uploadedPath: string | null = null;
+    const { data: uploadData, error: uploadError } = await supabase.storage
+      .from(resumeBucketName)
+      .upload(storagePath, pdfBytes, { contentType: "application/pdf", upsert: false });
+
+    if (!uploadError && uploadData?.path) {
+      uploadedPath = uploadData.path;
+      publicUrl = supabase.storage.from(resumeBucketName).getPublicUrl(uploadData.path).data.publicUrl;
+    }
+
+    const generatedContentPayload = {
+      template: "kayod-signature",
+      html: resumeHTML,
+      ai_sections: finalAiSections,
+      keywords,
+      missingSkills,
+    };
 
     // Determine the next version number for this resume
     const { data: lastVersion, error: versionError } = await supabase
@@ -171,7 +307,7 @@ export async function POST(request: Request) {
         change_source: "tailor",
         job_listing_id,
         content_text: tailoredResume,
-        generated_content: { keywords, missingSkills },
+        generated_content: generatedContentPayload,
         created_by: user.id,
       })
       .select()
@@ -184,31 +320,27 @@ export async function POST(request: Request) {
       );
     }
 
-    // Refresh parent resume embedding so subsequent match reads reflect tailored content
-    const tailoredParsed = parseResumeSections(tailoredResume);
+    // Refresh parent resume content, styled HTML/PDF, and embedding so /applicant/resume & match reads reflect tailored output
     const tailoredEmbeddingVector = await generateDocumentEmbedding(
       buildResumeEmbeddingText({
         title: resume.title,
         content_text: tailoredResume,
-        generated_content: {
-          ai_sections: {
-            ...tailoredParsed,
-            skills: mergedSkills.length > 0 ? mergedSkills : tailoredParsed.skills,
-          },
-        },
+        generated_content: generatedContentPayload,
       })
     );
     const formattedTailoredEmbedding = formatPgVector(tailoredEmbeddingVector);
-    if (formattedTailoredEmbedding) {
-      await supabase
-        .from("resumes")
-        .update({
-          embedding: formattedTailoredEmbedding,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", resume_id)
-        .eq("candidate_id", user.id);
-    }
+    await supabase
+      .from("resumes")
+      .update({
+        content_text: tailoredResume,
+        generated_content: generatedContentPayload,
+        ...(publicUrl ? { pdf_url: publicUrl } : {}),
+        ...(uploadedPath ? { file_path: uploadedPath } : {}),
+        ...(formattedTailoredEmbedding ? { embedding: formattedTailoredEmbedding } : {}),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", resume_id)
+      .eq("candidate_id", user.id);
 
     await invalidateStaleMatchScores({
       applicantId: user.id,

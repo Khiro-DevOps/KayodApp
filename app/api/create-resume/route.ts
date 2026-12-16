@@ -358,6 +358,7 @@ export async function POST(request: Request) {
         generated_content: generatedContentPayload,
         content_text: atsResumeText,
         pdf_url: publicUrl,
+        file_path: storagePath,
         gemini_model: usedModel,
         ...(formattedResumeEmbedding ? { embedding: formattedResumeEmbedding } : {}),
       })

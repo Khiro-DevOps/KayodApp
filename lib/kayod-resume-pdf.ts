@@ -15,6 +15,12 @@ export interface KayodSignatureResumeData {
     dateRange: string;
     bullets: string[];
   }>;
+  projects?: Array<{
+    title: string;
+    company?: string;
+    dateRange?: string;
+    bullets: string[];
+  }>;
   skills: string[];
   certifications: string[];
   eligibility?: string[];
@@ -66,21 +72,56 @@ function partitionCertifications(items: string[]): {
 export function buildKayodSignatureDataFromOutput(params: {
   fullName: string;
   credentialTitle?: string | null;
+  targetRole?: string | null;
   location: string;
   email: string;
   phone: string;
   output: ResumeOutput;
   academicAchievements?: string[];
+  projects?: Array<{
+    title: string;
+    company?: string;
+    dateRange?: string;
+    bullets: string[];
+  }>;
 }): KayodSignatureResumeData {
   const { eligibility, training } = partitionCertifications(params.output.certifications ?? []);
+  const rawExperience = params.output.experience ?? [];
+  const explicitProjects = params.projects ?? params.output.projects ?? [];
+
+  const nonFormalProjectPattern =
+    /\b(capstone|hackathon|academic\s+project|student\s+project|personal\s+project|thesis)\b/i;
+
+  const formalExperience =
+    explicitProjects.length > 0
+      ? rawExperience
+      : rawExperience.filter(
+          (exp) => !nonFormalProjectPattern.test(`${exp.title} ${exp.company}`)
+        );
+  const derivedProjects =
+    explicitProjects.length > 0
+      ? explicitProjects
+      : rawExperience.filter((exp) =>
+          nonFormalProjectPattern.test(`${exp.title} ${exp.company}`)
+        );
+
+  const resolvedHeadline =
+    params.credentialTitle?.trim() ||
+    params.targetRole?.trim() ||
+    params.output.credentialTitle?.trim() ||
+    formalExperience[0]?.title?.trim() ||
+    derivedProjects[0]?.title?.trim() ||
+    null;
+
   return {
     fullName: params.fullName,
-    credentialTitle: params.credentialTitle ?? params.output.credentialTitle ?? null,
+    credentialTitle: resolvedHeadline,
     location: params.location,
     email: params.email,
     phone: params.phone,
     summary: params.output.professionalSummary,
-    experience: params.output.experience ?? [],
+    experience: formalExperience,
+    projects: derivedProjects,
     skills: params.output.skills ?? [],
     certifications: eligibility.length > 0 ? eligibility : params.output.certifications ?? [],
     eligibility,
@@ -128,9 +169,27 @@ export function generateKayodSignatureHtml(data: KayodSignatureResumeData): stri
     })
     .join("");
 
+  const projectsHtml = (data.projects ?? [])
+    .map((proj) => {
+      const bulletsHtml =
+        proj.bullets.length > 0
+          ? `<ul class="bullets">${proj.bullets.map((b) => `<li>${escapeHtml(b)}</li>`).join("")}</ul>`
+          : "";
+      return `
+        <div class="entry">
+          <div class="entry-row">
+            <div class="entry-title">${escapeHtml(proj.title)}${proj.company ? ` <span class="entry-company">— ${escapeHtml(proj.company)}</span>` : ""}</div>
+            ${proj.dateRange ? `<div class="entry-date">${escapeHtml(proj.dateRange)}</div>` : ""}
+          </div>
+          ${bulletsHtml}
+        </div>
+      `;
+    })
+    .join("");
+
   const skillsHtml =
     data.skills.length > 0
-      ? `<ul class="bullets">${data.skills.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ul>`
+      ? `<div class="skills-inline">${data.skills.map((s) => `<span class="skill-chip">${escapeHtml(s)}</span>`).join('<span class="skill-sep">•</span>')}</div>`
       : "";
 
   const certsList = data.eligibility && data.eligibility.length > 0 ? data.eligibility : data.certifications;
@@ -171,11 +230,11 @@ export function generateKayodSignatureHtml(data: KayodSignatureResumeData): stri
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       background: #ffffff;
-      color: #1e293b;
+      color: #334155;
       font-family: "Helvetica Neue", Arial, sans-serif;
       font-size: 11px;
       line-height: 1.5;
-      padding: 36px 44px;
+      padding: 0;
     }
     .page {
       max-width: 8.5in;
@@ -183,55 +242,59 @@ export function generateKayodSignatureHtml(data: KayodSignatureResumeData): stri
       background: #ffffff;
     }
     .header {
-      text-align: center;
-      margin-bottom: 18px;
+      background: #1E1B4B;
+      color: #ffffff;
+      padding: 28px 44px 24px;
+      text-align: left;
     }
     .name {
-      font-family: Georgia, "Times New Roman", serif;
-      font-size: 24px;
+      font-family: "Helvetica Neue", Arial, sans-serif;
+      font-size: 22px;
       font-weight: 700;
-      letter-spacing: 0.04em;
-      color: #0f172a;
-      text-transform: uppercase;
+      letter-spacing: 0.02em;
+      color: #ffffff;
     }
     .credential {
-      margin-top: 3px;
-      font-size: 11.5px;
-      font-weight: 600;
-      color: #334155;
-      letter-spacing: 0.03em;
+      margin-top: 4px;
+      font-size: 12px;
+      font-weight: 500;
+      color: #E0E7FF;
+      letter-spacing: 0.01em;
     }
     .contact {
-      margin-top: 5px;
+      margin-top: 8px;
       font-size: 10.5px;
-      color: #475569;
+      color: #E0E7FF;
+    }
+    .content {
+      padding: 24px 44px 36px;
     }
     .summary {
-      margin-bottom: 14px;
       font-size: 11px;
       color: #334155;
       text-align: left;
+      line-height: 1.55;
     }
     .section {
-      margin-bottom: 14px;
+      margin-bottom: 16px;
     }
     .section-heading {
-      font-family: Georgia, "Times New Roman", serif;
-      font-size: 11.5px;
+      font-family: "Helvetica Neue", Arial, sans-serif;
+      font-size: 10.5px;
       font-weight: 700;
-      letter-spacing: 0.08em;
+      letter-spacing: 0.06em;
       text-transform: uppercase;
-      color: #0f172a;
-      margin-bottom: 3px;
+      color: #1E1B4B;
+      margin-bottom: 4px;
     }
     .section-rule {
       width: 100%;
       height: 1px;
-      background: #334155;
-      margin-bottom: 7px;
+      background: #E2E8F0;
+      margin-bottom: 9px;
     }
     .entry {
-      margin-bottom: 9px;
+      margin-bottom: 10px;
     }
     .entry-row {
       display: flex;
@@ -241,7 +304,7 @@ export function generateKayodSignatureHtml(data: KayodSignatureResumeData): stri
     }
     .entry-title {
       font-weight: 700;
-      color: #0f172a;
+      color: #0F172A;
       font-size: 11px;
     }
     .entry-company {
@@ -249,15 +312,15 @@ export function generateKayodSignatureHtml(data: KayodSignatureResumeData): stri
       color: #334155;
     }
     .entry-date {
-      font-size: 10.5px;
-      color: #475569;
+      font-size: 10px;
+      color: #64748B;
       white-space: nowrap;
       font-weight: 500;
     }
     .entry-sub {
       font-size: 10.5px;
       font-style: italic;
-      color: #475569;
+      color: #64748B;
       margin-top: 2px;
     }
     .bullets {
@@ -266,7 +329,23 @@ export function generateKayodSignatureHtml(data: KayodSignatureResumeData): stri
     }
     .bullets li {
       margin-bottom: 2.5px;
-      color: #1e293b;
+      color: #334155;
+    }
+    .skills-inline {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 6px;
+      line-height: 1.55;
+      color: #334155;
+    }
+    .skill-chip {
+      font-weight: 500;
+      color: #0F172A;
+    }
+    .skill-sep {
+      color: #1E1B4B;
+      font-weight: 700;
     }
   </style>
 </head>
@@ -277,13 +356,16 @@ export function generateKayodSignatureHtml(data: KayodSignatureResumeData): stri
       ${data.credentialTitle ? `<div class="credential">${escapeHtml(data.credentialTitle)}</div>` : ""}
       <div class="contact">${escapeHtml(contactParts.join("  |  "))}</div>
     </header>
-    ${data.summary ? `<p class="summary">${escapeHtml(data.summary)}</p>` : ""}
-    ${data.experience.length > 0 ? renderSection("WORK EXPERIENCES", expHtml) : ""}
-    ${data.skills.length > 0 ? renderSection("SKILLS", skillsHtml) : ""}
-    ${certsList.length > 0 ? renderSection("CERTIFICATIONS & ELIGIBILITY", certsHtml) : ""}
-    ${data.education.length > 0 ? renderSection("EDUCATION", eduHtml) : ""}
-    ${data.academicAchievements && data.academicAchievements.length > 0 ? renderSection("ACADEMIC ACHIEVEMENTS", achievementsHtml) : ""}
-    ${data.trainings && data.trainings.length > 0 ? renderSection("CERTIFICATIONS & TRAINING", trainingsHtml) : ""}
+    <div class="content">
+      ${data.summary ? renderSection("PROFESSIONAL SUMMARY", `<p class="summary">${escapeHtml(data.summary)}</p>`) : ""}
+      ${data.experience.length > 0 ? renderSection("WORK EXPERIENCE", expHtml) : ""}
+      ${data.projects && data.projects.length > 0 ? renderSection("PROJECTS", projectsHtml) : ""}
+      ${data.skills.length > 0 ? renderSection("TECHNICAL & CORE SKILLS", skillsHtml) : ""}
+      ${certsList.length > 0 ? renderSection("CERTIFICATIONS & ELIGIBILITY", certsHtml) : ""}
+      ${data.education.length > 0 ? renderSection("EDUCATION", eduHtml) : ""}
+      ${data.academicAchievements && data.academicAchievements.length > 0 ? renderSection("ACADEMIC ACHIEVEMENTS", achievementsHtml) : ""}
+      ${data.trainings && data.trainings.length > 0 ? renderSection("CERTIFICATIONS & TRAINING", trainingsHtml) : ""}
+    </div>
   </div>
 </body>
 </html>`;
@@ -320,23 +402,69 @@ export async function generateKayodSignaturePdf(
   data: KayodSignatureResumeData
 ): Promise<Uint8Array> {
   const pdfDoc = await PDFDocument.create();
-  const pageWidth = 612;
-  const pageHeight = 792;
+  const pageWidth = 595.28; // A4 portrait
+  const pageHeight = 841.89;
   const marginX = 48;
   const contentWidth = pageWidth - marginX * 2;
   const bottomMargin = 48;
 
-  const serifBold = await pdfDoc.embedFont(StandardFonts.TimesRomanBold);
   const sans = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const sansBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
   const sansItalic = await pdfDoc.embedFont(StandardFonts.HelveticaOblique);
 
-  const ink = rgb(0.08, 0.1, 0.16);
-  const slate = rgb(0.28, 0.33, 0.41);
-  const ruleColor = rgb(0.2, 0.25, 0.33);
+  const navy = rgb(30 / 255, 27 / 255, 75 / 255); // #1E1B4B
+  const ink = rgb(15 / 255, 23 / 255, 42 / 255); // #0F172A
+  const slate = rgb(51 / 255, 65 / 255, 85 / 255); // #334155
+  const muted = rgb(100 / 255, 116 / 255, 139 / 255); // #64748B
+  const ruleColor = rgb(226 / 255, 232 / 255, 240 / 255); // #E2E8F0
+  const lightLavender = rgb(224 / 255, 231 / 255, 255 / 255); // #E0E7FF
+  const white = rgb(1, 1, 1);
 
   let page = pdfDoc.addPage([pageWidth, pageHeight]);
-  let cursorY = pageHeight - 48;
+
+  // Full-width Navy Header Banner (#1E1B4B)
+  const headerHeight = 108;
+  page.drawRectangle({
+    x: 0,
+    y: pageHeight - headerHeight,
+    width: pageWidth,
+    height: headerHeight,
+    color: navy,
+  });
+
+  page.drawText(data.fullName.trim() || "Applicant", {
+    x: marginX,
+    y: pageHeight - 42,
+    size: 21,
+    font: sansBold,
+    color: white,
+  });
+
+  if (data.credentialTitle?.trim()) {
+    page.drawText(data.credentialTitle.trim(), {
+      x: marginX,
+      y: pageHeight - 64,
+      size: 11,
+      font: sans,
+      color: lightLavender,
+    });
+  }
+
+  const contactLine = [data.location, data.email, data.phone]
+    .map((p) => p?.trim())
+    .filter(Boolean)
+    .join("  |  ");
+  if (contactLine) {
+    page.drawText(contactLine, {
+      x: marginX,
+      y: pageHeight - 86,
+      size: 9.2,
+      font: sans,
+      color: lightLavender,
+    });
+  }
+
+  let cursorY = pageHeight - headerHeight - 30;
 
   const ensureSpace = (needed: number) => {
     if (cursorY - needed < bottomMargin) {
@@ -345,80 +473,37 @@ export async function generateKayodSignaturePdf(
     }
   };
 
-  // Centered candidate header
-  const nameText = data.fullName.toUpperCase();
-  const nameSize = 18;
-  const nameWidth = serifBold.widthOfTextAtSize(nameText, nameSize);
-  page.drawText(nameText, {
-    x: Math.max(marginX, (pageWidth - nameWidth) / 2),
-    y: cursorY,
-    size: nameSize,
-    font: serifBold,
-    color: ink,
-  });
-  cursorY -= 18;
-
-  if (data.credentialTitle?.trim()) {
-    const credText = data.credentialTitle.trim();
-    const credSize = 10.5;
-    const credWidth = sansBold.widthOfTextAtSize(credText, credSize);
-    page.drawText(credText, {
-      x: Math.max(marginX, (pageWidth - credWidth) / 2),
-      y: cursorY,
-      size: credSize,
-      font: sansBold,
-      color: slate,
-    });
-    cursorY -= 14;
-  }
-
-  const contactLine = [data.location, data.email, data.phone]
-    .map((p) => p?.trim())
-    .filter(Boolean)
-    .join("  |  ");
-  if (contactLine) {
-    const contactSize = 9.5;
-    const contactWidth = sans.widthOfTextAtSize(contactLine, contactSize);
-    page.drawText(contactLine, {
-      x: Math.max(marginX, (pageWidth - contactWidth) / 2),
-      y: cursorY,
-      size: contactSize,
-      font: sans,
-      color: slate,
-    });
-    cursorY -= 18;
-  }
-
-  // Summary
-  if (data.summary?.trim()) {
-    const sumLines = wrapLinesByWidth(data.summary.trim(), sans, 10, contentWidth);
-    for (const line of sumLines) {
-      ensureSpace(14);
-      page.drawText(line, { x: marginX, y: cursorY, size: 10, font: sans, color: ink });
-      cursorY -= 13.5;
-    }
-    cursorY -= 6;
-  }
-
   const drawSectionHeader = (title: string) => {
-    ensureSpace(26);
+    ensureSpace(28);
     cursorY -= 4;
     page.drawText(title.toUpperCase(), {
       x: marginX,
       y: cursorY,
-      size: 10.5,
-      font: serifBold,
-      color: ink,
+      size: 10,
+      font: sansBold,
+      color: navy,
     });
-    cursorY -= 4;
+    cursorY -= 5;
     page.drawLine({
       start: { x: marginX, y: cursorY },
       end: { x: pageWidth - marginX, y: cursorY },
-      thickness: 0.9,
+      thickness: 1,
       color: ruleColor,
     });
-    cursorY -= 12;
+    cursorY -= 15;
   };
+
+  // Summary
+  if (data.summary?.trim()) {
+    drawSectionHeader("PROFESSIONAL SUMMARY");
+    const sumLines = wrapLinesByWidth(data.summary.trim(), sans, 9.8, contentWidth);
+    for (const line of sumLines) {
+      ensureSpace(14);
+      page.drawText(line, { x: marginX, y: cursorY, size: 9.8, font: sans, color: slate });
+      cursorY -= 14;
+    }
+    cursorY -= 8;
+  }
 
   const drawBulletList = (items: string[]) => {
     for (const item of items) {
@@ -435,7 +520,7 @@ export async function generateKayodSignaturePdf(
   };
 
   if (data.experience.length > 0) {
-    drawSectionHeader("WORK EXPERIENCES");
+    drawSectionHeader("WORK EXPERIENCE");
     for (const exp of data.experience) {
       ensureSpace(28);
       const dateStr = exp.dateRange?.trim() ?? "";
@@ -466,10 +551,47 @@ export async function generateKayodSignaturePdf(
     }
   }
 
+  if (data.projects && data.projects.length > 0) {
+    drawSectionHeader("PROJECTS");
+    for (const proj of data.projects) {
+      ensureSpace(28);
+      const dateStr = proj.dateRange?.trim() ?? "";
+      const dateWidth = dateStr ? sans.widthOfTextAtSize(dateStr, 9.5) : 0;
+      const titleStr = proj.company ? `${proj.title} — ${proj.company}` : proj.title;
+      const maxTitleWidth = dateStr ? contentWidth - dateWidth - 12 : contentWidth;
+      const titleLines = wrapLinesByWidth(titleStr, sansBold, 10, maxTitleWidth);
+
+      titleLines.forEach((line, idx) => {
+        ensureSpace(14);
+        page.drawText(line, { x: marginX, y: cursorY, size: 10, font: sansBold, color: ink });
+        if (idx === 0 && dateStr) {
+          page.drawText(dateStr, {
+            x: pageWidth - marginX - dateWidth,
+            y: cursorY,
+            size: 9.5,
+            font: sans,
+            color: slate,
+          });
+        }
+        cursorY -= 13.5;
+      });
+
+      if (proj.bullets.length > 0) {
+        drawBulletList(proj.bullets);
+      }
+      cursorY -= 5;
+    }
+  }
+
   if (data.skills.length > 0) {
-    drawSectionHeader("SKILLS");
-    drawBulletList(data.skills);
-    cursorY -= 4;
+    drawSectionHeader("TECHNICAL & CORE SKILLS");
+    const groupedSkillsLines = wrapLinesByWidth(data.skills.join("  •  "), sans, 9.5, contentWidth);
+    for (const line of groupedSkillsLines) {
+      ensureSpace(14);
+      page.drawText(line, { x: marginX, y: cursorY, size: 9.5, font: sans, color: slate });
+      cursorY -= 13.5;
+    }
+    cursorY -= 6;
   }
 
   const certsList =
