@@ -1333,13 +1333,13 @@ export function estimateYearsOfExperience(
 }
 
 function estimateRequiredYears(job: CanonicalJobInput): number {
-  // Only treat min_experience === 0 as explicitly entry-level when the job title is junior/entry/intern;
+  // Only treat min_experience === 0 as explicitly entry-level when the job title is intern/junior/entry;
   // otherwise 0 is the DB column default and should fall back to requirements/title heuristics.
   const titleRank = detectSeniorityRank(job.title ?? "");
   if (
     typeof job.min_experience === "number" &&
     Number.isFinite(job.min_experience) &&
-    (job.min_experience > 0 || (job.min_experience === 0 && titleRank === 1))
+    (job.min_experience > 0 || (job.min_experience === 0 && (titleRank === 0 || titleRank === 1)))
   ) {
     return job.min_experience;
   }
@@ -1350,8 +1350,10 @@ function estimateRequiredYears(job: CanonicalJobInput): number {
   if (matches.length > 0) {
     return Math.min(...matches);
   }
-  if (/\bsenior\b|\blead\b|\bprincipal\b/i.test(job.title)) return 4;
-  if (/\bjunior\b|\bentry\b|\bintern\b/i.test(job.title)) return 1;
+  if (/\b(lead|principal|director|head of|vp|chief)\b/i.test(job.title)) return 7;
+  if (/\bsenior\b|\bsr\.?\b/i.test(job.title)) return 5;
+  if (/\b(intern|internship|ojt|trainee|fresh grad(?:uate)?)\b/i.test(job.title)) return 0;
+  if (/\b(junior|jr\.?|entry[- ]level)\b/i.test(job.title)) return 1;
   return 2;
 }
 
@@ -1536,23 +1538,116 @@ function computeAchievementsAndCertsSubScore(
   return clampScore(score * (0.4 + 0.6 * domainAlignment));
 }
 
-function detectSeniorityRank(text: string): number | null {
+/**
+ * Numeric seniority tiers:
+ * 0: Intern / Fresh Grad
+ * 1: Junior / Entry
+ * 2: Mid
+ * 3: Senior
+ * 4: Lead / Principal
+ */
+export type SeniorityTier = 0 | 1 | 2 | 3 | 4;
+
+function detectSeniorityRank(text: string): SeniorityTier | null {
   const lower = text.toLowerCase();
-  if (/\b(vp|vice president|chief|cxo|cto|cfo|coo|director|head of)\b/i.test(lower)) return 4;
-  if (/\b(senior|sr\.?|lead|principal|staff|manager|supervisor|team lead)\b/i.test(lower)) return 3;
-  if (/\b(mid[- ]level|intermediate|specialist|analyst|accountant|engineer|associate)\b/i.test(lower)) return 2;
-  if (/\b(junior|jr\.?|entry[- ]level|fresh graduate|fresh grad|trainee|intern|ojt|apprentice)\b/i.test(lower)) return 1;
+  if (
+    /\b(lead|principal|tech lead|team lead|head of|director|vp|vice president|chief|cxo|cto|cfo|coo|manager|supervisor)\b/i.test(
+      lower
+    )
+  ) {
+    return 4;
+  }
+  if (/\b(senior|sr\.?|staff)\b/i.test(lower)) return 3;
+  if (/\b(intern|internship|ojt|trainee|apprentice|fresh graduate|fresh grad)\b/i.test(lower)) {
+    return 0;
+  }
+  if (/\b(junior|jr\.?|entry[- ]level)\b/i.test(lower)) return 1;
+  if (/\b(mid[- ]level|intermediate|associate)\b/i.test(lower)) return 2;
   return null;
 }
 
-function detectJobLevelRank(targetJobLevel?: string | null): number | null {
+function detectJobLevelRank(targetJobLevel?: string | null): SeniorityTier | null {
   const level = (targetJobLevel ?? "").toLowerCase().trim();
   if (!level) return null;
-  if (["director", "executive", "vp", "cxo"].includes(level)) return 4;
-  if (["manager", "supervisor", "team_lead", "senior", "lead"].includes(level)) return 3;
+  if (
+    ["lead", "principal", "team_lead", "manager", "supervisor", "director", "executive", "vp", "cxo"].includes(
+      level
+    )
+  ) {
+    return 4;
+  }
+  if (["senior"].includes(level)) return 3;
   if (["staff", "mid", "intermediate", "associate"].includes(level)) return 2;
-  if (["entry", "junior", "intern", "trainee"].includes(level)) return 1;
+  if (["entry", "junior"].includes(level)) return 1;
+  if (["intern", "internship", "ojt", "trainee", "fresh_grad", "fresh_graduate"].includes(level)) {
+    return 0;
+  }
   return null;
+}
+
+function yearsToSeniorityTier(years: number | null): SeniorityTier {
+  // Explicit null/0 handling: never rely on truthy `if (years)` checks;
+  // 0 or null formal years resolve to Tier 1 (Junior/Entry).
+  if (years === null || !Number.isFinite(years) || years <= 0) return 1;
+  if (years < 2) return 1;
+  if (years < 5) return 2;
+  if (years < 8) return 3;
+  return 4;
+}
+
+export function normalizeJobSeniorityTier(
+  job: CanonicalJobInput,
+  requiredYears: number
+): SeniorityTier {
+  // Prioritize explicit seniority in the job title; fall back to target_job_level
+  // (where Kayod's default "staff" means regular IC = Tier 2), employment_type, then requiredYears.
+  const titleTier = detectSeniorityRank(job.title ?? "");
+  const levelTier = detectJobLevelRank(job.target_job_level);
+  const employmentTier = detectSeniorityRank(job.employment_type ?? "");
+  if (titleTier !== null) return titleTier;
+  if (levelTier !== null) return levelTier;
+  if (employmentTier !== null) return employmentTier;
+  if (typeof job.min_experience === "number" && Number.isFinite(job.min_experience) && job.min_experience >= 0) {
+    return yearsToSeniorityTier(requiredYears);
+  }
+  return yearsToSeniorityTier(requiredYears);
+}
+
+export function normalizeCandidateSeniorityTier(
+  resume: CanonicalResumeInput | string | null | undefined,
+  fullText: string,
+  candidateYears: number | null
+): SeniorityTier {
+  const isFreshGradResume =
+    typeof resume === "object" &&
+    resume !== null &&
+    Boolean((resume.input_data as Record<string, unknown> | undefined)?.isFreshGraduate);
+
+  const titleAndHeader =
+    typeof resume === "object" && resume
+      ? `${resume.title ?? ""} ${fullText.slice(0, 800)}`
+      : fullText.slice(0, 800);
+  const titleTier = detectSeniorityRank(titleAndHeader);
+
+  const hasFormalYears =
+    candidateYears !== null && Number.isFinite(candidateYears) && candidateYears > 0;
+
+  if (isFreshGradResume || titleTier === 0) {
+    if (!hasFormalYears || (candidateYears !== null && candidateYears < 1)) {
+      return 0;
+    }
+  }
+
+  // Project-only / zero-formal-experience resumes (0 or null formal years) resolve explicitly to Tier 1
+  if (!hasFormalYears) {
+    return 1;
+  }
+
+  if (titleTier !== null) {
+    return titleTier;
+  }
+
+  return yearsToSeniorityTier(candidateYears);
 }
 
 export function evaluateSeniorityFit(
@@ -1561,66 +1656,60 @@ export function evaluateSeniorityFit(
   job: CanonicalJobInput,
   candidateYears: number | null,
   requiredYears: number
-): { seniorityFit: SeniorityFitLabel; penaltyPoints: number } {
-  // Prioritize explicit seniority in the job title; fall back to target_job_level
-  // (where Kayod's default "staff" means regular IC = rank 2, not "Staff Engineer").
-  const titleRank = detectSeniorityRank(job.title ?? "");
-  const jobRank = titleRank ?? detectJobLevelRank(job.target_job_level) ?? detectSeniorityRank(job.employment_type ?? "");
-  const resumeRank = detectSeniorityRank(
-    typeof resume === "object" && resume ? `${resume.title ?? ""} ${fullText.slice(0, 800)}` : fullText.slice(0, 800)
-  );
+): {
+  seniorityFit: SeniorityFitLabel;
+  penaltyPoints: number;
+  scoreDelta: number;
+  candidateTier: SeniorityTier;
+  jobTier: SeniorityTier;
+  tierGap: number;
+} {
+  const jobTier = normalizeJobSeniorityTier(job, requiredYears);
+  const candidateTier = normalizeCandidateSeniorityTier(resume, fullText, candidateYears);
+  const tierGap = candidateTier - jobTier;
 
-  const isFreshGradResume =
-    typeof resume === "object" &&
-    resume !== null &&
-    Boolean((resume.input_data as Record<string, unknown> | undefined)?.isFreshGraduate);
+  const effectiveCandidateYears =
+    candidateYears !== null && Number.isFinite(candidateYears) && candidateYears > 0
+      ? candidateYears
+      : 0;
 
-  // Overqualified check: ONLY when the job is genuinely junior/entry (never when jobRank >= 2)
-  const isJobJunior = jobRank === 1 || (jobRank === null && requiredYears <= 1);
-  const isCandidateSenior =
-    !isFreshGradResume &&
-    ((resumeRank !== null && resumeRank >= 3) || (candidateYears !== null && candidateYears >= 5));
-
-  if (isJobJunior && isCandidateSenior) {
-    // Smooth proportional deduction (-5 to -8 pts) instead of a hard 76% ceiling cliff
-    const excessYears = Math.max(0, (candidateYears ?? 5) - Math.max(1, requiredYears));
-    const penaltyPoints = Math.min(8, 5 + Math.floor(excessYears / 3));
-    return {
-      seniorityFit: "Overqualified / Seniority Mismatch",
-      penaltyPoints,
-    };
-  }
-
-  // Underqualified check: e.g., Fresh Grad or < (requiredYears - 2) applying to Senior/Director.
-  // If date ranges are missing/unparsed (candidateYears === null) on a resume that explicitly
-  // holds a matching Senior/Lead/Manager title (resumeRank >= 3), do NOT penalize.
-  const isJobSenior = (jobRank !== null && jobRank >= 3) || requiredYears >= 4;
-  const hasMatchingSeniorTitle = !isFreshGradResume && resumeRank !== null && resumeRank >= 3;
-  const isCandidateJunior =
-    isFreshGradResume ||
-    (!hasMatchingSeniorTitle && candidateYears !== null && candidateYears + 2 <= requiredYears) ||
-    (resumeRank === 1 && isJobSenior);
-
-  if (isJobSenior && isCandidateJunior) {
-    // Smooth proportional deduction (-8 to -14 pts) instead of a hard 72% ceiling cliff
-    const missingYears = Math.max(1, requiredYears - (candidateYears ?? 0));
-    const penaltyPoints = Math.min(14, 8 + Math.min(6, Math.round(missingYears * 1.5)));
+  // Underqualified (tierGap < 0): -12 pts per tier below, plus up to -10 pts when candidateYears < jobMinYears
+  if (tierGap < 0) {
+    const tierPenalty = Math.abs(tierGap) * 12;
+    const yearsGap = Math.max(0, requiredYears - effectiveCandidateYears);
+    const yearsPenalty = yearsGap > 0 ? Math.min(10, Math.round(yearsGap * 2)) : 0;
+    const totalPenalty = tierPenalty + yearsPenalty;
     return {
       seniorityFit: "Underqualified / Experience Gap",
-      penaltyPoints,
+      penaltyPoints: totalPenalty,
+      scoreDelta: -totalPenalty,
+      candidateTier,
+      jobTier,
+      tierGap,
     };
   }
 
-  if (isFreshGradResume || resumeRank === 1) {
+  // Exact match (tierGap === 0): +5 point alignment boost
+  if (tierGap === 0) {
     return {
-      seniorityFit: "Entry-Level / Transferable",
-      penaltyPoints: 0,
+      seniorityFit: "Aligned",
+      penaltyPoints: -5,
+      scoreDelta: 5,
+      candidateTier,
+      jobTier,
+      tierGap,
     };
   }
 
+  // Overqualified (tierGap > 0): lighter deduction (-5 pts per tier above, capped at -10)
+  const overqualifiedPenalty = Math.min(10, tierGap * 5);
   return {
-    seniorityFit: "Aligned",
-    penaltyPoints: 0,
+    seniorityFit: "Overqualified / Seniority Mismatch",
+    penaltyPoints: overqualifiedPenalty,
+    scoreDelta: -overqualifiedPenalty,
+    candidateTier,
+    jobTier,
+    tierGap,
   };
 }
 

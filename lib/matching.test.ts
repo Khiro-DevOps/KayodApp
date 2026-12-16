@@ -45,7 +45,7 @@ describe("60/40 Domain-Agnostic Hybrid Match Scorer (v2-60pdf-40ai)", () => {
     };
 
     // High vector embedding alignment (cosine = 1.0 -> 100) lets strong overqualified candidates
-    // clear the old artificial 76% ceiling while still receiving a smooth -5..-8 pt deduction.
+    // clear the old artificial 76% ceiling while still receiving a lighter -5..-10 pt deduction.
     const alignedUnitVec = [1, 0, 0, 0];
     const result = computeCanonicalJobMatch({
       resume,
@@ -56,19 +56,97 @@ describe("60/40 Domain-Agnostic Hybrid Match Scorer (v2-60pdf-40ai)", () => {
 
     const seniority = evaluateSeniorityFit(resume, "", job, 8, 1);
     expect(result.seniority_fit).toBe("Overqualified / Seniority Mismatch");
-    expect(seniority.penaltyPoints).toBeGreaterThanOrEqual(5);
-    expect(seniority.penaltyPoints).toBeLessThanOrEqual(8);
-    expect(result.score).toBeGreaterThan(76);
+    expect(seniority.candidateTier).toBe(4);
+    expect(seniority.jobTier).toBe(1);
+    expect(seniority.tierGap).toBe(3);
+    expect(seniority.penaltyPoints).toBe(10);
+    expect(seniority.scoreDelta).toBe(-10);
+    expect(result.score).toBeGreaterThanOrEqual(75);
     expect(result.score).toBe(
       Math.max(
         1,
         Math.min(
           98,
-          Math.round(result.pdf_similarity_score * 0.6 + result.ai_reasoning_score * 0.4) -
-            seniority.penaltyPoints
+          Math.round(result.pdf_similarity_score * 0.6 + result.ai_reasoning_score * 0.4) +
+            seniority.scoreDelta
         )
       )
     );
+  });
+
+  it("applies asymmetric bidirectional seniority tiers and penalizes project-only resumes applying to Senior roles", () => {
+    const projectOnlyResume = {
+      title: "Full-Stack Developer",
+      total_years_experience: 0,
+      input_data: {
+        skills: ["Next.js", "React", "TypeScript", "PostgreSQL"],
+        projects: [
+          {
+            name: "Capstone SaaS",
+            bullets: ["Built Next.js and TypeScript app with PostgreSQL."],
+          },
+        ],
+        education: ["BS Computer Science | 2025"],
+      },
+    };
+    const seniorJob = {
+      title: "Senior Full-Stack Engineer",
+      min_experience: 5,
+      target_job_level: "senior",
+      required_skills: ["Next.js", "React", "TypeScript", "PostgreSQL"],
+      description: "Architect production Next.js and PostgreSQL systems.",
+    };
+
+    // 0 formal years -> Tier 1; Senior job -> Tier 3 => tierGap = -2 (-24) + years gap (-10) = -34
+    const zeroYearsEval = evaluateSeniorityFit(projectOnlyResume, "", seniorJob, 0, 5);
+    expect(zeroYearsEval.candidateTier).toBe(1);
+    expect(zeroYearsEval.jobTier).toBe(3);
+    expect(zeroYearsEval.tierGap).toBe(-2);
+    expect(zeroYearsEval.seniorityFit).toBe("Underqualified / Experience Gap");
+    expect(zeroYearsEval.scoreDelta).toBe(-34);
+
+    // null formal years -> still resolves explicitly to Tier 1 (never bypassed)
+    const nullYearsEval = evaluateSeniorityFit(projectOnlyResume, "", seniorJob, null, 5);
+    expect(nullYearsEval.candidateTier).toBe(1);
+    expect(nullYearsEval.scoreDelta).toBe(-34);
+
+    // Intern/Fresh Grad -> Tier 0 vs Senior (Tier 3) => tierGap = -3 (-36) + years gap (-10) = -46
+    const internEval = evaluateSeniorityFit(
+      { title: "Software Engineering Intern", input_data: { isFreshGraduate: true } },
+      "",
+      seniorJob,
+      null,
+      5
+    );
+    expect(internEval.candidateTier).toBe(0);
+    expect(internEval.tierGap).toBe(-3);
+    expect(internEval.scoreDelta).toBe(-46);
+
+    // Exact match -> +5 alignment boost
+    const exactMatchEval = evaluateSeniorityFit(
+      { title: "Senior Full-Stack Engineer", total_years_experience: 6 },
+      "",
+      seniorJob,
+      6,
+      5
+    );
+    expect(exactMatchEval.candidateTier).toBe(3);
+    expect(exactMatchEval.jobTier).toBe(3);
+    expect(exactMatchEval.tierGap).toBe(0);
+    expect(exactMatchEval.seniorityFit).toBe("Aligned");
+    expect(exactMatchEval.scoreDelta).toBe(5);
+
+    // Overqualified -> -5 per tier above, capped at -10
+    const midJob = { title: "Mid-Level Full-Stack Engineer", min_experience: 3 };
+    const oneTierAbove = evaluateSeniorityFit(
+      { title: "Senior Full-Stack Engineer", total_years_experience: 6 },
+      "",
+      midJob,
+      6,
+      3
+    );
+    expect(oneTierAbove.tierGap).toBe(1);
+    expect(oneTierAbove.scoreDelta).toBe(-5);
   });
 
   it("rescales cosine similarity accurately across [0.50, 0.80] including pgvector strings", () => {
@@ -194,12 +272,12 @@ describe("60/40 Domain-Agnostic Hybrid Match Scorer (v2-60pdf-40ai)", () => {
       description: "Build full-stack web apps with Next.js, TypeScript, and PostgreSQL.",
     };
 
-    // Without embeddings: clean fallback to pdfSimilarityScore
+    // Without embeddings: clean fallback to pdfSimilarityScore (+5 exact seniority tier alignment boost)
     const withoutEmb = computeCanonicalJobMatch({ resume, job });
     expect(withoutEmb.ai_reasoning_score).toBe(withoutEmb.pdf_similarity_score);
-    expect(withoutEmb.score).toBe(withoutEmb.pdf_similarity_score);
+    expect(withoutEmb.score).toBe(Math.min(98, withoutEmb.pdf_similarity_score + 5));
 
-    // With embeddings (cosine = 0.65 -> rescaled 50 under [0.50, 0.80] band)
+    // With embeddings (cosine = 0.65 -> rescaled 50 under [0.50, 0.80] band) + 5 exact-tier boost
     const vecA = [1, 0];
     const vecB = [0.65, Math.sqrt(1 - 0.65 * 0.65)];
     const withEmb = computeCanonicalJobMatch({
@@ -210,7 +288,7 @@ describe("60/40 Domain-Agnostic Hybrid Match Scorer (v2-60pdf-40ai)", () => {
     });
     expect(withEmb.ai_reasoning_score).toBe(50);
     expect(withEmb.score).toBe(
-      Math.max(1, Math.min(98, Math.round(withEmb.pdf_similarity_score * 0.6 + 50 * 0.4)))
+      Math.max(1, Math.min(98, Math.round(withEmb.pdf_similarity_score * 0.6 + 50 * 0.4) + 5))
     );
 
     // Domain-mismatch gate still blocks high embeddings on unrelated roles
