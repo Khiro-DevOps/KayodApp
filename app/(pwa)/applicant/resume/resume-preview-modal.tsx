@@ -21,16 +21,16 @@ export default function ResumePreviewModal({
 
   const cleanHtml =
     resume?.generated_content &&
-    typeof (resume.generated_content as Record<string, unknown>).html === "string"
+      typeof (resume.generated_content as Record<string, unknown>).html === "string"
       ? ((resume.generated_content as Record<string, unknown>).html as string)
       : null;
 
-  const hasPdfPreview = Boolean(resume?.pdf_url);
+  const hasPdfPreview = Boolean(resume?.pdf_url || resume?.file_path);
   const downloadEndpoint = resume ? `/api/resume/${resume.id}/download` : "";
   const inlinePreviewEndpoint = resume ? `/api/resume/${resume.id}/download?inline=1` : "";
 
   useEffect(() => {
-    if (!resume || cleanHtml || !hasPdfPreview) {
+    if (!resume || !hasPdfPreview) {
       setPdfStatus("idle");
       setPdfError(null);
       return;
@@ -59,7 +59,7 @@ export default function ResumePreviewModal({
     return () => {
       cancelled = true;
     };
-  }, [resume, cleanHtml, hasPdfPreview, inlinePreviewEndpoint]);
+  }, [resume, hasPdfPreview, inlinePreviewEndpoint]);
 
   if (!resume) return null;
 
@@ -121,7 +121,22 @@ export default function ResumePreviewModal({
         ) : undefined
       }
     >
-      {cleanHtml ? (
+      {hasPdfPreview && pdfStatus === "ready" ? (
+        <div className="bg-white">
+          <iframe
+            src={inlinePreviewEndpoint}
+            className="h-[65dvh] w-full border-0 sm:h-[68dvh]"
+            title={`Resume preview: ${resume.title}`}
+          />
+        </div>
+      ) : hasPdfPreview && (pdfStatus === "checking" || pdfStatus === "idle") ? (
+        <div className="flex items-center justify-center p-12">
+          <div className="text-center">
+            <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-border border-t-primary" />
+            <p className="mt-4 text-sm text-text-secondary">Loading preview...</p>
+          </div>
+        </div>
+      ) : cleanHtml ? (
         <div className="bg-white">
           <iframe
             srcDoc={cleanHtml}
@@ -130,73 +145,56 @@ export default function ResumePreviewModal({
             title={`Resume preview: ${resume.title}`}
           />
         </div>
-      ) : hasPdfPreview ? (
-        pdfStatus === "checking" || pdfStatus === "idle" ? (
-          <div className="flex items-center justify-center p-12">
-            <div className="text-center">
-              <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-border border-t-primary" />
-              <p className="mt-4 text-sm text-text-secondary">Loading preview...</p>
+      ) : hasPdfPreview && pdfStatus === "error" ? (
+        <div className="p-6 sm:p-8">
+          <div className="mx-auto max-w-md rounded-2xl border border-amber-200 bg-amber-50/60 p-6 text-center">
+            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-amber-100 text-amber-700">
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2}
+                className="h-5 w-5"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z"
+                />
+              </svg>
+            </div>
+            <h4 className="mt-3 text-sm font-semibold text-[#1E1B4B]">
+              Resume PDF Unavailable
+            </h4>
+            <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+              {pdfError ||
+                "This resume PDF file is unavailable or empty. Please re-upload your PDF."}
+            </p>
+            <div className="mt-5 flex flex-col-reverse sm:flex-row sm:justify-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-full sm:w-auto rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  const fileInput = document.querySelector<HTMLInputElement>(
+                    'input[type="file"]'
+                  );
+                  fileInput?.scrollIntoView({ behavior: "smooth", block: "center" });
+                }}
+                className="w-full sm:w-auto rounded-xl bg-[#1E1B4B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2d2b68] transition-colors cursor-pointer"
+              >
+                Re-upload
+              </button>
             </div>
           </div>
-        ) : pdfStatus === "error" ? (
-          <div className="p-6 sm:p-8">
-            <div className="mx-auto max-w-md rounded-2xl border border-amber-200 bg-amber-50/60 p-6 text-center">
-              <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-amber-100 text-amber-700">
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={2}
-                  className="h-5 w-5"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z"
-                  />
-                </svg>
-              </div>
-              <h4 className="mt-3 text-sm font-semibold text-[#1E1B4B]">
-                Resume PDF Unavailable
-              </h4>
-              <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-                {pdfError ||
-                  "This resume PDF file is unavailable or empty. Please re-upload your PDF."}
-              </p>
-              <div className="mt-5 flex flex-col-reverse sm:flex-row sm:justify-center gap-2">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="w-full sm:w-auto rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
-                >
-                  Close
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    const fileInput = document.querySelector<HTMLInputElement>(
-                      'input[type="file"]'
-                    );
-                    fileInput?.scrollIntoView({ behavior: "smooth", block: "center" });
-                  }}
-                  className="w-full sm:w-auto rounded-xl bg-[#1E1B4B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2d2b68] transition-colors cursor-pointer"
-                >
-                  Re-upload
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="bg-white">
-            <iframe
-              src={inlinePreviewEndpoint}
-              className="h-[65dvh] w-full border-0 sm:h-[68dvh]"
-              title={`Resume preview: ${resume.title}`}
-            />
-          </div>
-        )
+        </div>
       ) : (
         <div className="flex items-center justify-center p-12">
           <p className="text-sm text-text-secondary">

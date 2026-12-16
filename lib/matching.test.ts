@@ -14,6 +14,7 @@ import {
   parsePgVector,
 } from "@/lib/matching/embeddings";
 import { postProcessTailoredResume } from "@/lib/gemini";
+import { parseResumeSections } from "@/lib/matching/resume-structure";
 import {
   generateKayodSignatureHtml,
   generateKayodSignaturePdf,
@@ -348,7 +349,8 @@ describe("Kayod Signature Resume Layout & Download-Only Watermark", () => {
 
   it("keeps in-app HTML preview clean with zero watermark or footer stamp", () => {
     const html = generateKayodSignatureHtml(sampleData);
-    expect(html).toContain("WORK EXPERIENCES");
+    expect(html).toContain("WORK EXPERIENCE");
+    expect(html).toContain("#1E1B4B");
     expect(html).toContain("Certified Bookkeeper, MICB");
     expect(html).toContain("Aug 2017 – Mar 2026");
     expect(html).not.toContain("Formatted via Kayod");
@@ -543,5 +545,97 @@ describe("Signal Quality, Section Isolation, Tailoring & Parity", () => {
     });
     expect(buildResumeEmbeddingText(kayodResume)).toBe(canonicalFromJson);
     expect(buildResumeEmbeddingText(staticResume)).toBe(canonicalFromJson);
+  });
+
+  it("(d) re-hydrates contact info, keeps PROJECTS separate, and renders grouped skills in Kayod styled HTML/PDF", async () => {
+    const sourceText = [
+      "JD BACKYARD",
+      "jd@backyard.com | 09123456789 | Manila",
+      "",
+      "SUMMARY",
+      "CS graduate building React and PostgreSQL apps.",
+      "",
+      "PROJECTS",
+      "Kayod Capstone — Lead Developer (2024 - 2025)",
+      "- Built Next.js and TypeScript web app.",
+      "",
+      "SKILLS",
+      "React, Next.js, TypeScript, PostgreSQL",
+      "",
+      "EDUCATION",
+      "BS Computer Science — Manila University (2025)",
+    ].join("\n");
+
+    const llmRedactedDraft = [
+      "[REDACTED_NAME]",
+      "[REDACTED_EMAIL] | [REDACTED_PHONE] | [REDACTED_ADDRESS]",
+      "",
+      "SUMMARY",
+      "CS graduate building React and PostgreSQL apps.",
+      "",
+      "PROJECTS",
+      "Kayod Capstone — Lead Developer (2024 - 2025)",
+      "- Built Next.js and TypeScript web app.",
+      "",
+      "SKILLS",
+      "React, TypeScript",
+      "",
+      "EDUCATION",
+      "BS Computer Science — Manila University (2025)",
+    ].join("\n");
+
+    const tailored = postProcessTailoredResume({
+      sourceResumeText: sourceText,
+      tailoredResumeText: llmRedactedDraft,
+      contact: {
+        fullName: "JD Backyard",
+        email: "jd@backyard.com",
+        phone: "09123456789",
+        location: "Manila",
+      },
+    });
+
+    expect(tailored.tailoredResume).not.toContain("[REDACTED_");
+    expect(tailored.tailoredResume).toContain("jd@backyard.com");
+    expect(tailored.tailoredResume).toContain("09123456789");
+
+    const parsed = parseResumeSections(tailored.tailoredResume);
+    expect(parsed.experience).toHaveLength(0);
+    expect(parsed.projects?.length).toBeGreaterThan(0);
+
+    const html = generateKayodSignatureHtml({
+      fullName: "JD Backyard",
+      email: "jd@backyard.com",
+      phone: "09123456789",
+      location: "Manila",
+      summary: parsed.professionalSummary,
+      experience: parsed.experience,
+      projects: parsed.projects,
+      skills: tailored.mergedSkills,
+      certifications: parsed.certifications,
+      education: parsed.education,
+    });
+
+    expect(html).toContain("#1E1B4B");
+    expect(html).toContain("jd@backyard.com");
+    expect(html).toContain("09123456789");
+    expect(html).toContain("PROJECTS");
+    expect(html).not.toContain("WORK EXPERIENCE");
+    expect(html).toContain('class="skills-inline"');
+
+    const pdfBytes = await generateKayodSignaturePdf({
+      fullName: "JD Backyard",
+      email: "jd@backyard.com",
+      phone: "09123456789",
+      location: "Manila",
+      summary: parsed.professionalSummary,
+      experience: parsed.experience,
+      projects: parsed.projects,
+      skills: tailored.mergedSkills,
+      certifications: parsed.certifications,
+      education: parsed.education,
+    });
+    const loaded = await PDFDocument.load(pdfBytes);
+    expect(loaded.getPageCount()).toBeGreaterThanOrEqual(1);
   });
 });
